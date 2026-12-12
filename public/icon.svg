@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0a1628"/>
+  <circle cx="256" cy="256" r="170" fill="#a8102b" stroke="#ffffff" stroke-width="14"/>
+  <path d="M86 256 H426 M256 86 V426" stroke="#ffffff" stroke-width="12" fill="none"/>
+  <path d="M135 135 C200 200, 200 312, 135 377" stroke="#ffffff" stroke-width="12" fill="none"/>
+  <path d="M377 135 C312 200, 312 312, 377 377" stroke="#ffffff" stroke-width="12" fill="none"/>
+  <circle cx="256" cy="256" r="46" fill="#0a1628" stroke="#f59e0b" stroke-width="6"/>
+  <text x="256" y="272" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-weight="900" font-size="44">K</text>
+</svg>

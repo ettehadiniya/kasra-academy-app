@@ -1,0 +1,20 @@
+{
+  "name": "آکادمی بسکتبال کسری",
+  "short_name": "کسری بسکتبال",
+  "description": "اپلیکیشن هوشمند مدیریت، آموزش و ارزیابی آکادمی بسکتبال کسری - سالن وکیلی ۹۹",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a1628",
+  "theme_color": "#0a1628",
+  "orientation": "portrait",
+  "lang": "fa",
+  "dir": "rtl",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
