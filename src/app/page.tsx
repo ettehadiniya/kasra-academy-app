@@ -209,4 +209,147 @@ export default function PublicLandingPage() {
 
         {/* بخش ۲: مسابقات و جشنواره‌ها */}
         <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200/70">
-          <h2 className="mb-3 flex items-center gap-2 text-base font-extrabold text-kas
+          <h2 className="mb-3 flex items-center gap-2 text-base font-extrabold text-kasra-navy">
+            <Trophy className="h-5 w-5 text-amber-500" />
+            مسابقات و رویدادهای پیش‌رو
+          </h2>
+
+          {loading ? (
+            <div className="py-4 text-center text-xs text-slate-400">
+              در حال بارگذاری رویدادها...
+            </div>
+          ) : events.length === 0 ? (
+            <div className="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
+              در حال حاضر رویداد باز جدیدی ثبت نشده است.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {events.map((evt) => (
+                <div
+                  key={evt.id}
+                  className="rounded-xl border border-slate-100 bg-slate-50/70 p-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold text-slate-800">
+                      {evt.title}
+                    </span>
+                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                      {evt.event_type}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    📅 {evt.event_date} | 📍 {evt.location}
+                  </p>
+                  {evt.fee_amount > 0 && (
+                    <p className="mt-1 text-xs font-semibold text-kasra-crimson">
+                      ورودی: {evt.fee_amount.toLocaleString("fa-IR")} تومان
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* بخش ۳: کتابخانه و منابع آموزشی */}
+        <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200/70">
+          <h2 className="mb-3 flex items-center gap-2 text-base font-extrabold text-kasra-navy">
+            <BookOpen className="h-5 w-5 text-emerald-600" />
+            منابع و آموزش‌های بسکتبال
+          </h2>
+
+          {loading ? (
+            <div className="py-4 text-center text-xs text-slate-400">
+              در حال بارگذاری منابع...
+            </div>
+          ) : resources.length === 0 ? (
+            <div className="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
+              منبع آموزشی عمومی ثبت نشده است.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {resources.map((res) => (
+                <div
+                  key={res.id}
+                  className="rounded-xl border border-slate-100 bg-slate-50/70 p-3"
+                >
+                  <span className="text-[11px] font-semibold text-emerald-700">
+                    {res.category}
+                  </span>
+                  <h3 className="mt-1 text-sm font-bold text-slate-800">
+                    {res.title}
+                  </h3>
+                  {res.summary && (
+                    <p className="mt-1 text-xs text-slate-500 line-clamp-2">
+                      {res.summary}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* بخش ۴: فرم درخواست تعیین سطح */}
+        <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200/70">
+          <h2 className="mb-1 flex items-center gap-2 text-base font-extrabold text-kasra-navy">
+            <CheckCircle2 className="h-5 w-5 text-kasra-crimson" />
+            درخواست جلسه تعیین سطح (بازیکنان جدید)
+          </h2>
+          <p className="mb-4 text-xs text-slate-500">
+            اگر هنوز سطح خود را نمی‌دانید، فرم زیر را پر کنید تا مربیان آکادمی با شما هماهنگ کنند.
+          </p>
+
+          <form onSubmit={handlePlacementSubmit} className="space-y-3">
+            <input
+              type="text"
+              required
+              placeholder="نام و نام خانوادگی بازیکن"
+              value={applicantName}
+              onChange={(e) => setApplicantName(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-kasra-navy"
+            />
+            <div className="grid grid-cols-2 gap-2.5">
+              <input
+                type="tel"
+                required
+                placeholder="شماره تماس ولی"
+                value={parentPhone}
+                onChange={(e) => setParentPhone(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-kasra-navy"
+              />
+              <input
+                type="number"
+                placeholder="سن بازیکن"
+                value={age}
+                onChange={(e) => setAge(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-kasra-navy"
+              />
+            </div>
+            <textarea
+              rows={2}
+              placeholder="سابقه ورزشی یا توضیحات (اختیاری)"
+              value={experience}
+              onChange={(e) => setExperience(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-kasra-navy"
+            />
+
+            {submitMessage && (
+              <div className="rounded-xl bg-slate-100 p-3 text-xs font-medium text-slate-700">
+                {submitMessage}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full rounded-xl bg-kasra-crimson py-3 text-sm font-bold text-white shadow-sm transition hover:bg-kasra-crimsonHover disabled:opacity-60"
+            >
+              {submitting ? "در حال ثبت..." : "ثبت درخواست تعیین سطح"}
+            </button>
+          </form>
+        </section>
+      </div>
+    </main>
+  );
+}
