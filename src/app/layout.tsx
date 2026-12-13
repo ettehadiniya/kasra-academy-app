@@ -1,5 +1,12 @@
 import type { Metadata, Viewport } from "next";
+import { Vazirmatn } from "next/font/google";
 import "./globals.css";
+
+const vazirmatn = Vazirmatn({
+  subsets: ["arabic", "latin"],
+  weight: ["300", "400", "500", "700", "900"],
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "آکادمی بسکتبال کسری | سامانه هوشمند آموزش و ارزیابی",
@@ -25,7 +32,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="fa" dir="rtl">
+    <html lang="fa" dir="rtl" className={vazirmatn.className}>
       <body className="min-h-screen bg-slate-100 text-slate-900 antialiased">
         <div className="mx-auto min-h-screen max-w-md bg-slate-50 shadow-2xl sm:max-w-lg">
           {children}
