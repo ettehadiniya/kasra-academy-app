@@ -2,20 +2,25 @@ import { createClient } from "@supabase/supabase-js";
 
 const rawUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || "")
   .trim()
+  .replace(/^NEXT_PUBLIC_SUPABASE_URL=/, "")
+  .replace(/^["']|["']$/g, "");
+
+const rawKey = (
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+  ""
+)
+  .trim()
+  .replace(/^NEXT_PUBLIC_SUPABASE_(ANON|PUBLISHABLE)_KEY=/, "")
   .replace(/^["']|["']$/g, "");
 
 const isValidUrl =
   rawUrl.startsWith("https://") || rawUrl.startsWith("http://");
 
 const supabaseUrl = isValidUrl ? rawUrl : "https://placeholder.supabase.co";
-const supabaseAnonKey = (
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "placeholder-anon-key"
-)
-  .trim()
-  .replace(/^["']|["']$/g, "");
+const supabaseAnonKey = rawKey || "placeholder-anon-key";
 
-export const isSupabaseConfigured =
-  isValidUrl && Boolean(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+export const isSupabaseConfigured = isValidUrl && Boolean(rawKey);
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
