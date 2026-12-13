@@ -9,10 +9,7 @@
     "lint": "next lint"
   },
   "dependencies": {
-    "telegraf": "^4.16.3",
-    "googleapis": "^144.0.0",
-    "@supabase/supabase-js": "^2.47.0"
-  }
+    "@supabase/supabase-js": "^2.47.0",
     "next": "14.2.15",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
