@@ -13,9 +13,14 @@ export const metadata: Metadata = {
   description:
     "اپلیکیشن رسمی آکادمی بسکتبال کسری (سالن وکیلی ۹۹) - برنامه کلاس‌ها، حضور و غیاب، ارزیابی مهارتی و کارنامه ورزشی",
   manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "بسکتبال کسری",
+  },
   icons: {
     icon: "/icon.svg",
-    apple: "/icon.svg",
+    apple: "/logo.png",
   },
 };
 
@@ -33,10 +38,8 @@ export default function RootLayout({
 }) {
   return (
     <html lang="fa" dir="rtl" className={vazirmatn.className}>
-      <body className="min-h-screen bg-slate-100 text-slate-900 antialiased">
-        <div className="mx-auto min-h-screen max-w-md bg-slate-50 shadow-2xl sm:max-w-lg">
-          {children}
-        </div>
+      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased">
+        {children}
       </body>
     </html>
   );
