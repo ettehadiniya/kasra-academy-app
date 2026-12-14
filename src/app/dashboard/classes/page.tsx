@@ -6,7 +6,12 @@ import { supabase } from "@/lib/supabase";
 
 type Season = "spring" | "summer" | "fall" | "winter" | "camp";
 type TermStatus = "upcoming" | "active" | "archived";
-type EnrollmentStatus = "pending_approval" | "active" | "transferred" | "dropped" | "completed";
+type EnrollmentStatus =
+  | "pending_approval"
+  | "active"
+  | "transferred"
+  | "dropped"
+  | "completed";
 type PaymentStatus = "pending" | "partial" | "paid" | "exempt" | "refunded";
 
 interface TermRow {
@@ -109,16 +114,23 @@ export default function ClassesManagementPage() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [message, setMessage] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  // انتخاب چندنفره برای انتقال گروهی
+  const [selectedEnrollmentIds, setSelectedEnrollmentIds] = useState<string[]>([]);
 
   // جستجو و فیلتر ورزشکاران بدون کلاس
   const [unassignedSearch, setUnassignedSearch] = useState("");
   const [unassignedLevelFilter, setUnassignedLevelFilter] = useState<number | "all">("all");
   const [showOnlyUnassigned, setShowOnlyUnassigned] = useState(true);
 
-  // انتقال کلاس
-  const [transferEnrollment, setTransferEnrollment] = useState<EnrollmentRow | null>(null);
+  // مودال انتقال (تک‌نفره یا گروهی)
+  const [transferItems, setTransferItems] = useState<EnrollmentRow[]>([]);
   const [transferTargetClassId, setTransferTargetClassId] = useState<string>("");
+  const [syncLevelOnTransfer, setSyncLevelOnTransfer] = useState<boolean>(false);
 
   // مودال ساخت/ویرایش کلاس
   const [classModalOpen, setClassModalOpen] = useState(false);
@@ -157,7 +169,7 @@ export default function ClassesManagementPage() {
     ]);
 
     if (tRes.error) {
-      setMessage({ type: "error", text: `خطا در خواندن ترم‌ها: ${tRes.error.message}` });
+      setMessage({ type: "error", text: "خطا در خواندن ترم‌ها: " + tRes.error.message });
       setLoading(false);
       return;
     }
@@ -200,7 +212,7 @@ export default function ClassesManagementPage() {
     ]);
 
     if (cRes.error) {
-      setMessage({ type: "error", text: `خطا در خواندن کلاس‌ها: ${cRes.error.message}` });
+      setMessage({ type: "error", text: "خطا در خواندن کلاس‌ها: " + cRes.error.message });
       return;
     }
 
@@ -223,6 +235,11 @@ export default function ClassesManagementPage() {
       loadTermData(selectedTermId);
     }
   }, [selectedTermId, loadTermData]);
+
+  // پاک شدن انتخاب‌های گروهی با عوض شدن کلاس
+  useEffect(() => {
+    setSelectedEnrollmentIds([]);
+  }, [selectedClassId, selectedTermId]);
 
   const selectedTerm = useMemo(
     () => terms.find((t) => t.id === selectedTermId) || null,
@@ -310,7 +327,46 @@ export default function ClassesManagementPage() {
     [activeAthletes, activeAthleteIdsInTerm]
   );
 
-  async function enrollAthleteInClass(athleteId: string, targetClassId: string) {
+  function toggleSelectEnrollment(enrollmentId: string) {
+    setSelectedEnrollmentIds((prev) =>
+      prev.includes(enrollmentId)
+        ? prev.filter((id) => id !== enrollmentId)
+        : [...prev, enrollmentId]
+    );
+  }
+
+  function toggleSelectAllRoster() {
+    if (selectedEnrollmentIds.length === selectedClassRoster.length) {
+      setSelectedEnrollmentIds([]);
+    } else {
+      setSelectedEnrollmentIds(selectedClassRoster.map((e) => e.id));
+    }
+  }
+
+  function openTransferModal(items: EnrollmentRow[]) {
+    if (items.length === 0) return;
+    const otherClasses = classes.filter((c) => c.id !== selectedClassId);
+    if (otherClasses.length === 0) {
+      setMessage({ type: "error", text: "کلاس دیگری در این ترم برای انتقال وجود ندارد." });
+      return;
+    }
+    setTransferItems(items);
+    setTransferTargetClassId(otherClasses[0].id);
+    setSyncLevelOnTransfer(false);
+    setMessage(null);
+  }
+
+  async function enrollOrActivateInClass(
+    athleteId: string,
+    targetClassId: string,
+    carryOver?: {
+      tuition_amount: number;
+      discount_amount: number;
+      paid_amount: number;
+      payment_status: PaymentStatus;
+      admin_note: string | null;
+    }
+  ) {
     if (!selectedTermId || !targetClassId) return false;
 
     const existing = enrollments.find(
@@ -320,13 +376,33 @@ export default function ClassesManagementPage() {
         e.class_id === targetClassId
     );
 
+    const financeFields = carryOver
+      ? {
+          tuition_amount: carryOver.tuition_amount,
+          discount_amount: carryOver.discount_amount,
+          paid_amount: carryOver.paid_amount,
+          payment_status: carryOver.payment_status,
+          admin_note: carryOver.admin_note,
+        }
+      : {
+          tuition_amount: selectedTerm?.base_tuition ?? 0,
+          discount_amount: 0,
+          paid_amount: 0,
+          payment_status: "pending" as PaymentStatus,
+          admin_note: null,
+        };
+
     if (existing) {
       const { error } = await supabase
         .from("enrollments")
-        .update({ enrollment_status: "active" })
+        .update({
+          enrollment_status: "active",
+          ...financeFields,
+        })
         .eq("id", existing.id);
+
       if (error) {
-        setMessage({ type: "error", text: `خطا در فعال‌سازی ثبت‌نام: ${error.message}` });
+        setMessage({ type: "error", text: "خطا در فعال‌سازی ثبت‌نام: " + error.message });
         return false;
       }
       return true;
@@ -337,15 +413,12 @@ export default function ClassesManagementPage() {
       athlete_id: athleteId,
       class_id: targetClassId,
       term_id: selectedTermId,
-      tuition_amount: selectedTerm?.base_tuition ?? 0,
-      discount_amount: 0,
-      paid_amount: 0,
-      payment_status: "pending",
       enrollment_status: "active",
+      ...financeFields,
     });
 
     if (error) {
-      setMessage({ type: "error", text: `خطا در افزودن ورزشکار به کلاس: ${error.message}` });
+      setMessage({ type: "error", text: "خطا در افزودن ورزشکار به کلاس: " + error.message });
       return false;
     }
     return true;
@@ -355,11 +428,11 @@ export default function ClassesManagementPage() {
     if (!selectedClass) return;
     setSaving(true);
     setMessage(null);
-    const ok = await enrollAthleteInClass(athlete.id, selectedClass.id);
+    const ok = await enrollOrActivateInClass(athlete.id, selectedClass.id);
     if (ok) {
       setMessage({
         type: "success",
-        text: `«${athlete.full_name}» به کلاس «${selectedClass.title}» اضافه شد.`,
+        text: "«" + athlete.full_name + "» به کلاس «" + selectedClass.title + "» اضافه شد.",
       });
       await loadTermData(selectedTermId);
     }
@@ -368,7 +441,9 @@ export default function ClassesManagementPage() {
 
   async function handleDropFromClass(enrollment: EnrollmentRow) {
     const name = profileById[enrollment.athlete_id]?.full_name || "ورزشکار";
-    if (!window.confirm(`«${name}» از این کلاس خارج (حذف از لیست فعال) شود؟`)) return;
+    if (!window.confirm("«" + name + "» از این کلاس خارج (حذف از لیست فعال) شود؟")) {
+      return;
+    }
 
     setSaving(true);
     setMessage(null);
@@ -378,9 +453,10 @@ export default function ClassesManagementPage() {
       .eq("id", enrollment.id);
 
     if (error) {
-      setMessage({ type: "error", text: `خطا در خروج از کلاس: ${error.message}` });
+      setMessage({ type: "error", text: "خطا در خروج از کلاس: " + error.message });
     } else {
-      setMessage({ type: "success", text: `«${name}» از این کلاس خارج شد.` });
+      setMessage({ type: "success", text: "«" + name + "» از این کلاس خارج شد." });
+      setSelectedEnrollmentIds((prev) => prev.filter((id) => id !== enrollment.id));
       await loadTermData(selectedTermId);
     }
     setSaving(false);
@@ -388,30 +464,71 @@ export default function ClassesManagementPage() {
 
   async function handleConfirmTransfer(e: React.FormEvent) {
     e.preventDefault();
-    if (!transferEnrollment || !transferTargetClassId) return;
+    if (transferItems.length === 0 || !transferTargetClassId) return;
+
+    const targetClass = classes.find((c) => c.id === transferTargetClassId);
+    if (!targetClass) return;
 
     setSaving(true);
     setMessage(null);
 
-    const { error: markOldErr } = await supabase
-      .from("enrollments")
-      .update({ enrollment_status: "transferred" })
-      .eq("id", transferEnrollment.id);
+    let movedCount = 0;
 
-    if (markOldErr) {
-      setMessage({ type: "error", text: `خطا در انتقال کلاس: ${markOldErr.message}` });
-      setSaving(false);
-      return;
+    for (const item of transferItems) {
+      const { error: markOldErr } = await supabase
+        .from("enrollments")
+        .update({ enrollment_status: "transferred" })
+        .eq("id", item.id);
+
+      if (markOldErr) {
+        setMessage({ type: "error", text: "خطا در انتقال کلاس: " + markOldErr.message });
+        setSaving(false);
+        return;
+      }
+
+      const ok = await enrollOrActivateInClass(item.athlete_id, transferTargetClassId, {
+        tuition_amount: item.tuition_amount,
+        discount_amount: item.discount_amount,
+        paid_amount: item.paid_amount,
+        payment_status: item.payment_status,
+        admin_note: item.admin_note,
+      });
+
+      if (!ok) {
+        setSaving(false);
+        return;
+      }
+
+      if (syncLevelOnTransfer && targetClass.level_id) {
+        await supabase
+          .from("athlete_profiles")
+          .update({ current_level_id: targetClass.level_id })
+          .eq("athlete_id", item.athlete_id);
+      }
+
+      movedCount++;
     }
 
-    const ok = await enrollAthleteInClass(transferEnrollment.athlete_id, transferTargetClassId);
-    if (ok) {
-      const name = profileById[transferEnrollment.athlete_id]?.full_name || "ورزشکار";
-      const targetTitle = classes.find((c) => c.id === transferTargetClassId)?.title || "";
-      setMessage({ type: "success", text: `«${name}» با موفقیت به «${targetTitle}» منتقل شد.` });
-      setTransferEnrollment(null);
-      setTransferTargetClassId("");
-      await loadTermData(selectedTermId);
+    const successText =
+      movedCount === 1
+        ? "«" +
+          (profileById[transferItems[0].athlete_id]?.full_name || "ورزشکار") +
+          "» با حفظ سوابق مالی به «" +
+          targetClass.title +
+          "» منتقل شد."
+        : movedCount +
+          " ورزشکار با حفظ سوابق مالی به «" +
+          targetClass.title +
+          "» منتقل شدند.";
+
+    setTransferItems([]);
+    setTransferTargetClassId("");
+    setSelectedEnrollmentIds([]);
+    setMessage({ type: "success", text: successText });
+
+    await loadTermData(selectedTermId);
+    if (syncLevelOnTransfer && targetClass.level_id) {
+      await loadBaseData();
     }
     setSaving(false);
   }
@@ -423,7 +540,7 @@ export default function ClassesManagementPage() {
       .eq("id", enrollmentId);
 
     if (error) {
-      setMessage({ type: "error", text: `خطا در تغییر وضعیت شهریه: ${error.message}` });
+      setMessage({ type: "error", text: "خطا در تغییر وضعیت شهریه: " + error.message });
       return;
     }
     setEnrollments((prev) =>
@@ -492,7 +609,7 @@ export default function ClassesManagementPage() {
         text:
           error.code === "23505"
             ? "کد کلاس در این ترم تکراری است."
-            : `خطا در ذخیره کلاس: ${error.message}`,
+            : "خطا در ذخیره کلاس: " + error.message,
       });
       setSaving(false);
       return;
@@ -529,7 +646,7 @@ export default function ClassesManagementPage() {
     });
 
     if (error) {
-      setMessage({ type: "error", text: `خطا در ساخت ترم: ${error.message}` });
+      setMessage({ type: "error", text: "خطا در ساخت ترم: " + error.message });
       setSaving(false);
       return;
     }
@@ -542,15 +659,20 @@ export default function ClassesManagementPage() {
     setSelectedTermId(newTermId);
   }
 
+  const targetClassObj = useMemo(
+    () => classes.find((c) => c.id === transferTargetClassId) || null,
+    [classes, transferTargetClassId]
+  );
+
   return (
     <div dir="rtl" className="min-h-screen bg-slate-50 text-slate-900 p-4 md:p-8">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* هدر */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-slate-900 text-white p-5 rounded-2xl shadow-sm">
           <div>
-            <h1 className="text-xl md:text-2xl font-bold">مدیریت کلاس‌بندی و ورزشکاران</h1>
+            <h1 className="text-xl md:text-2xl font-bold">مدیریت کلاس‌بندی و جابه‌جایی ورزشکاران</h1>
             <p className="text-slate-300 text-sm mt-1">
-              سازماندهی کلاس‌ها، ظرفیت، تخصیص مربی، انتقال بین کلاس‌ها و وضعیت شهریه
+              سازماندهی کلاس‌ها، ظرفیت، مربیان، جابه‌جایی تکی و گروهی ورزشکاران و وضعیت شهریه
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -595,7 +717,13 @@ export default function ClassesManagementPage() {
             >
               {terms.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.title} ({t.status === "active" ? "فعال" : t.status === "upcoming" ? "آینده" : "آرشیو"})
+                  {t.title} (
+                  {t.status === "active"
+                    ? "فعال"
+                    : t.status === "upcoming"
+                    ? "آینده"
+                    : "آرشیو"}
+                  )
                 </option>
               ))}
             </select>
@@ -617,11 +745,12 @@ export default function ClassesManagementPage() {
         {/* پیام وضعیت */}
         {message && (
           <div
-            className={`p-4 rounded-xl text-sm font-medium border ${
-              message.type === "success"
+            className={
+              "p-4 rounded-xl text-sm font-medium border " +
+              (message.type === "success"
                 ? "bg-emerald-50 text-emerald-900 border-emerald-200"
-                : "bg-rose-50 text-rose-900 border-rose-200"
-            }`}
+                : "bg-rose-50 text-rose-900 border-rose-200")
+            }
           >
             {message.text}
           </div>
@@ -645,17 +774,23 @@ export default function ClassesManagementPage() {
                   const count = (activeEnrollmentsByClass[c.id] || []).length;
                   const isFull = count >= c.capacity;
                   const isSelected = c.id === selectedClassId;
-                  const coachName = c.coach_id ? profileById[c.coach_id]?.full_name : "تعیین نشده";
+                  const coachName = c.coach_id
+                    ? profileById[c.coach_id]?.full_name
+                    : "تعیین نشده";
+                  const assistantName = c.assistant_coach_id
+                    ? profileById[c.assistant_coach_id]?.full_name
+                    : null;
 
                   return (
                     <div
                       key={c.id}
                       onClick={() => setSelectedClassId(c.id)}
-                      className={`cursor-pointer p-4 rounded-2xl border transition ${
-                        isSelected
+                      className={
+                        "cursor-pointer p-4 rounded-2xl border transition " +
+                        (isSelected
                           ? "bg-slate-900 text-white border-slate-900 shadow-md"
-                          : "bg-white hover:border-rose-400 border-slate-200"
-                      }`}
+                          : "bg-white hover:border-rose-400 border-slate-200")
+                      }
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -668,26 +803,31 @@ export default function ClassesManagementPage() {
                             e.stopPropagation();
                             openEditClassModal(c);
                           }}
-                          className={`text-xs px-2.5 py-1 rounded-lg ${
-                            isSelected
+                          className={
+                            "text-xs px-2.5 py-1 rounded-lg " +
+                            (isSelected
                               ? "bg-slate-700 hover:bg-slate-600 text-white"
-                              : "bg-slate-100 hover:bg-slate-200 text-slate-700"
-                          }`}
+                              : "bg-slate-100 hover:bg-slate-200 text-slate-700")
+                          }
                         >
                           ویرایش
                         </button>
                       </div>
 
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="opacity-85">مربی: {coachName}</span>
+                        <span className="opacity-85">
+                          مربی: {coachName}
+                          {assistantName ? " / کمک: " + assistantName : ""}
+                        </span>
                         <span
-                          className={`px-2 py-0.5 rounded-full font-semibold ${
-                            isFull
+                          className={
+                            "px-2 py-0.5 rounded-full font-semibold " +
+                            (isFull
                               ? "bg-rose-600 text-white"
                               : isSelected
                               ? "bg-sky-700 text-white"
-                              : "bg-sky-100 text-sky-900"
-                          }`}
+                              : "bg-sky-100 text-sky-900")
+                          }
                         >
                           {count} / {c.capacity} نفر
                         </span>
@@ -704,13 +844,13 @@ export default function ClassesManagementPage() {
               )}
             </div>
 
-            {/* ستون چپ: لیست ورزشکاران کلاس انتخاب‌شده + افزودن سریع */}
+            {/* ستون چپ: لیست ورزشکاران کلاس انتخاب‌شده + انتقال گروهی + افزودن سریع */}
             <div className="lg:col-span-8 space-y-6">
               {selectedClass ? (
                 <>
                   {/* لیست اعضای فعلی کلاس */}
                   <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-                    <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
+                    <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
                       <div>
                         <h2 className="font-bold text-base text-slate-900">
                           ورزشکاران {selectedClass.title} ({selectedClassRoster.length} از{" "}
@@ -718,9 +858,24 @@ export default function ClassesManagementPage() {
                         </h2>
                         <div className="text-xs text-slate-500 mt-0.5">
                           محل برگزاری: {selectedClass.location}
-                          {selectedClass.level_id ? ` • سطح ${selectedClass.level_id}` : ""}
+                          {selectedClass.level_id ? " • سطح " + selectedClass.level_id : ""}
                         </div>
                       </div>
+
+                      {selectedEnrollmentIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const items = selectedClassRoster.filter((e) =>
+                              selectedEnrollmentIds.includes(e.id)
+                            );
+                            openTransferModal(items);
+                          }}
+                          className="px-3.5 py-2 rounded-xl bg-sky-700 hover:bg-sky-600 text-white text-xs font-bold shadow-sm transition"
+                        >
+                          انتقال گروهی ({selectedEnrollmentIds.length} نفر انتخاب‌شده)
+                        </button>
+                      )}
                     </div>
 
                     {selectedClassRoster.length === 0 ? (
@@ -732,7 +887,19 @@ export default function ClassesManagementPage() {
                         <table className="w-full text-sm text-right">
                           <thead className="bg-slate-100 text-slate-600 text-xs">
                             <tr>
-                              <th className="py-2.5 px-3">#</th>
+                              <th className="py-2.5 px-3 w-8 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={
+                                    selectedClassRoster.length > 0 &&
+                                    selectedEnrollmentIds.length === selectedClassRoster.length
+                                  }
+                                  onChange={toggleSelectAllRoster}
+                                  className="h-4 w-4"
+                                  title="انتخاب همه"
+                                />
+                              </th>
+                              <th className="py-2.5 px-2">#</th>
                               <th className="py-2.5 px-3">نام ورزشکار</th>
                               <th className="py-2.5 px-3">سطح</th>
                               <th className="py-2.5 px-3">وضعیت شهریه</th>
@@ -743,13 +910,30 @@ export default function ClassesManagementPage() {
                             {selectedClassRoster.map((enr, idx) => {
                               const ath = profileById[enr.athlete_id];
                               const lvl = levelMap[enr.athlete_id] ?? 1;
+                              const isChecked = selectedEnrollmentIds.includes(enr.id);
+
                               return (
-                                <tr key={enr.id} className="hover:bg-slate-50">
-                                  <td className="py-2.5 px-3 text-xs text-slate-400">{idx + 1}</td>
+                                <tr
+                                  key={enr.id}
+                                  className={isChecked ? "bg-sky-50/60" : "hover:bg-slate-50"}
+                                >
+                                  <td className="py-2.5 px-3 text-center">
+                                    <input
+                                      type="checkbox"
+                                      checked={isChecked}
+                                      onChange={() => toggleSelectEnrollment(enr.id)}
+                                      className="h-4 w-4"
+                                    />
+                                  </td>
+                                  <td className="py-2.5 px-2 text-xs text-slate-400">
+                                    {idx + 1}
+                                  </td>
                                   <td className="py-2.5 px-3 font-semibold text-slate-900">
                                     {ath?.full_name || "نامشخص"}
                                   </td>
-                                  <td className="py-2.5 px-3 text-xs text-slate-600">سطح {lvl}</td>
+                                  <td className="py-2.5 px-3 text-xs text-slate-600">
+                                    سطح {lvl}
+                                  </td>
                                   <td className="py-2.5 px-3">
                                     <select
                                       value={enr.payment_status}
@@ -759,29 +943,28 @@ export default function ClassesManagementPage() {
                                           e.target.value as PaymentStatus
                                         )
                                       }
-                                      className={`text-xs font-semibold px-2 py-1 rounded-lg border ${PAYMENT_STYLES[enr.payment_status]}`}
+                                      className={
+                                        "text-xs font-semibold px-2 py-1 rounded-lg border " +
+                                        PAYMENT_STYLES[enr.payment_status]
+                                      }
                                     >
-                                      {(Object.keys(PAYMENT_LABELS) as PaymentStatus[]).map((st) => (
-                                        <option key={st} value={st}>
-                                          {PAYMENT_LABELS[st]}
-                                        </option>
-                                      ))}
+                                      {(Object.keys(PAYMENT_LABELS) as PaymentStatus[]).map(
+                                        (st) => (
+                                          <option key={st} value={st}>
+                                            {PAYMENT_LABELS[st]}
+                                          </option>
+                                        )
+                                      )}
                                     </select>
                                   </td>
                                   <td className="py-2.5 px-3">
                                     <div className="flex items-center justify-center gap-1.5">
                                       <button
                                         type="button"
-                                        onClick={() => {
-                                          setTransferEnrollment(enr);
-                                          const firstOther = classes.find(
-                                            (c) => c.id !== selectedClass.id
-                                          );
-                                          setTransferTargetClassId(firstOther?.id || "");
-                                        }}
+                                        onClick={() => openTransferModal([enr])}
                                         className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-medium"
                                       >
-                                        انتقال
+                                        جابه‌جایی
                                       </button>
                                       <button
                                         type="button"
@@ -888,19 +1071,32 @@ export default function ClassesManagementPage() {
         )}
       </div>
 
-      {/* مودال انتقال ورزشکار به کلاس دیگر */}
-      {transferEnrollment && (
+      {/* مودال جابه‌جایی تک‌نفره یا گروهی */}
+      {transferItems.length > 0 && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <form
             onSubmit={handleConfirmTransfer}
             className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl"
           >
-            <h3 className="text-base font-bold">
-              انتقال «{profileById[transferEnrollment.athlete_id]?.full_name}» به کلاس دیگر
+            <h3 className="text-base font-bold text-slate-900">
+              {transferItems.length === 1
+                ? "جابه‌جایی «" +
+                  (profileById[transferItems[0].athlete_id]?.full_name || "ورزشکار") +
+                  "»"
+                : "انتقال گروهی " + transferItems.length + " ورزشکار"}
             </h3>
+
+            {transferItems.length > 1 && (
+              <div className="max-h-28 overflow-y-auto rounded-xl bg-slate-50 p-2.5 text-xs text-slate-700 border border-slate-200">
+                {transferItems
+                  .map((it) => profileById[it.athlete_id]?.full_name || "نامشخص")
+                  .join(" ، ")}
+              </div>
+            )}
+
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
-                کلاس مقصد
+                انتخاب کلاس مقصد
               </label>
               <select
                 required
@@ -909,18 +1105,38 @@ export default function ClassesManagementPage() {
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
               >
                 {classes
-                  .filter((c) => c.id !== transferEnrollment.class_id)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.title} ({(activeEnrollmentsByClass[c.id] || []).length}/{c.capacity})
-                    </option>
-                  ))}
+                  .filter((c) => c.id !== selectedClassId)
+                  .map((c) => {
+                    const cnt = (activeEnrollmentsByClass[c.id] || []).length;
+                    return (
+                      <option key={c.id} value={c.id}>
+                        {c.title} ({cnt} / {c.capacity} نفر)
+                      </option>
+                    );
+                  })}
               </select>
             </div>
+
+            {targetClassObj && targetClassObj.level_id && (
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={syncLevelOnTransfer}
+                  onChange={(e) => setSyncLevelOnTransfer(e.target.checked)}
+                  className="h-4 w-4"
+                />
+                سطح ورزشکار هم به سطح کلاس مقصد (سطح {targetClassObj.level_id}) تغییر کند
+              </label>
+            )}
+
+            <p className="text-[11px] text-slate-500">
+              وضعیت شهریه و مبلغ پرداخت‌شده این ورزشکار(ان) عیناً به کلاس جدید منتقل می‌شود.
+            </p>
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setTransferEnrollment(null)}
+                onClick={() => setTransferItems([])}
                 className="px-4 py-2 rounded-xl border border-slate-300 text-sm"
               >
                 انصراف
@@ -928,9 +1144,9 @@ export default function ClassesManagementPage() {
               <button
                 type="submit"
                 disabled={saving}
-                className="px-5 py-2 rounded-xl bg-sky-700 hover:bg-sky-600 text-white text-sm font-semibold"
+                className="px-5 py-2 rounded-xl bg-sky-700 hover:bg-sky-600 text-white text-sm font-semibold disabled:opacity-60"
               >
-                تایید انتقال
+                {saving ? "در حال انتقال..." : "تایید جابه‌جایی"}
               </button>
             </div>
           </form>
@@ -959,7 +1175,9 @@ export default function ClassesManagementPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">کد کلاس *</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  کد کلاس *
+                </label>
                 <input
                   type="text"
                   required
@@ -970,7 +1188,9 @@ export default function ClassesManagementPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">ظرفیت *</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  ظرفیت *
+                </label>
                 <input
                   type="number"
                   min={1}
@@ -1012,7 +1232,9 @@ export default function ClassesManagementPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">محل برگزاری *</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  محل برگزاری *
+                </label>
                 <input
                   type="text"
                   required
@@ -1023,7 +1245,9 @@ export default function ClassesManagementPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">مربی اصلی</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  سرمربی (مربی اصلی)
+                </label>
                 <select
                   value={clsCoachId}
                   onChange={(e) => setClsCoachId(e.target.value)}
@@ -1039,7 +1263,9 @@ export default function ClassesManagementPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">کمک‌مربی</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  کمک‌مربی
+                </label>
                 <select
                   value={clsAssistantId}
                   onChange={(e) => setClsAssistantId(e.target.value)}
@@ -1055,7 +1281,9 @@ export default function ClassesManagementPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">روزهای برگزاری</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  روزهای برگزاری
+                </label>
                 <input
                   type="text"
                   value={clsDays}
@@ -1066,7 +1294,9 @@ export default function ClassesManagementPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">ساعت برگزاری</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  ساعت برگزاری
+                </label>
                 <input
                   type="text"
                   value={clsTime}
@@ -1130,7 +1360,9 @@ export default function ClassesManagementPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-slate-600 mb-1">عنوان ترم *</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  عنوان ترم *
+                </label>
                 <input
                   type="text"
                   required
@@ -1165,7 +1397,9 @@ export default function ClassesManagementPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">تاریخ شروع</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  تاریخ شروع
+                </label>
                 <input
                   type="date"
                   required
@@ -1175,7 +1409,9 @@ export default function ClassesManagementPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">تاریخ پایان</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  تاریخ پایان
+                </label>
                 <input
                   type="date"
                   required
@@ -1185,7 +1421,9 @@ export default function ClassesManagementPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">تعداد جلسات</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  تعداد جلسات
+                </label>
                 <input
                   type="number"
                   min={1}
@@ -1196,7 +1434,9 @@ export default function ClassesManagementPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">شهریه پایه (تومان)</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  شهریه پایه (تومان)
+                </label>
                 <input
                   type="number"
                   min={0}
