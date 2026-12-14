@@ -518,7 +518,9 @@ export default function MembersManagementPage() {
       if (credErr) {
         setMessage({
           type: "error",
-          text: "خطا در ذخیره نام کاربری یا رمز عبور (احتمالاً نام کاربری تکراری است): " + credErr.message,
+          text:
+            "خطا در ذخیره نام کاربری یا رمز عبور (احتمالاً نام کاربری تکراری است): " +
+            credErr.message,
         });
         setSaving(false);
         return;
@@ -1006,6 +1008,20 @@ export default function MembersManagementPage() {
                 ×
               </button>
             </div>
+
+            {/* کادر نمایش پیام خطا یا موفقیت داخل مودال */}
+            {message && (
+              <div
+                className={
+                  "p-3 rounded-xl text-xs font-bold border " +
+                  (message.type === "success"
+                    ? "bg-emerald-50 text-emerald-900 border-emerald-200"
+                    : "bg-rose-50 text-rose-900 border-rose-200")
+                }
+              >
+                {message.text}
+              </div>
+            )}
 
             {/* باکس درج و حذف عکس پروفایل */}
             <div className="flex items-center gap-4 rounded-2xl bg-slate-50 p-3.5 border border-slate-200">
