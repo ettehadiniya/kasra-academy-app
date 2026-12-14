@@ -1,10 +1,12 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  images: {
-    unoptimized: true,
-  },
-  eslint: {
-    ignoreDuringBuilds: true,
+  async rewrites() {
+    return [
+      {
+        source: '/supabase-api/:path*',
+        destination: 'https://pcoaeqfvjahuaunoqkky.supabase.co/:path*',
+      },
+    ];
   },
 };
 
