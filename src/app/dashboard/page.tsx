@@ -199,8 +199,171 @@ export default function DashboardPage() {
     if (error) {
       setStatusMsg("خطا در ثبت حضور و غیاب: " + error.message);
     } else {
+      const statusLabel =
+        status === "present"
+          ? "حاضر +15 XP"
+          : status === "late"
+          ? "تأخیر +5 XP"
+          : "غایب";
       setStatusMsg(
-        `وضعیت ${row.full_name} (${ status === "present" ? "حاضر +15 XP" : status === "late" ? "تأخیر +5 XP" : "غایب" }) در دیتابیس ثبت شد.` ); } }  function handleLogout() { localStorage.removeItem("kasra_user"); router.push("/"); }  if (!user) return null;  return ( <main className="min-h-screen bg-slate-50 pb-16"> <header className="kasra-gradient flex items-center justify-between p-5 text-white shadow"> <div> <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300"> {user.role === "admin" ? "پنل مدیر آکادمی" : user.role === "coach" ? "پنل مربی سالن" : user.role === "athlete" ? "پنل ورزشکار" : "پنل ولی / والدین"} </span> <h1 className="mt-1.5 text-lg font-black">{user.full_name}</h1> </div> <button onClick={handleLogout} className="flex items-center gap-1 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold hover:bg-white/25" > <LogOut className="h-4 w-4" /> خروج </button> </header>  <div className="space-y-5 p-4"> {statusMsg && ( <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-bold text-emerald-800 border border-emerald-200"> <CheckCircle2 className="h-4 w-4 shrink-0" /> <span>{statusMsg}</span> </div> )}  {/* نمای مدیر آکادمی */} {user.role === "admin" && ( <> {/* دکمه‌های سریع مدیریت اعضا و کلاس‌بندی */} <section className="grid grid-cols-1 sm:grid-cols-2 gap-3"> <Link href="/dashboard/members" className="flex items-center justify-between rounded-2xl bg-kasra-navy p-4 text-white shadow-sm hover:opacity-95 transition" > <div className="flex items-center gap-3"> <div className="rounded-xl bg-white/15 p-2.5"> <Users className="h-5 w-5 text-amber-300" /> </div> <div> <div className="text-sm font-extrabold">مدیریت اعضا</div> <div className="text-[11px] text-slate-300 mt-0.5"> ثبت عضو جدید، غیرفعال‌سازی خروج، سطح و والدین </div> </div> </div> <ChevronLeft className="h-5 w-5 text-slate-300 shrink-0" /> </Link>  <Link href="/dashboard/classes" className="flex items-center justify-between rounded-2xl bg-kasra-crimson p-4 text-white shadow-sm hover:opacity-95 transition" > <div className="flex items-center gap-3"> <div className="rounded-xl bg-white/15 p-2.5"> <Layers className="h-5 w-5 text-amber-200" /> </div> <div> <div className="text-sm font-extrabold"> مدیریت کلاس‌بندی و ورزشکاران </div> <div className="text-[11px] text-rose-100 mt-0.5"> تخصیص به کلاس ۵۳۱ تا ۵۳۶، انتقال، ظرفیت و شهریه </div> </div> </div> <ChevronLeft className="h-5 w-5 text-rose-100 shrink-0" /> </Link> </section>  <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200"> <div className="mb-3 flex items-center justify-between"> <h2 className="flex items-center gap-2 text-sm font-extrabold text-kasra-navy"> <Wallet className="h-4 w-4 text-kasra-crimson" /> وضعیت ظرفیت و مالی کلاس‌ها (زنده از دیتابیس) </h2> <Link href="/dashboard/classes" className="text-xs font-bold text-kasra-crimson hover:underline" > ویرایش کلاس‌ها </Link> </div> {classSummary.length === 0 ? ( <p className="text-xs text-slate-500"> داده‌ای یافت نشد. مطمئن شوید فایل SQL در Supabase اجرا شده است. </p> ) : ( <div className="space-y-2.5"> {classSummary.map((c) => ( <div key={c.class_id} className="rounded-xl bg-slate-50 p-3 border border-slate-100" > <div className="flex items-center justify-between"> <span className="text-sm font-bold text-kasra-navy"> {c.class_title} </span> <span className="rounded-lg bg-kasra-navy/10 px-2 py-0.5 text-xs font-bold text-kasra-navy"> {c.enrolled_count} / {c.capacity} نفر </span> </div> <div className="mt-2 flex justify-between text-[11px] text-slate-600"> <span> دریافتی:{" "} <strong className="text-emerald-700"> {Number(c.total_collected_tuition).toLocaleString("fa-IR")} </strong> </span> <span> مانده:{" "} <strong className="text-kasra-crimson"> {Number(c.total_outstanding_tuition).toLocaleString("fa-IR")} </strong> </span> </div> </div> ))} </div> )} </section>  <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200"> <h2 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-kasra-navy"> <Users className="h-4 w-4 text-amber-500" /> درخواست‌های تعیین سطح (از صفحه عمومی) </h2> {placements.length === 0 ? ( <p className="text-xs text-slate-500"> هنوز درخواستی از صفحه اول ثبت نشده است. </p> ) : ( <div className="space-y-2"> {placements.map((p) => ( <div key={p.id} className="flex items-center justify-between rounded-xl bg-amber-50/60 p-3 text-xs border border-amber-200/60" > <div> <div className="font-bold text-slate-800"> {p.applicant_name} {p.age ? `(${p.age} ساله)` : ""}
+        "وضعیت " + row.full_name + " (" + statusLabel + ") در دیتابیس ثبت شد."
+      );
+    }
+  }
+
+  function handleLogout() {
+    localStorage.removeItem("kasra_user");
+    router.push("/");
+  }
+
+  if (!user) return null;
+
+  return (
+    <main className="min-h-screen bg-slate-50 pb-16">
+      <header className="kasra-gradient flex items-center justify-between p-5 text-white shadow">
+        <div>
+          <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+            {user.role === "admin"
+              ? "پنل مدیر آکادمی"
+              : user.role === "coach"
+              ? "پنل مربی سالن"
+              : user.role === "athlete"
+              ? "پنل ورزشکار"
+              : "پنل ولی / والدین"}
+          </span>
+          <h1 className="mt-1.5 text-lg font-black">{user.full_name}</h1>
+        </div>
+        <button
+          onClick={handleLogout}
+          className="flex items-center gap-1 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold hover:bg-white/25"
+        >
+          <LogOut className="h-4 w-4" />
+          خروج
+        </button>
+      </header>
+
+      <div className="space-y-5 p-4">
+        {statusMsg && (
+          <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-bold text-emerald-800 border border-emerald-200">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{statusMsg}</span>
+          </div>
+        )}
+
+        {/* نمای مدیر آکادمی */}
+        {user.role === "admin" && (
+          <>
+            <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Link
+                href="/dashboard/members"
+                className="flex items-center justify-between rounded-2xl bg-kasra-navy p-4 text-white shadow-sm hover:opacity-95 transition"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="rounded-xl bg-white/15 p-2.5">
+                    <Users className="h-5 w-5 text-amber-300" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-extrabold">مدیریت اعضا</div>
+                    <div className="text-[11px] text-slate-300 mt-0.5">
+                      ثبت عضو جدید، غیرفعال‌سازی خروج، سطح و والدین
+                    </div>
+                  </div>
+                </div>
+                <ChevronLeft className="h-5 w-5 text-slate-300 shrink-0" />
+              </Link>
+
+              <Link
+                href="/dashboard/classes"
+                className="flex items-center justify-between rounded-2xl bg-kasra-crimson p-4 text-white shadow-sm hover:opacity-95 transition"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="rounded-xl bg-white/15 p-2.5">
+                    <Layers className="h-5 w-5 text-amber-200" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-extrabold">
+                      مدیریت کلاس‌بندی و ورزشکاران
+                    </div>
+                    <div className="text-[11px] text-rose-100 mt-0.5">
+                      تخصیص به کلاس ۵۳۱ تا ۵۳۶، انتقال، ظرفیت و شهریه
+                    </div>
+                  </div>
+                </div>
+                <ChevronLeft className="h-5 w-5 text-rose-100 shrink-0" />
+              </Link>
+            </section>
+
+            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="flex items-center gap-2 text-sm font-extrabold text-kasra-navy">
+                  <Wallet className="h-4 w-4 text-kasra-crimson" />
+                  وضعیت ظرفیت و مالی کلاس‌ها (زنده از دیتابیس)
+                </h2>
+                <Link
+                  href="/dashboard/classes"
+                  className="text-xs font-bold text-kasra-crimson hover:underline"
+                >
+                  ویرایش کلاس‌ها
+                </Link>
+              </div>
+              {classSummary.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  داده‌ای یافت نشد. مطمئن شوید فایل SQL در Supabase اجرا شده است.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {classSummary.map((c) => (
+                    <div
+                      key={c.class_id}
+                      className="rounded-xl bg-slate-50 p-3 border border-slate-100"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-bold text-kasra-navy">
+                          {c.class_title}
+                        </span>
+                        <span className="rounded-lg bg-kasra-navy/10 px-2 py-0.5 text-xs font-bold text-kasra-navy">
+                          {c.enrolled_count} / {c.capacity} نفر
+                        </span>
+                      </div>
+                      <div className="mt-2 flex justify-between text-[11px] text-slate-600">
+                        <span>
+                          دریافتی:{" "}
+                          <strong className="text-emerald-700">
+                            {Number(c.total_collected_tuition).toLocaleString("fa-IR")}
+                          </strong>
+                        </span>
+                        <span>
+                          مانده:{" "}
+                          <strong className="text-kasra-crimson">
+                            {Number(c.total_outstanding_tuition).toLocaleString("fa-IR")}
+                          </strong>
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200">
+              <h2 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-kasra-navy">
+                <Users className="h-4 w-4 text-amber-500" />
+                درخواست‌های تعیین سطح (از صفحه عمومی)
+              </h2>
+              {placements.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  هنوز درخواستی از صفحه اول ثبت نشده است.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {placements.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between rounded-xl bg-amber-50/60 p-3 text-xs border border-amber-200/60"
+                    >
+                      <div>
+                        <div className="font-bold text-slate-800">
+                          {p.applicant_name} {p.age ? "(" + p.age + " ساله)" : ""}
                         </div>
                         <div className="text-slate-500">{p.parent_phone}</div>
                       </div>
@@ -307,7 +470,39 @@ export default function DashboardPage() {
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         {child.level_title ||
                           (child.current_level_id
-                            ? `سطح ${child.current_level_id}` : "در انتظار سطح‌بندی")} </div> </div> <span className="rounded-xl bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900"> {child.total_xp ?? 0} XP </span> </div>  <div className="grid grid-cols-2 gap-2 text-xs"> <div className="rounded-xl bg-slate-50 p-2.5"> <div className="text-[10px] text-slate-500">کلاس فعلی</div> <div className="font-bold text-slate-800 mt-0.5"> {child.class_title \vert{}\vert{} "هنوز کلاس‌بندی نشده"} </div> </div> <div className="rounded-xl bg-slate-50 p-2.5"> <div className="text-[10px] text-slate-500">آخرین حضور و غیاب</div> <div className="font-bold text-slate-800 mt-0.5"> {formatAttendanceStatus(child.last_attendance_status)} </div> </div> <div className="rounded-xl bg-slate-50 p-2.5"> <div className="text-[10px] text-slate-500">وضعیت شهریه</div> <div className="font-bold text-slate-800 mt-0.5"> {formatPaymentStatus(child.payment_status)} </div> </div> <div className="rounded-xl bg-slate-50 p-2.5"> <div className="text-[10px] text-slate-500">مانده شهریه</div> <div className="font-bold text-kasra-crimson mt-0.5"> {child.remaining_tuition !== null ? `${Number(child.remaining_tuition).toLocaleString("fa-IR")} تومان`
+                            ? "سطح " + child.current_level_id
+                            : "در انتظار سطح‌بندی")}
+                      </div>
+                    </div>
+                    <span className="rounded-xl bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">
+                      {child.total_xp ?? 0} XP
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-xl bg-slate-50 p-2.5">
+                      <div className="text-[10px] text-slate-500">کلاس فعلی</div>
+                      <div className="font-bold text-slate-800 mt-0.5">
+                        {child.class_title || "هنوز کلاس‌بندی نشده"}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-2.5">
+                      <div className="text-[10px] text-slate-500">آخرین حضور و غیاب</div>
+                      <div className="font-bold text-slate-800 mt-0.5">
+                        {formatAttendanceStatus(child.last_attendance_status)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-2.5">
+                      <div className="text-[10px] text-slate-500">وضعیت شهریه</div>
+                      <div className="font-bold text-slate-800 mt-0.5">
+                        {formatPaymentStatus(child.payment_status)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-2.5">
+                      <div className="text-[10px] text-slate-500">مانده شهریه</div>
+                      <div className="font-bold text-kasra-crimson mt-0.5">
+                        {child.remaining_tuition !== null
+                          ? Number(child.remaining_tuition).toLocaleString("fa-IR") + " تومان"
                           : "—"}
                       </div>
                     </div>
