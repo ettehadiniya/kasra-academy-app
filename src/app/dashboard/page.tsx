@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { uploadProfileAvatar } from "@/lib/avatar";
-import KasraBrandHeader from "@/components/KasraBrandHeader";
 import {
   LogOut,
   Users,
@@ -22,9 +21,9 @@ import {
 type UserSession = {
   id: string;
   full_name: string;
-  username?: string;
   role: "admin" | "coach" | "athlete" | "parent";
   phone: string;
+  username?: string;
   avatar_url?: string | null;
   is_demo?: boolean;
 };
@@ -50,7 +49,6 @@ type PlacementRow = {
 type BriefingRow = {
   athlete_id: string;
   full_name: string;
-  avatar_url?: string | null;
   class_id: string;
   class_code: string;
   current_overall_rating: number;
@@ -61,7 +59,6 @@ type BriefingRow = {
 type ParentChildRow = {
   athlete_id: string;
   athlete_name: string;
-  avatar_url?: string | null;
   current_level_id: number | null;
   level_title: string | null;
   class_code: string | null;
@@ -102,18 +99,36 @@ function formatAttendanceStatus(status: string | null): string {
   }
 }
 
-function SmallAvatar({ name, url }: { name: string; url?: string | null }) {
-  if (url) {
+function UserAvatar({
+  name,
+  avatarUrl,
+  size = "md",
+}: {
+  name: string;
+  avatarUrl?: string | null;
+  size?: "sm" | "md" | "lg";
+}) {
+  const cls =
+    size === "lg"
+      ? "h-14 w-14 text-base"
+      : size === "sm"
+      ? "h-9 w-9 text-xs"
+      : "h-11 w-11 text-sm";
+
+  if (avatarUrl) {
     return (
       <img
-        src={url}
+        src={avatarUrl}
         alt={name}
-        className="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0"
+        className={`${cls} shrink-0 rounded-full object-cover border-2 border-amber-300/80 bg-slate-900 shadow`}
       />
     );
   }
+
   return (
-    <div className="w-10 h-10 rounded-full bg-slate-800 text-amber-200 font-black text-xs flex items-center justify-center shrink-0">
+    <div
+      className={`${cls} shrink-0 rounded-full bg-white/15 border border-amber-300/50 text-amber-200 font-black flex items-center justify-center`}
+    >
       {name.trim().charAt(0) || "ک"}
     </div>
   );
@@ -125,9 +140,11 @@ export default function DashboardPage() {
   const [classSummary, setClassSummary] = useState<ClassFinanceRow[]>([]);
   const [placements, setPlacements] = useState<PlacementRow[]>([]);
   const [briefing, setBriefing] = useState<BriefingRow[]>([]);
+  const [coachClassTitles, setCoachClassTitles] = useState<string[]>([]);
   const [parentChildren, setParentChildren] = useState<ParentChildRow[]>([]);
+  const [avatarsById, setAvatarsById] = useState<Record<string, string | null>>({});
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [uploadingSelf, setUploadingSelf] = useState(false);
+  const [uploadingSelfAvatar, setUploadingSelfAvatar] = useState(false);
 
   useEffect(() => {
     const raw = localStorage.getItem("kasra_user");
@@ -141,28 +158,18 @@ export default function DashboardPage() {
   }, [router]);
 
   async function loadRoleData(session: UserSession) {
-    // دریافت جدیدترین اطلاعات پروفایل از جمله عکس
-    const { data: freshProfile } = await supabase
-      .from("profiles")
-      .select("full_name, username, avatar_url, is_active")
-      .eq("id", session.id)
-      .maybeSingle();
+    if (session.id && !session.is_demo) {
+      const { data: selfProfile } = await supabase
+        .from("profiles")
+        .select("avatar_url")
+        .eq("id", session.id)
+        .maybeSingle();
 
-    if (freshProfile && freshProfile.is_active === false) {
-      localStorage.removeItem("kasra_user");
-      router.push("/login");
-      return;
-    }
-
-    if (freshProfile) {
-      const updatedSession: UserSession = {
-        ...session,
-        full_name: freshProfile.full_name || session.full_name,
-        username: freshProfile.username || session.username,
-        avatar_url: freshProfile.avatar_url ?? session.avatar_url ?? null,
-      };
-      setUser(updatedSession);
-      localStorage.setItem("kasra_user", JSON.stringify(updatedSession));
+      if (selfProfile?.avatar_url) {
+        const updatedSession = { ...session, avatar_url: selfProfile.avatar_url };
+        setUser(updatedSession);
+        localStorage.setItem("kasra_user", JSON.stringify(updatedSession));
+      }
     }
 
     if (session.role === "admin") {
@@ -180,26 +187,35 @@ export default function DashboardPage() {
       if (finRes.data) setClassSummary(finRes.data as ClassFinanceRow[]);
       if (plRes.data) setPlacements(plRes.data as PlacementRow[]);
     } else if (session.role === "coach") {
-      const { data } = await supabase
-        .from("coach_court_briefing_view")
-        .select("*")
-        .order("class_code");
-      const rows = (data as BriefingRow[]) || [];
-      if (rows.length > 0) {
-        const ids = rows.map((r) => r.athlete_id);
-        const { data: profs } = await supabase
-          .from("profiles")
-          .select("id, avatar_url")
-          .in("id", ids);
-        const avMap: Record<string, string | null> = {};
-        if (profs) {
-          for (const p of profs as { id: string; avatar_url: string | null }[]) {
-            avMap[p.id] = p.avatar_url;
-          }
+      // محدود کردن دسترسی مربی فقط به کلاس‌هایی که سرمربی یا کمک‌مربی آن‌هاست
+      const { data: myClasses } = await supabase
+        .from("classes")
+        .select("id, class_code, title")
+        .or(`coach_id.eq.${session.id},assistant_coach_id.eq.${session.id}`);
+
+      const allowedClasses = (myClasses as { id: string; class_code: string; title: string }[]) || [];
+      setCoachClassTitles(allowedClasses.map((c) => c.title));
+      const allowedIds = allowedClasses.map((c) => c.id);
+
+      const [{ data }, { data: profs }] = await Promise.all([
+        supabase.from("coach_court_briefing_view").select("*").order("class_code"),
+        supabase.from("profiles").select("id, avatar_url").eq("role", "athlete"),
+      ]);
+
+      const allBriefing = (data as BriefingRow[]) || [];
+      const filteredBriefing =
+        allowedIds.length > 0
+          ? allBriefing.filter((row) => allowedIds.includes(row.class_id))
+          : [];
+
+      setBriefing(filteredBriefing);
+
+      if (profs) {
+        const map: Record<string, string | null> = {};
+        for (const p of profs as { id: string; avatar_url: string | null }[]) {
+          map[p.id] = p.avatar_url;
         }
-        setBriefing(rows.map((r) => ({ ...r, avatar_url: avMap[r.athlete_id] ?? null })));
-      } else {
-        setBriefing([]);
+        setAvatarsById(map);
       }
     } else if (session.role === "parent") {
       const [viewRes, childrenRes] = await Promise.all([
@@ -217,72 +233,59 @@ export default function DashboardPage() {
           .order("full_name", { ascending: true }),
       ]);
 
-      const childAvatarMap: Record<string, string | null> = {};
-      if (childrenRes.data) {
-        for (const c of childrenRes.data as {
-          id: string;
-          full_name: string;
-          avatar_url: string | null;
-        }[]) {
-          childAvatarMap[c.id] = c.avatar_url;
-        }
-      }
-
+      const avatarMap: Record<string, string | null> = {};
       const merged = new Map<string, ParentChildRow>();
-      if (viewRes.data) {
-        for (const row of viewRes.data as ParentChildRow[]) {
-          merged.set(row.athlete_id, {
-            ...row,
-            avatar_url: childAvatarMap[row.athlete_id] ?? null,
-          });
-        }
-      }
+
       if (childrenRes.data) {
         for (const child of childrenRes.data as {
           id: string;
           full_name: string;
           avatar_url: string | null;
         }[]) {
-          if (!merged.has(child.id)) {
-            merged.set(child.id, {
-              athlete_id: child.id,
-              athlete_name: child.full_name,
-              avatar_url: child.avatar_url,
-              current_level_id: null,
-              level_title: null,
-              class_code: null,
-              class_title: null,
-              remaining_tuition: null,
-              payment_status: null,
-              last_attendance_status: null,
-              total_xp: 0,
-            });
-          }
+          avatarMap[child.id] = child.avatar_url;
+          merged.set(child.id, {
+            athlete_id: child.id,
+            athlete_name: child.full_name,
+            current_level_id: null,
+            level_title: null,
+            class_code: null,
+            class_title: null,
+            remaining_tuition: null,
+            payment_status: null,
+            last_attendance_status: null,
+            total_xp: 0,
+          });
         }
       }
+
+      if (viewRes.data) {
+        for (const row of viewRes.data as ParentChildRow[]) {
+          merged.set(row.athlete_id, row);
+        }
+      }
+
+      setAvatarsById(avatarMap);
       setParentChildren(Array.from(merged.values()));
     }
   }
 
   async function handleSelfAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    e.target.value = "";
     if (!file || !user) return;
-
-    setUploadingSelf(true);
+    setUploadingSelfAvatar(true);
     setStatusMsg(null);
+
     const res = await uploadProfileAvatar(user.id, file);
-    setUploadingSelf(false);
-
-    if (res.error) {
-      setStatusMsg(res.error);
-      return;
+    if (res.error || !res.url) {
+      setStatusMsg("خطا در آپلود عکس: " + (res.error || ""));
+    } else {
+      const nextUser = { ...user, avatar_url: res.url };
+      setUser(nextUser);
+      localStorage.setItem("kasra_user", JSON.stringify(nextUser));
+      setStatusMsg("عکس پروفایل شما با موفقیت به‌روزرسانی شد.");
     }
-
-    const updated = { ...user, avatar_url: res.url || null };
-    setUser(updated);
-    localStorage.setItem("kasra_user", JSON.stringify(updated));
-    setStatusMsg("عکس پروفایل شما با موفقیت به‌روزرسانی شد.");
+    setUploadingSelfAvatar(false);
+    e.target.value = "";
   }
 
   async function recordAttendance(
@@ -323,95 +326,50 @@ export default function DashboardPage() {
 
   if (!user) return null;
 
-  const roleBadge =
-    user.role === "admin"
-      ? "پنل مدیر آکادمی"
-      : user.role === "coach"
-      ? "پنل مربی سالن"
-      : user.role === "athlete"
-      ? "پنل ورزشکار"
-      : "پنل ولی / والدین";
-
-  const canUploadOwnPhoto = user.role === "athlete" || user.role === "coach";
-
   return (
-    <main dir="rtl" className="min-h-screen bg-slate-50 pb-16">
-      <KasraBrandHeader
-        title={user.full_name}
-        subtitle={
-          user.username ? "نام کاربری: " + user.username : "پروفایل کاربری آکادمی"
-        }
-        badge={roleBadge}
-        rightSlot={
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/15 px-3 py-2 text-xs font-bold text-white transition"
-          >
-            <LogOut className="h-4 w-4" />
-            خروج
-          </button>
-        }
-      />
-
-      <div className="max-w-5xl mx-auto space-y-5 p-4 md:p-6">
-        {/* کارت پروفایل و عکس کاربر */}
-        <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3.5">
-            <div className="relative">
-              {user.avatar_url ? (
-                <img
-                  src={user.avatar_url}
-                  alt={user.full_name}
-                  className="w-16 h-16 rounded-2xl object-cover border-2 border-amber-300 shadow-sm"
-                />
-              ) : (
-                <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-slate-900 to-rose-900 text-amber-300 font-black text-xl flex items-center justify-center shadow-sm">
-                  {user.full_name.trim().charAt(0) || "ک"}
-                </div>
-              )}
-              {canUploadOwnPhoto && (
-                <label
-                  title="تغییر عکس پروفایل"
-                  className="cursor-pointer absolute -bottom-1.5 -left-1.5 w-7 h-7 rounded-full bg-rose-800 hover:bg-rose-700 text-white flex items-center justify-center shadow border border-white"
-                >
-                  <Camera className="h-3.5 w-3.5" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={uploadingSelf}
-                    onChange={handleSelfAvatarChange}
-                    className="hidden"
-                  />
-                </label>
-              )}
-            </div>
-            <div>
-              <div className="text-sm font-black text-slate-900">{user.full_name}</div>
-              <div className="text-xs text-slate-500 mt-0.5">
-                {uploadingSelf
-                  ? "در حال آپلود و بهینه‌سازی عکس..."
-                  : canUploadOwnPhoto
-                  ? "برای ثبت یا تغییر عکس پروفایل روی آیکون دوربین بزنید"
-                  : roleBadge}
-              </div>
-            </div>
+    <main className="min-h-screen bg-slate-50 pb-16">
+      <section className="bg-gradient-to-l from-slate-900 via-slate-900 to-rose-950 flex flex-wrap items-center justify-between gap-3 p-5 text-white shadow-sm">
+        <div className="flex items-center gap-3.5">
+          <UserAvatar name={user.full_name} avatarUrl={user.avatar_url} size="lg" />
+          <div>
+            <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+              {user.role === "admin"
+                ? "پنل مدیر آکادمی"
+                : user.role === "coach"
+                ? "پنل مربی سالن"
+                : user.role === "athlete"
+                ? "پنل ورزشکار"
+                : "پنل ولی / والدین"}
+            </span>
+            <h1 className="mt-1 text-lg font-black">{user.full_name}</h1>
           </div>
+        </div>
 
-          {canUploadOwnPhoto && (
-            <label className="cursor-pointer rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-2 text-xs font-bold transition shrink-0">
-              {uploadingSelf ? "در حال ارسال..." : "تغییر عکس"}
+        <div className="flex items-center gap-2">
+          {!user.is_demo && (
+            <label className="cursor-pointer flex items-center gap-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 px-3 py-2 text-xs font-bold text-amber-200 border border-amber-300/30 transition">
+              <Camera className="h-4 w-4" />
+              <span>{uploadingSelfAvatar ? "در حال آپلود..." : "تغییر عکس"}</span>
               <input
                 type="file"
                 accept="image/*"
-                disabled={uploadingSelf}
+                disabled={uploadingSelfAvatar}
                 onChange={handleSelfAvatarChange}
                 className="hidden"
               />
             </label>
           )}
-        </section>
+          <button
+            onClick={handleLogout}
+            className="flex items-center gap-1 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold hover:bg-white/25"
+          >
+            <LogOut className="h-4 w-4" />
+            خروج
+          </button>
+        </div>
+      </section>
 
+      <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
         {statusMsg && (
           <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-bold text-emerald-800 border border-emerald-200">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -425,18 +383,16 @@ export default function DashboardPage() {
             <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Link
                 href="/dashboard/members"
-                className="flex items-center justify-between rounded-2xl bg-slate-900 p-4 text-white shadow-sm hover:opacity-95 transition"
+                className="flex items-center justify-between rounded-2xl bg-slate-900 p-4 text-white shadow-sm hover:bg-slate-800 transition"
               >
                 <div className="flex items-center gap-3">
                   <div className="rounded-xl bg-white/15 p-2.5">
                     <Users className="h-5 w-5 text-amber-300" />
                   </div>
                   <div>
-                    <div className="text-sm font-extrabold">
-                      مدیریت اعضا، عکس و رمز عبور
-                    </div>
+                    <div className="text-sm font-extrabold">مدیریت اعضا و دسترسی‌ها</div>
                     <div className="text-[11px] text-slate-300 mt-0.5">
-                      ثبت عضو، خروج، عکس پروفایل و تنظیم یوزرنیم/پسورد
+                      ثبت عضو، خروج، یوزرنیم و رمز عبور، عکس پروفایل و والدین
                     </div>
                   </div>
                 </div>
@@ -445,7 +401,7 @@ export default function DashboardPage() {
 
               <Link
                 href="/dashboard/classes"
-                className="flex items-center justify-between rounded-2xl bg-rose-800 p-4 text-white shadow-sm hover:opacity-95 transition"
+                className="flex items-center justify-between rounded-2xl bg-rose-900 p-4 text-white shadow-sm hover:bg-rose-800 transition"
               >
                 <div className="flex items-center gap-3">
                   <div className="rounded-xl bg-white/15 p-2.5">
@@ -456,7 +412,7 @@ export default function DashboardPage() {
                       مدیریت کلاس‌بندی و جابه‌جایی
                     </div>
                     <div className="text-[11px] text-rose-100 mt-0.5">
-                      تخصیص به کلاس ۵۳۱ تا ۵۳۶، انتقال تکی/گروهی و شهریه
+                      تخصیص به کلاس ۵۳۱ تا ۵۳۶، انتقال تکی و گروهی، ظرفیت و شهریه
                     </div>
                   </div>
                 </div>
@@ -482,7 +438,7 @@ export default function DashboardPage() {
                   داده‌ای یافت نشد. مطمئن شوید فایل SQL در Supabase اجرا شده است.
                 </p>
               ) : (
-                <div className="space-y-2.5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   {classSummary.map((c) => (
                     <div
                       key={c.class_id}
@@ -518,7 +474,7 @@ export default function DashboardPage() {
 
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200">
               <h2 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                <Users className="h-4 w-4 text-amber-500" />
+                <Users className="h-4 w-4 text-amber-600" />
                 درخواست‌های تعیین سطح (از صفحه عمومی)
               </h2>
               {placements.length === 0 ? (
@@ -538,7 +494,7 @@ export default function DashboardPage() {
                         </div>
                         <div className="text-slate-500">{p.parent_phone}</div>
                       </div>
-                      <span className="rounded-lg bg-amber-500 px-2 py-1 font-bold text-white">
+                      <span className="rounded-lg bg-amber-600 px-2 py-1 font-bold text-white">
                         جدید
                       </span>
                     </div>
@@ -549,17 +505,31 @@ export default function DashboardPage() {
           </>
         )}
 
-        {/* نمای مربی سالن */}
+        {/* نمای مربی سالن (فقط کلاس‌های اختصاص داده‌شده به همین مربی) */}
         {user.role === "coach" && (
-          <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-slate-900">
-              <ClipboardCheck className="h-4 w-4 text-rose-800" />
-              بریفینگ و حضور و غیاب تک‌لمسی سالن
-            </h2>
+          <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                <ClipboardCheck className="h-4 w-4 text-rose-800" />
+                بریفینگ و حضور و غیاب کلاس‌های شما
+              </h2>
+              {coachClassTitles.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {coachClassTitles.map((title) => (
+                    <span
+                      key={title}
+                      className="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-amber-200"
+                    >
+                      {title}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {briefing.length === 0 ? (
               <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
-                هنوز ورزشکار فعالی در جدول enrollments ثبت نشده است. پس از تخصیص
-                ورزشکاران به کلاس‌ها در پنل مدیریت، لیست حضور و غیاب اینجا ظاهر می‌شود.
+                هنوز ورزشکاری در کلاس‌های اختصاص‌یافته به شما ثبت نشده است.
               </p>
             ) : (
               <div className="space-y-3">
@@ -570,7 +540,14 @@ export default function DashboardPage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-3">
-                        <SmallAvatar name={b.full_name} url={b.avatar_url} />
+                        <img
+                          src={avatarsById[b.athlete_id] || "/logo.png"}
+                          alt={b.full_name}
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
+                          className="h-10 w-10 rounded-full object-cover border border-slate-200"
+                        />
                         <div>
                           <div className="text-sm font-bold text-slate-900">
                             {b.full_name}
@@ -614,7 +591,7 @@ export default function DashboardPage() {
           </section>
         )}
 
-        {/* نمای والدین (نمایش هم‌زمان همه فرزندان متصل‌شده همراه با عکس) */}
+        {/* نمای والدین */}
         {user.role === "parent" && (
           <section className="space-y-3">
             <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900 px-1">
@@ -637,7 +614,14 @@ export default function DashboardPage() {
                 >
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                     <div className="flex items-center gap-3">
-                      <SmallAvatar name={child.athlete_name} url={child.avatar_url} />
+                      <img
+                        src={avatarsById[child.athlete_id] || "/logo.png"}
+                        alt={child.athlete_name}
+                        onError={(e) => {
+                          e.currentTarget.style.display = "none";
+                        }}
+                        className="h-12 w-12 rounded-full object-cover border border-slate-200"
+                      />
                       <div>
                         <div className="text-base font-extrabold text-slate-900">
                           {child.athlete_name}
@@ -651,7 +635,7 @@ export default function DashboardPage() {
                       </div>
                     </div>
                     <span className="rounded-xl bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">
-                      {child.total_xp ?? 0} XP
+                      {(child.total_xp ?? 0) + " XP"}
                     </span>
                   </div>
 
@@ -664,4 +648,46 @@ export default function DashboardPage() {
                     </div>
                     <div className="rounded-xl bg-slate-50 p-2.5">
                       <div className="text-[10px] text-slate-500">آخرین حضور و غیاب</div>
-                      <div
+                      <div className="font-bold text-slate-800 mt-0.5">
+                        {formatAttendanceStatus(child.last_attendance_status)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-2.5">
+                      <div className="text-[10px] text-slate-500">وضعیت شهریه</div>
+                      <div className="font-bold text-slate-800 mt-0.5">
+                        {formatPaymentStatus(child.payment_status)}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 p-2.5">
+                      <div className="text-[10px] text-slate-500">مانده شهریه</div>
+                      <div className="font-bold text-rose-800 mt-0.5">
+                        {child.remaining_tuition !== null
+                          ? Number(child.remaining_tuition).toLocaleString("fa-IR") + " تومان"
+                          : "—"}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </section>
+        )}
+
+        {/* نمای ورزشکار */}
+        {user.role === "athlete" && (
+          <section className="rounded-2xl bg-white p-5 shadow-sm border border-slate-200 text-center">
+            <Award className="mx-auto h-10 w-10 text-amber-500" />
+            <h2 className="mt-2 text-base font-extrabold text-slate-900">
+              پروفایل و کارنامه متصل به Supabase آماده است
+            </h2>
+            <p className="mt-1.5 text-xs leading-6 text-slate-600">
+              به محض ثبت حضور و غیاب، آزمون‌های ماهانه یا تکالیف خانگی توسط مربی در
+              سالن وکیلی ۹۹، کارت بازیکن، نمودار پیشرفت، XP و وضعیت شهریه در این بخش
+              به‌صورت زنده نمایش داده می‌شوند.
+            </p>
+          </section>
+        )}
+      </div>
+    </main>
+  );
+}
