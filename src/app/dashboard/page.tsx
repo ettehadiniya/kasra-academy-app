@@ -1,5 +1,6 @@
 "use client";
 
+import ChangePasswordCard from "@/components/ChangePasswordCard";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
