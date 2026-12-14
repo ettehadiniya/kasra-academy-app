@@ -8,9 +8,9 @@ async function resizeImageToJpeg(file: File, maxSize = 400): Promise<Blob> {
     img.onload = () => {
       URL.revokeObjectURL(objectUrl);
       const canvas = document.createElement("canvas");
-      const size = Math.min(img.width, img.height);
-      const sx = (img.width - size) / 2;
-      const sy = (img.height - size) / 2;
+      const side = Math.min(img.width, img.height);
+      const sx = (img.width - side) / 2;
+      const sy = (img.height - side) / 2;
 
       canvas.width = maxSize;
       canvas.height = maxSize;
@@ -20,7 +20,7 @@ async function resizeImageToJpeg(file: File, maxSize = 400): Promise<Blob> {
         return;
       }
 
-      ctx.drawImage(img, sx, sy, size, size, 0, 0, maxSize, maxSize);
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, maxSize, maxSize);
       canvas.toBlob(
         (blob) => {
           if (blob) resolve(blob);
@@ -72,7 +72,7 @@ export async function uploadProfileAvatar(
       .eq("id", profileId);
 
     if (dbError) {
-      return { error: "عکس آپلود شد اما ثبت در پروفایل خطا داد: " + dbError.message };
+      return { error: "عکس بارگذاری شد اما ثبت در پروفایل خطا داد: " + dbError.message };
     }
 
     return { url: publicUrl };
