@@ -194,7 +194,8 @@ export default function DashboardPage() {
         .select("id, class_code, title")
         .or(`coach_id.eq.${session.id},assistant_coach_id.eq.${session.id}`);
 
-      const allowedClasses = (myClasses as { id: string; class_code: string; title: string }[]) || [];
+      const allowedClasses =
+        (myClasses as { id: string; class_code: string; title: string }[]) || [];
       setCoachClassTitles(allowedClasses.map((c) => c.title));
       const allowedIds = allowedClasses.map((c) => c.id);
 
@@ -686,6 +687,13 @@ export default function DashboardPage() {
               سالن وکیلی ۹۹، کارت بازیکن، نمودار پیشرفت، XP و وضعیت شهریه در این بخش
               به‌صورت زنده نمایش داده می‌شوند.
             </p>
+          </section>
+        )}
+
+        {/* فرم تغییر رمز عبور برای همه کاربران */}
+        {!user.is_demo && (
+          <section className="pt-2">
+            <ChangePasswordCard profileId={user.id} />
           </section>
         )}
       </div>
