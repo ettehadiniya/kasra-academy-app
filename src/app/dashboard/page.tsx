@@ -20,6 +20,9 @@ import {
   Camera,
   BookOpen,
   Sparkles,
+  PhoneCall,
+  Check,
+  Trash2,
 } from "lucide-react";
 
 type UserSession = {
@@ -100,6 +103,17 @@ function formatAttendanceStatus(status: string | null): string {
       return "غایب";
     default:
       return "ثبت نشده";
+  }
+}
+
+function formatPlacementStatus(status: string | null) {
+  switch (status) {
+    case "contacted":
+      return { label: "تماس گرفته شد", cls: "bg-sky-600 text-white" };
+    case "completed":
+      return { label: "انجام شد", cls: "bg-emerald-600 text-white" };
+    default:
+      return { label: "جدید", cls: "bg-amber-600 text-white" };
   }
 }
 
@@ -186,7 +200,7 @@ export default function DashboardPage() {
           .from("placement_requests")
           .select("id, applicant_name, parent_phone, age, status")
           .order("created_at", { ascending: false })
-          .limit(10),
+          .limit(20),
       ]);
       if (finRes.data) setClassSummary(finRes.data as ClassFinanceRow[]);
       if (plRes.data) setPlacements(plRes.data as PlacementRow[]);
@@ -270,6 +284,50 @@ export default function DashboardPage() {
 
       setAvatarsById(avatarMap);
       setParentChildren(Array.from(merged.values()));
+    }
+  }
+
+  async function handleUpdatePlacementStatus(
+    id: string,
+    newStatus: "contacted" | "completed"
+  ) {
+    setStatusMsg(null);
+    const { error } = await supabase
+      .from("placement_requests")
+      .update({ status: newStatus })
+      .eq("id", id);
+
+    if (error) {
+      setStatusMsg("خطا در تغییر وضعیت درخواست: " + error.message);
+    } else {
+      setPlacements((prev) =>
+        prev.map((p) => (p.id === id ? { ...p, status: newStatus } : p))
+      );
+      setStatusMsg(
+        newStatus === "contacted"
+          ? "وضعیت درخواست به «تماس گرفته شد» تغییر یافت."
+          : "وضعیت درخواست به «انجام شد» تغییر یافت."
+      );
+    }
+  }
+
+  async function handleDeletePlacement(id: string, name: string) {
+    const ok = window.confirm(
+      `آیا از حذف درخواست تعیین سطح «${name}» مطمئن هستید؟`
+    );
+    if (!ok) return;
+
+    setStatusMsg(null);
+    const { error } = await supabase
+      .from("placement_requests")
+      .delete()
+      .eq("id", id);
+
+    if (error) {
+      setStatusMsg("خطا در حذف درخواست: " + error.message);
+    } else {
+      setPlacements((prev) => prev.filter((p) => p.id !== id));
+      setStatusMsg(`درخواست «${name}» با موفقیت حذف شد.`);
     }
   }
 
@@ -499,30 +557,72 @@ export default function DashboardPage() {
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200">
               <h2 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-slate-900">
                 <Users className="h-4 w-4 text-amber-600" />
-                درخواست‌های تعیین سطح (از صفحه عمومی)
+                درخواست‌های تعیین سطح ({placements.length} مورد)
               </h2>
               {placements.length === 0 ? (
                 <p className="text-xs text-slate-500">
                   هنوز درخواستی از صفحه اول ثبت نشده است.
                 </p>
               ) : (
-                <div className="space-y-2">
-                  {placements.map((p) => (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between rounded-xl bg-amber-50/60 p-3 text-xs border border-amber-200/60"
-                    >
-                      <div>
-                        <div className="font-bold text-slate-800">
-                          {p.applicant_name} {p.age ? "(" + p.age + " ساله)" : ""}
+                <div className="space-y-2.5">
+                  {placements.map((p) => {
+                    const st = formatPlacementStatus(p.status);
+                    return (
+                      <div
+                        key={p.id}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-amber-50/60 p-3 text-xs border border-amber-200/60"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-slate-800">
+                              {p.applicant_name} {p.age ? "(" + p.age + " ساله)" : ""}
+                            </span>
+                            <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${st.cls}`}>
+                              {st.label}
+                            </span>
+                          </div>
+                          <a
+                            href={`tel:${p.parent_phone}`}
+                            className="mt-1 inline-block text-slate-600 hover:text-rose-800 font-medium"
+                          >
+                            {p.parent_phone}
+                          </a>
                         </div>
-                        <div className="text-slate-500">{p.parent_phone}</div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {p.status !== "contacted" && (
+                            <button
+                              type="button"
+                              onClick={() => handleUpdatePlacementStatus(p.id, "contacted")}
+                              className="inline-flex items-center gap-1 rounded-lg bg-sky-100 hover:bg-sky-200 px-2.5 py-1.5 text-[11px] font-bold text-sky-900 transition"
+                            >
+                              <PhoneCall className="h-3.5 w-3.5" />
+                              <span>تماس گرفته شد</span>
+                            </button>
+                          )}
+                          {p.status !== "completed" && (
+                            <button
+                              type="button"
+                              onClick={() => handleUpdatePlacementStatus(p.id, "completed")}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 px-2.5 py-1.5 text-[11px] font-bold text-emerald-900 transition"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              <span>انجام شد</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePlacement(p.id, p.applicant_name)}
+                            title="حذف درخواست"
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-100 hover:bg-rose-200 px-2.5 py-1.5 text-[11px] font-bold text-rose-800 transition"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>حذف</span>
+                          </button>
+                        </div>
                       </div>
-                      <span className="rounded-lg bg-amber-600 px-2 py-1 font-bold text-white">
-                        جدید
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
