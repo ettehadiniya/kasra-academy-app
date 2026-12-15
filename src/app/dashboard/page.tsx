@@ -2,6 +2,8 @@
 
 import ChangePasswordCard from "@/components/ChangePasswordCard";
 import AthleteReportCard from "@/components/AthleteReportCard";
+import ParentTuitionPaymentBox from "@/components/ParentTuitionPaymentBox";
+import UserNotificationsBox from "@/components/UserNotificationsBox";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -22,9 +24,12 @@ import {
   Sparkles,
   PhoneCall,
   Check,
+  X,
   Trash2,
   BarChart3,
   Headphones,
+  CreditCard,
+  ExternalLink,
 } from "lucide-react";
 
 type UserSession = {
@@ -53,6 +58,20 @@ type PlacementRow = {
   parent_phone: string;
   age: number | null;
   status: string;
+};
+
+type PendingPaymentRow = {
+  id: string;
+  athlete_id: string;
+  parent_id: string | null;
+  class_id: string | null;
+  amount: number;
+  payment_method: "card_receipt" | "online_gateway";
+  tracking_code: string | null;
+  receipt_url: string | null;
+  status: "pending" | "verified" | "rejected";
+  created_at: string;
+  athlete_name?: string;
 };
 
 type BriefingRow = {
@@ -159,6 +178,7 @@ export default function DashboardPage() {
   const [user, setUser] = useState<UserSession | null>(null);
   const [classSummary, setClassSummary] = useState<ClassFinanceRow[]>([]);
   const [placements, setPlacements] = useState<PlacementRow[]>([]);
+  const [pendingPayments, setPendingPayments] = useState<PendingPaymentRow[]>([]);
   const [briefing, setBriefing] = useState<BriefingRow[]>([]);
   const [coachClassTitles, setCoachClassTitles] = useState<string[]>([]);
   const [parentChildren, setParentChildren] = useState<ParentChildRow[]>([]);
@@ -193,7 +213,7 @@ export default function DashboardPage() {
     }
 
     if (session.role === "admin") {
-      const [finRes, plRes] = await Promise.all([
+      const [finRes, plRes, payRes, athRes] = await Promise.all([
         supabase
           .from("class_financial_summary_view")
           .select("*")
@@ -203,9 +223,34 @@ export default function DashboardPage() {
           .select("id, applicant_name, parent_phone, age, status")
           .order("created_at", { ascending: false })
           .limit(20),
+        supabase
+          .from("tuition_payments")
+          .select(
+            "id, athlete_id, parent_id, class_id, amount, payment_method, tracking_code, receipt_url, status, created_at"
+          )
+          .eq("status", "pending")
+          .order("created_at", { ascending: false })
+          .limit(30),
+        supabase.from("profiles").select("id, full_name").eq("role", "athlete"),
       ]);
+
       if (finRes.data) setClassSummary(finRes.data as ClassFinanceRow[]);
       if (plRes.data) setPlacements(plRes.data as PlacementRow[]);
+
+      const nameMap: Record<string, string> = {};
+      if (athRes.data) {
+        for (const a of athRes.data as { id: string; full_name: string }[]) {
+          nameMap[a.id] = a.full_name;
+        }
+      }
+
+      if (payRes.data) {
+        const enriched = (payRes.data as PendingPaymentRow[]).map((item) => ({
+          ...item,
+          athlete_name: nameMap[item.athlete_id] || "ورزشکار",
+        }));
+        setPendingPayments(enriched);
+      }
     } else if (session.role === "coach") {
       const { data: myClasses } = await supabase
         .from("classes")
@@ -286,6 +331,59 @@ export default function DashboardPage() {
 
       setAvatarsById(avatarMap);
       setParentChildren(Array.from(merged.values()));
+    }
+  }
+
+  async function handleVerifyPayment(payment: PendingPaymentRow) {
+    setStatusMsg(null);
+    const { error } = await supabase
+      .from("tuition_payments")
+      .update({
+        status: "verified",
+        verified_at: new Date().toISOString(),
+      })
+      .eq("id", payment.id);
+
+    if (error) {
+      setStatusMsg("خطا در تأیید پرداخت: " + error.message);
+    } else {
+      setPendingPayments((prev) => prev.filter((p) => p.id !== payment.id));
+      setStatusMsg(
+        `پرداخت ${Number(payment.amount).toLocaleString("fa-IR")} تومان برای «${
+          payment.athlete_name || "ورزشکار"
+        }» تأیید و حساب شهریه به‌روزرسانی شد.`
+      );
+      if (user) {
+        const [finRes] = await Promise.all([
+          supabase
+            .from("class_financial_summary_view")
+            .select("*")
+            .order("class_code"),
+        ]);
+        if (finRes.data) setClassSummary(finRes.data as ClassFinanceRow[]);
+      }
+    }
+  }
+
+  async function handleRejectPayment(payment: PendingPaymentRow) {
+    const ok = window.confirm(
+      `آیا از رد پرداخت ${Number(payment.amount).toLocaleString("fa-IR")} تومان برای «${
+        payment.athlete_name || "ورزشکار"
+      }» مطمئن هستید؟`
+    );
+    if (!ok) return;
+
+    setStatusMsg(null);
+    const { error } = await supabase
+      .from("tuition_payments")
+      .update({ status: "rejected" })
+      .eq("id", payment.id);
+
+    if (error) {
+      setStatusMsg("خطا در رد پرداخت: " + error.message);
+    } else {
+      setPendingPayments((prev) => prev.filter((p) => p.id !== payment.id));
+      setStatusMsg("پرداخت مورد نظر رد شد.");
     }
   }
 
@@ -434,6 +532,10 @@ export default function DashboardPage() {
       </section>
 
       <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
+        {!user.is_demo && user.role !== "admin" && (
+          <UserNotificationsBox userId={user.id} role={user.role} />
+        )}
+
         {statusMsg && (
           <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-bold text-emerald-800 border border-emerald-200">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -538,6 +640,83 @@ export default function DashboardPage() {
                 </div>
                 <ChevronLeft className="h-5 w-5 text-sky-100 shrink-0" />
               </Link>
+            </section>
+
+            {/* رسیدها و پرداخت‌های شهریه در انتظار تأیید */}
+            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+              <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                <CreditCard className="h-4 w-4 text-emerald-700" />
+                پرداخت‌های شهریه در انتظار تأیید ({pendingPayments.length} مورد)
+              </h2>
+
+              {pendingPayments.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  در حال حاضر پرداخت یا رسیدی در انتظار تأیید وجود ندارد.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {pendingPayments.map((pay) => (
+                    <div
+                      key={pay.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-emerald-50/50 p-3 text-xs border border-emerald-200/70"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-black text-slate-900">
+                            {pay.athlete_name || "ورزشکار"}
+                          </span>
+                          <span className="rounded-md bg-slate-900 text-amber-300 px-2 py-0.5 text-[11px] font-bold">
+                            {Number(pay.amount).toLocaleString("fa-IR")} تومان
+                          </span>
+                          <span className="rounded-md bg-amber-100 text-amber-900 px-2 py-0.5 text-[10px] font-bold">
+                            {pay.payment_method === "card_receipt"
+                              ? "رسید کارت‌به‌کارت"
+                              : "درگاه آنلاین"}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+                          {pay.tracking_code && (
+                            <span>
+                              کد پیگیری: <strong>{pay.tracking_code}</strong>
+                            </span>
+                          )}
+                          {pay.receipt_url && (
+                            <a
+                              href={pay.receipt_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 font-bold text-rose-800 hover:underline"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              مشاهده رسید
+                            </a>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleVerifyPayment(pay)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white transition"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>تأیید پرداخت</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRejectPayment(pay)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-rose-100 hover:bg-rose-200 px-2.5 py-1.5 text-[11px] font-bold text-rose-800 transition"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          <span>رد</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
 
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200">
@@ -866,6 +1045,14 @@ export default function DashboardPage() {
                       </div>
                     </div>
                   </div>
+
+                  {/* پرداخت و ثبت رسید شهریه توسط والدین */}
+                  <ParentTuitionPaymentBox
+                    athleteId={child.athlete_id}
+                    parentId={user.id}
+                    remainingTuition={child.remaining_tuition}
+                    onSuccess={() => loadRoleData(user)}
+                  />
 
                   {/* کارنامه تحلیلی ۳۶۰ درجه فرزند */}
                   <AthleteReportCard
