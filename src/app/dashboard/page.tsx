@@ -1,6 +1,7 @@
 "use client";
 
 import TuitionDebtorsList from "@/components/TuitionDebtorsList";
+import TuitionReminderButtons from "@/components/TuitionReminderButtons";
 import ChangePasswordCard from "@/components/ChangePasswordCard";
 import AthleteReportCard from "@/components/AthleteReportCard";
 import ParentTuitionPaymentBox from "@/components/ParentTuitionPaymentBox";
@@ -73,6 +74,7 @@ type PendingPaymentRow = {
   status: "pending" | "verified" | "rejected";
   created_at: string;
   athlete_name?: string;
+  athlete_phone?: string | null;
 };
 
 type BriefingRow = {
@@ -243,7 +245,7 @@ export default function DashboardPage() {
             .eq("status", "pending")
             .order("created_at", { ascending: false })
             .limit(30),
-          supabase.from("profiles").select("id, full_name").eq("role", "athlete"),
+          supabase.from("profiles").select("id, full_name, phone").eq("role", "athlete"),
         ]);
 
         if (!finRes.error && finRes.data) {
@@ -254,9 +256,15 @@ export default function DashboardPage() {
         }
 
         const nameMap: Record<string, string> = {};
+        const phoneMap: Record<string, string | null> = {};
         if (!athRes.error && athRes.data) {
-          for (const a of athRes.data as { id: string; full_name: string }[]) {
+          for (const a of athRes.data as {
+            id: string;
+            full_name: string;
+            phone?: string | null;
+          }[]) {
             nameMap[a.id] = a.full_name;
+            phoneMap[a.id] = a.phone || null;
           }
         }
 
@@ -264,6 +272,7 @@ export default function DashboardPage() {
           const enriched = (payRes.data as PendingPaymentRow[]).map((item) => ({
             ...item,
             athlete_name: nameMap[item.athlete_id] || "ورزشکار",
+            athlete_phone: phoneMap[item.athlete_id] || null,
           }));
           setPendingPayments(enriched);
         }
@@ -632,7 +641,7 @@ export default function DashboardPage() {
                 href="/dashboard/analytics"
                 className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-amber-600 to-rose-900 p-4 text-white shadow-sm hover:opacity-95 transition"
               >
-<div className="flex items-center gap-3">
+                <div className="flex items-center gap-3">
                   <div className="rounded-xl bg-white/15 p-2.5">
                     <BarChart3 className="h-5 w-5 text-amber-200" />
                   </div>
@@ -682,6 +691,9 @@ export default function DashboardPage() {
                 <ChevronLeft className="h-5 w-5 text-amber-100 shrink-0" />
               </Link>
             </section>
+
+            {/* لیست بدهکاران شهریه و ارسال سریع پیامک یادآوری */}
+            <TuitionDebtorsList />
 
             {/* رسیدها و پرداخت‌های شهریه در انتظار تأیید */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
@@ -736,7 +748,12 @@ export default function DashboardPage() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <TuitionReminderButtons
+                          athleteName={pay.athlete_name || "ورزشکار"}
+                          phone={pay.athlete_phone}
+                          remainingAmount={Number(pay.amount || 0)}
+                        />
                         <button
                           type="button"
                           onClick={() => handleVerifyPayment(pay)}
