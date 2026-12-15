@@ -683,6 +683,9 @@ export default function DashboardPage() {
             </section>
 
             {/* رسیدها و پرداخت‌های شهریه در انتظار تأیید */}
+            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+              <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                <CreditCard className="h-4 w-4 text-emerald-700" />
                 پرداخت‌های شهریه در انتظار تأیید ({pendingPayments.length} مورد)
               </h2>
 
