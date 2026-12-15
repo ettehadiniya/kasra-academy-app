@@ -1,11 +1,19 @@
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/supabase";
+import { createClient } from "@supabase/supabase-js";
+
+const SUPABASE_URL = "https://pcoaeqfvjahuaunoqkky.supabase.co";
+const SUPABASE_KEY =
+  (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim() ||
+  (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "").trim() ||
+  "sb_publishable_iKuDUBQO1r1ccEKjAQNy9w__-O9RLEZ";
+
+const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
+  auth: { persistSession: false },
+});
 
 export async function POST(req: Request) {
   try {
-    const supabase = getSupabaseAdmin();
     const body = await req.json();
-
     const identifier = String(
       body.identifier || body.username || body.phone || ""
     ).trim();
@@ -28,8 +36,14 @@ export async function POST(req: Request) {
       .maybeSingle();
 
     if (error) {
+      const isHtml =
+        typeof error.message === "string" && error.message.includes("<html");
       return NextResponse.json(
-        { error: "خطا در ارتباط با دیتابیس: " + error.message },
+        {
+          error: isHtml
+            ? "پاسخ نامعتبر (404) از آدرس دیتابیس دریافت شد. تنظیمات اتصال Supabase را بررسی کنید."
+            : "خطا در ارتباط با دیتابیس: " + error.message,
+        },
         { status: 500 }
       );
     }
