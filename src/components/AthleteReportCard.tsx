@@ -1,5 +1,6 @@
 "use client";
 
+import AthleteExtrasPanel from "@/components/AthleteExtrasPanel";
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import {
@@ -328,7 +329,7 @@ export default function AthleteReportCard({
 
   return (
     <div className="space-y-4">
-      {/* ۱. کارت گرافیکی XP + کارت عضویت دیجیتال */}
+      {/* ۱. کارت گرافیکی XP + کد عضویت */}
       <section className="rounded-2xl bg-gradient-to-l from-slate-950 via-slate-900 to-rose-950 p-5 text-white shadow-md">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
@@ -381,6 +382,15 @@ export default function AthleteReportCard({
           </div>
         </div>
       </section>
+
+      {/* ۱.۵ کارت عضویت دیجیتال با QR، نمودار رشد قد/وزن و گزارش غیبت/آسیب‌دیدگی */}
+      <AthleteExtrasPanel
+        athleteId={athleteId}
+        athleteName={athleteName}
+        memberCode={memberCode}
+        avatarUrl={avatarUrl}
+        levelTitle={currentRank.title}
+      />
 
       {/* ۲. شبکه ۲۴ خانه‌ای حضور و غیاب ترم */}
       <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
