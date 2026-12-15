@@ -1,6 +1,7 @@
 "use client";
 
 import ChangePasswordCard from "@/components/ChangePasswordCard";
+import AthleteReportCard from "@/components/AthleteReportCard";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -17,6 +18,8 @@ import {
   Layers,
   ChevronLeft,
   Camera,
+  BookOpen,
+  Sparkles,
 } from "lucide-react";
 
 type UserSession = {
@@ -188,7 +191,6 @@ export default function DashboardPage() {
       if (finRes.data) setClassSummary(finRes.data as ClassFinanceRow[]);
       if (plRes.data) setPlacements(plRes.data as PlacementRow[]);
     } else if (session.role === "coach") {
-      // محدود کردن دسترسی مربی فقط به کلاس‌هایی که سرمربی یا کمک‌مربی آن‌هاست
       const { data: myClasses } = await supabase
         .from("classes")
         .select("id, class_code, title")
@@ -382,7 +384,7 @@ export default function DashboardPage() {
         {/* نمای مدیر آکادمی */}
         {user.role === "admin" && (
           <>
-            <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Link
                 href="/dashboard/members"
                 className="flex items-center justify-between rounded-2xl bg-slate-900 p-4 text-white shadow-sm hover:bg-slate-800 transition"
@@ -394,7 +396,7 @@ export default function DashboardPage() {
                   <div>
                     <div className="text-sm font-extrabold">مدیریت اعضا و دسترسی‌ها</div>
                     <div className="text-[11px] text-slate-300 mt-0.5">
-                      ثبت عضو، خروج، یوزرنیم و رمز عبور، عکس پروفایل و والدین
+                      ثبت عضو، یوزرنیم، رمز عبور و والدین
                     </div>
                   </div>
                 </div>
@@ -414,11 +416,31 @@ export default function DashboardPage() {
                       مدیریت کلاس‌بندی و جابه‌جایی
                     </div>
                     <div className="text-[11px] text-rose-100 mt-0.5">
-                      تخصیص به کلاس ۵۳۱ تا ۵۳۶، انتقال تکی و گروهی، ظرفیت و شهریه
+                      کلاس ۵۳۱ تا ۵۳۶، ظرفیت و شهریه
                     </div>
                   </div>
                 </div>
                 <ChevronLeft className="h-5 w-5 text-rose-100 shrink-0" />
+              </Link>
+
+              <Link
+                href="/dashboard/curriculum"
+                className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-slate-900 to-emerald-950 p-4 text-white shadow-sm hover:opacity-95 transition"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="rounded-xl bg-white/15 p-2.5">
+                    <BookOpen className="h-5 w-5 text-emerald-300" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-extrabold">
+                      متد آموزشی، تست‌ها و تکالیف
+                    </div>
+                    <div className="text-[11px] text-emerald-100 mt-0.5">
+                      تنظیم سرفصل سطوح، آزمون جسمانی و تمرین خانه
+                    </div>
+                  </div>
+                </div>
+                <ChevronLeft className="h-5 w-5 text-emerald-100 shrink-0" />
               </Link>
             </section>
 
@@ -507,95 +529,115 @@ export default function DashboardPage() {
           </>
         )}
 
-        {/* نمای مربی سالن (فقط کلاس‌های اختصاص داده‌شده به همین مربی) */}
+        {/* نمای مربی سالن */}
         {user.role === "coach" && (
-          <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                <ClipboardCheck className="h-4 w-4 text-rose-800" />
-                بریفینگ و حضور و غیاب کلاس‌های شما
-              </h2>
-              {coachClassTitles.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {coachClassTitles.map((title) => (
-                    <span
-                      key={title}
-                      className="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-amber-200"
+          <div className="space-y-4">
+            <Link
+              href="/dashboard/coach"
+              className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-slate-950 via-slate-900 to-rose-950 p-4 text-white shadow-md hover:opacity-95 transition"
+            >
+              <div className="flex items-center gap-3">
+                <div className="rounded-xl bg-white/15 p-2.5">
+                  <Sparkles className="h-5 w-5 text-amber-300" />
+                </div>
+                <div>
+                  <div className="text-sm font-black">ورود به پنل هوشمند مربی سالن</div>
+                  <div className="text-[11px] text-slate-300 mt-0.5">
+                    ثبت محتوای جلسه (۱ تا ۲۴)، ارزیابی فنی سرفصل‌محور، رکورد جسمانی و تگ رفتاری
+                  </div>
+                </div>
+              </div>
+              <ChevronLeft className="h-5 w-5 text-amber-300 shrink-0" />
+            </Link>
+
+            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                  <ClipboardCheck className="h-4 w-4 text-rose-800" />
+                  بریفینگ سریع کلاس‌های شما
+                </h2>
+                {coachClassTitles.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {coachClassTitles.map((title) => (
+                      <span
+                        key={title}
+                        className="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-amber-200"
+                      >
+                        {title}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {briefing.length === 0 ? (
+                <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
+                  هنوز ورزشکاری در کلاس‌های اختصاص‌یافته به شما ثبت نشده است.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {briefing.map((b) => (
+                    <div
+                      key={b.athlete_id}
+                      className="rounded-xl border border-slate-200 p-3"
                     >
-                      {title}
-                    </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={avatarsById[b.athlete_id] || "/kasra-logo.jpg"}
+                            alt={b.full_name}
+                            onError={(e) => {
+                              e.currentTarget.style.display = "none";
+                            }}
+                            className="h-10 w-10 rounded-full object-cover border border-slate-200"
+                          />
+                          <div>
+                            <div className="text-sm font-bold text-slate-900">
+                              {b.full_name}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              کد {b.class_code} | امتیاز کل: {b.current_overall_rating}
+                            </div>
+                          </div>
+                        </div>
+                        {b.readiness_status !== "optimal" && (
+                          <span className="flex items-center gap-1 rounded-lg bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-800">
+                            <AlertCircle className="h-3 w-3" />
+                            هشدار فشار تمرینی
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-2.5 grid grid-cols-3 gap-2">
+                        <button
+                          onClick={() => recordAttendance(b, "present")}
+                          className="rounded-lg bg-emerald-600 py-1.5 text-xs font-bold text-white"
+                        >
+                          حاضر
+                        </button>
+                        <button
+                          onClick={() => recordAttendance(b, "late")}
+                          className="rounded-lg bg-amber-500 py-1.5 text-xs font-bold text-white"
+                        >
+                          تأخیر
+                        </button>
+                        <button
+                          onClick={() => recordAttendance(b, "absent")}
+                          className="rounded-lg bg-rose-600 py-1.5 text-xs font-bold text-white"
+                        >
+                          غایب
+                        </button>
+                      </div>
+                    </div>
                   ))}
                 </div>
               )}
-            </div>
-
-            {briefing.length === 0 ? (
-              <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
-                هنوز ورزشکاری در کلاس‌های اختصاص‌یافته به شما ثبت نشده است.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {briefing.map((b) => (
-                  <div
-                    key={b.athlete_id}
-                    className="rounded-xl border border-slate-200 p-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-3">
-                        <img
-                          src={avatarsById[b.athlete_id] || "/logo.png"}
-                          alt={b.full_name}
-                          onError={(e) => {
-                            e.currentTarget.style.display = "none";
-                          }}
-                          className="h-10 w-10 rounded-full object-cover border border-slate-200"
-                        />
-                        <div>
-                          <div className="text-sm font-bold text-slate-900">
-                            {b.full_name}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            کد {b.class_code} | امتیاز کل: {b.current_overall_rating}
-                          </div>
-                        </div>
-                      </div>
-                      {b.readiness_status !== "optimal" && (
-                        <span className="flex items-center gap-1 rounded-lg bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-800">
-                          <AlertCircle className="h-3 w-3" />
-                          هشدار فشار تمرینی
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-2.5 grid grid-cols-3 gap-2">
-                      <button
-                        onClick={() => recordAttendance(b, "present")}
-                        className="rounded-lg bg-emerald-600 py-1.5 text-xs font-bold text-white"
-                      >
-                        حاضر
-                      </button>
-                      <button
-                        onClick={() => recordAttendance(b, "late")}
-                        className="rounded-lg bg-amber-500 py-1.5 text-xs font-bold text-white"
-                      >
-                        تأخیر
-                      </button>
-                      <button
-                        onClick={() => recordAttendance(b, "absent")}
-                        className="rounded-lg bg-rose-600 py-1.5 text-xs font-bold text-white"
-                      >
-                        غایب
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
+            </section>
+          </div>
         )}
 
         {/* نمای والدین */}
         {user.role === "parent" && (
-          <section className="space-y-3">
+          <section className="space-y-4">
             <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900 px-1">
               <Users className="h-4 w-4 text-rose-800" />
               وضعیت فرزندان شما در آکادمی ({parentChildren.length} نفر)
@@ -610,65 +652,71 @@ export default function DashboardPage() {
               </div>
             ) : (
               parentChildren.map((child) => (
-                <div
-                  key={child.athlete_id}
-                  className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3"
-                >
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={avatarsById[child.athlete_id] || "/logo.png"}
-                        alt={child.athlete_name}
-                        onError={(e) => {
-                          e.currentTarget.style.display = "none";
-                        }}
-                        className="h-12 w-12 rounded-full object-cover border border-slate-200"
-                      />
-                      <div>
-                        <div className="text-base font-extrabold text-slate-900">
-                          {child.athlete_name}
+                <div key={child.athlete_id} className="space-y-3">
+                  <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={avatarsById[child.athlete_id] || "/kasra-logo.jpg"}
+                          alt={child.athlete_name}
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
+                          className="h-12 w-12 rounded-full object-cover border border-slate-200"
+                        />
+                        <div>
+                          <div className="text-base font-extrabold text-slate-900">
+                            {child.athlete_name}
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            {child.level_title ||
+                              (child.current_level_id
+                                ? "سطح " + child.current_level_id
+                                : "در انتظار سطح‌بندی")}
+                          </div>
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          {child.level_title ||
-                            (child.current_level_id
-                              ? "سطح " + child.current_level_id
-                              : "در انتظار سطح‌بندی")}
+                      </div>
+                      <span className="rounded-xl bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">
+                        {(child.total_xp ?? 0) + " XP"}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-xl bg-slate-50 p-2.5">
+                        <div className="text-[10px] text-slate-500">کلاس فعلی</div>
+                        <div className="font-bold text-slate-800 mt-0.5">
+                          {child.class_title || "هنوز کلاس‌بندی نشده"}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-slate-50 p-2.5">
+                        <div className="text-[10px] text-slate-500">آخرین حضور و غیاب</div>
+                        <div className="font-bold text-slate-800 mt-0.5">
+                          {formatAttendanceStatus(child.last_attendance_status)}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-slate-50 p-2.5">
+                        <div className="text-[10px] text-slate-500">وضعیت شهریه</div>
+                        <div className="font-bold text-slate-800 mt-0.5">
+                          {formatPaymentStatus(child.payment_status)}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-slate-50 p-2.5">
+                        <div className="text-[10px] text-slate-500">مانده شهریه</div>
+                        <div className="font-bold text-rose-800 mt-0.5">
+                          {child.remaining_tuition !== null
+                            ? Number(child.remaining_tuition).toLocaleString("fa-IR") + " تومان"
+                            : "—"}
                         </div>
                       </div>
                     </div>
-                    <span className="rounded-xl bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">
-                      {(child.total_xp ?? 0) + " XP"}
-                    </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="rounded-xl bg-slate-50 p-2.5">
-                      <div className="text-[10px] text-slate-500">کلاس فعلی</div>
-                      <div className="font-bold text-slate-800 mt-0.5">
-                        {child.class_title || "هنوز کلاس‌بندی نشده"}
-                      </div>
-                    </div>
-                    <div className="rounded-xl bg-slate-50 p-2.5">
-                      <div className="text-[10px] text-slate-500">آخرین حضور و غیاب</div>
-                      <div className="font-bold text-slate-800 mt-0.5">
-                        {formatAttendanceStatus(child.last_attendance_status)}
-                      </div>
-                    </div>
-                    <div className="rounded-xl bg-slate-50 p-2.5">
-                      <div className="text-[10px] text-slate-500">وضعیت شهریه</div>
-                      <div className="font-bold text-slate-800 mt-0.5">
-                        {formatPaymentStatus(child.payment_status)}
-                      </div>
-                    </div>
-                    <div className="rounded-xl bg-slate-50 p-2.5">
-                      <div className="text-[10px] text-slate-500">مانده شهریه</div>
-                      <div className="font-bold text-rose-800 mt-0.5">
-                        {child.remaining_tuition !== null
-                          ? Number(child.remaining_tuition).toLocaleString("fa-IR") + " تومان"
-                          : "—"}
-                      </div>
-                    </div>
-                  </div>
+                  {/* کارنامه تحلیلی ۳۶۰ درجه فرزند */}
+                  <AthleteReportCard
+                    athleteId={child.athlete_id}
+                    athleteName={child.athlete_name}
+                    isAthleteView={false}
+                  />
                 </div>
               ))
             )}
@@ -677,17 +725,11 @@ export default function DashboardPage() {
 
         {/* نمای ورزشکار */}
         {user.role === "athlete" && (
-          <section className="rounded-2xl bg-white p-5 shadow-sm border border-slate-200 text-center">
-            <Award className="mx-auto h-10 w-10 text-amber-500" />
-            <h2 className="mt-2 text-base font-extrabold text-slate-900">
-              پروفایل و کارنامه متصل به Supabase آماده است
-            </h2>
-            <p className="mt-1.5 text-xs leading-6 text-slate-600">
-              به محض ثبت حضور و غیاب، آزمون‌های ماهانه یا تکالیف خانگی توسط مربی در
-              سالن وکیلی ۹۹، کارت بازیکن، نمودار پیشرفت، XP و وضعیت شهریه در این بخش
-              به‌صورت زنده نمایش داده می‌شوند.
-            </p>
-          </section>
+          <AthleteReportCard
+            athleteId={user.id}
+            athleteName={user.full_name}
+            isAthleteView={true}
+          />
         )}
 
         {/* فرم تغییر رمز عبور برای همه کاربران */}
