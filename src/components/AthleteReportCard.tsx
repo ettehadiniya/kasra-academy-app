@@ -11,6 +11,9 @@ import {
   CheckCircle2,
   Sparkles,
   ExternalLink,
+  AlertTriangle,
+  BookOpen,
+  CalendarCheck,
 } from "lucide-react";
 
 type ReadinessRow = {
@@ -45,6 +48,23 @@ type DrillRow = {
   xp_reward: number;
 };
 
+type MissedSkillRow = {
+  session_number: number;
+  missed_skill_title: string;
+};
+
+type RecentSessionRow = {
+  session_log_id: string;
+  session_number: number;
+  coach_note: string | null;
+  taught_skills: string[];
+};
+
+type AttendanceHistoryRow = {
+  session_number: number;
+  status: "present" | "late" | "absent";
+};
+
 export default function AthleteReportCard({
   athleteId,
   athleteName,
@@ -60,44 +80,70 @@ export default function AthleteReportCard({
   const [behaviors, setBehaviors] = useState<BehaviorRow[]>([]);
   const [drills, setDrills] = useState<DrillRow[]>([]);
   const [doneDrills, setDoneDrills] = useState<Record<string, boolean>>({});
+  const [missedSkills, setMissedSkills] = useState<MissedSkillRow[]>([]);
+  const [recentSessions, setRecentSessions] = useState<RecentSessionRow[]>([]);
+  const [attendanceHistory, setAttendanceHistory] = useState<AttendanceHistoryRow[]>([]);
 
   useEffect(() => {
     if (!athleteId) return;
 
     async function fetchReport() {
       setLoading(true);
+
       // فراخوانی موازی و سبک از ویوهای آماده Supabase
-      const [readRes, fitRes, behRes, drlRes, subRes] = await Promise.all([
-        supabase
-          .from("athlete_level_readiness_view")
-          .select("level_id, eval_period, evaluated_items_count, mastery_percent, promotion_status")
-          .eq("athlete_id", athleteId),
-        supabase
-          .from("athlete_fitness_progress_view")
-          .select("test_id, test_title, unit, latest_value, previous_value, is_improved")
-          .eq("athlete_id", athleteId),
-        supabase
-          .from("athlete_behavior_logs")
-          .select("id, log_type, tag, log_date")
-          .eq("athlete_id", athleteId)
-          .order("log_date", { ascending: false })
-          .limit(6),
-        supabase
-          .from("home_drills")
-          .select("id, title, instructions, video_url, xp_reward")
-          .eq("is_active", true)
-          .order("created_at", { ascending: false })
-          .limit(5),
-        supabase
-          .from("athlete_drill_submissions")
-          .select("drill_id, status")
-          .eq("athlete_id", athleteId),
-      ]);
+      const [readRes, fitRes, behRes, drlRes, subRes, missRes, attRes, enrRes] =
+        await Promise.all([
+          supabase
+            .from("athlete_level_readiness_view")
+            .select("level_id, eval_period, evaluated_items_count, mastery_percent, promotion_status")
+            .eq("athlete_id", athleteId),
+          supabase
+            .from("athlete_fitness_progress_view")
+            .select("test_id, test_title, unit, latest_value, previous_value, is_improved")
+            .eq("athlete_id", athleteId),
+          supabase
+            .from("athlete_behavior_logs")
+            .select("id, log_type, tag, log_date")
+            .eq("athlete_id", athleteId)
+            .order("log_date", { ascending: false })
+            .limit(6),
+          supabase
+            .from("home_drills")
+            .select("id, title, instructions, video_url, xp_reward")
+            .eq("is_active", true)
+            .order("created_at", { ascending: false })
+            .limit(5),
+          supabase
+            .from("athlete_drill_submissions")
+            .select("drill_id, status")
+            .eq("athlete_id", athleteId),
+          supabase
+            .from("athlete_missed_skills_view")
+            .select("session_number, missed_skill_title")
+            .eq("athlete_id", athleteId)
+            .order("session_number", { ascending: false })
+            .limit(6),
+          supabase
+            .from("attendance")
+            .select("session_number, status")
+            .eq("athlete_id", athleteId)
+            .order("session_number", { ascending: false })
+            .limit(8),
+          supabase
+            .from("enrollments")
+            .select("class_id")
+            .eq("athlete_id", athleteId)
+            .limit(1)
+            .maybeSingle(),
+        ]);
 
       if (readRes.data) setReadiness(readRes.data as ReadinessRow[]);
       if (fitRes.data) setFitness(fitRes.data as FitnessRow[]);
       if (behRes.data) setBehaviors(behRes.data as BehaviorRow[]);
       if (drlRes.data) setDrills(drlRes.data as DrillRow[]);
+      if (missRes.data) setMissedSkills(missRes.data as MissedSkillRow[]);
+      if (attRes.data) setAttendanceHistory(attRes.data as AttendanceHistoryRow[]);
+
       if (subRes.data) {
         const map: Record<string, boolean> = {};
         subRes.data.forEach((s: any) => {
@@ -105,6 +151,19 @@ export default function AthleteReportCard({
         });
         setDoneDrills(map);
       }
+
+      // دریافت محتوای ۳ جلسه اخیر کلاسِ این ورزشکار
+      if (enrRes.data?.class_id) {
+        const { data: sessData } = await supabase
+          .from("class_recent_sessions_view")
+          .select("session_log_id, session_number, coach_note, taught_skills")
+          .eq("class_id", enrRes.data.class_id)
+          .order("session_number", { ascending: false })
+          .limit(3);
+
+        if (sessData) setRecentSessions(sessData as RecentSessionRow[]);
+      }
+
       setLoading(false);
     }
 
@@ -192,7 +251,91 @@ export default function AthleteReportCard({
         )}
       </section>
 
-      {/* ۲. رکوردهای آمادگی جسمانی */}
+      {/* ۲. هشدار سرفصل‌های از دست‌رفته (در صورت غیبت) */}
+      {missedSkills.length > 0 && (
+        <section className="rounded-2xl bg-amber-50 p-4 border border-amber-200 space-y-2.5">
+          <h3 className="text-xs font-black text-amber-900 flex items-center gap-1.5">
+            <AlertTriangle className="h-4 w-4 text-amber-600" />
+            سرفصل‌های از دست‌رفته (نیازمند مرور در خانه)
+          </h3>
+          <div className="flex flex-wrap gap-2">
+            {missedSkills.map((m, idx) => (
+              <span
+                key={`${m.session_number}-${idx}`}
+                className="rounded-xl bg-white border border-amber-200 px-3 py-1.5 text-[11px] font-bold text-slate-800"
+              >
+                جلسه {m.session_number}: {m.missed_skill_title}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* ۳. تاریخچه حضور و غیاب اخیر */}
+      {attendanceHistory.length > 0 && (
+        <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-2.5">
+          <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+            <CalendarCheck className="h-4 w-4 text-emerald-600" />
+            روند حضور در جلسات اخیر
+          </h3>
+          <div className="flex flex-wrap gap-2">
+            {attendanceHistory.map((a) => (
+              <span
+                key={a.session_number}
+                className={`rounded-xl px-2.5 py-1 text-[11px] font-bold border ${
+                  a.status === "present"
+                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                    : a.status === "late"
+                    ? "bg-amber-50 text-amber-800 border-amber-200"
+                    : "bg-rose-50 text-rose-800 border-rose-200"
+                }`}
+              >
+                جلسه {a.session_number}:{" "}
+                {a.status === "present" ? "حاضر" : a.status === "late" ? "تأخیر" : "غایب"}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* ۴. محتوای جلسات اخیر کلاس */}
+      {recentSessions.length > 0 && (
+        <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+          <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+            <BookOpen className="h-4 w-4 text-slate-800" />
+            سرفصل‌های آموزش داده‌شده در جلسات اخیر
+          </h3>
+          <div className="space-y-2.5">
+            {recentSessions.map((s) => (
+              <div
+                key={s.session_log_id}
+                className="rounded-xl bg-slate-50 border border-slate-100 p-3 space-y-1.5"
+              >
+                <div className="text-xs font-extrabold text-slate-900">
+                  جلسه {s.session_number}
+                </div>
+                {s.taught_skills && s.taught_skills.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {s.taught_skills.map((skill, idx) => (
+                      <span
+                        key={idx}
+                        className="rounded-lg bg-slate-900 text-amber-300 px-2 py-0.5 text-[10px] font-bold"
+                      >
+                        {skill}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {s.coach_note && (
+                  <p className="text-[11px] text-slate-600">{s.coach_note}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* ۵. رکوردهای آمادگی جسمانی */}
       <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
         <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
           <Activity className="h-4 w-4 text-rose-800" />
@@ -224,7 +367,7 @@ export default function AthleteReportCard({
         )}
       </section>
 
-      {/* ۳. مأموریت‌ها و تکالیف خانگی */}
+      {/* ۶. مأموریت‌ها و تکالیف خانگی */}
       <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
         <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
           <Dumbbell className="h-4 w-4 text-amber-500" />
@@ -285,7 +428,7 @@ export default function AthleteReportCard({
         )}
       </section>
 
-      {/* ۴. گزارش رفتاری، انضباطی و سلامت */}
+      {/* ۷. گزارش رفتاری، انضباطی و سلامت */}
       <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
         <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
           <HeartPulse className="h-4 w-4 text-emerald-600" />
