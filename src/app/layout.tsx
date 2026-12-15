@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import PwaRegister from "@/components/PwaRegister";
 
 export const metadata: Metadata = {
   title: "آکادمی بسکتبال کسری",
@@ -7,9 +8,9 @@ export const metadata: Metadata = {
     "سامانه هوشمند آموزش، حضور و غیاب، ارزیابی مهارتی و کارنامه ورزشی آکادمی بسکتبال کسری",
   manifest: "/manifest.json",
   icons: {
-    icon: "/kasra-icon.jpg",
-    shortcut: "/kasra-icon.jpg",
-    apple: "/kasra-icon.jpg",
+    icon: "/kasra-icon.jpg?v=2",
+    shortcut: "/kasra-icon.jpg?v=2",
+    apple: "/kasra-icon.jpg?v=2",
   },
 };
 
@@ -34,6 +35,7 @@ export default function RootLayout({
         style={{ fontFamily: "'Vazirmatn', system-ui, -apple-system, sans-serif" }}
         className="antialiased bg-slate-50 text-slate-900"
       >
+        <PwaRegister />
         {children}
       </body>
     </html>
