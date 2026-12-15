@@ -23,6 +23,7 @@ import {
   PhoneCall,
   Check,
   Trash2,
+  BarChart3,
 } from "lucide-react";
 
 type UserSession = {
@@ -442,7 +443,7 @@ export default function DashboardPage() {
         {/* نمای مدیر آکادمی */}
         {user.role === "admin" && (
           <>
-            <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <Link
                 href="/dashboard/members"
                 className="flex items-center justify-between rounded-2xl bg-slate-900 p-4 text-white shadow-sm hover:bg-slate-800 transition"
@@ -499,6 +500,24 @@ export default function DashboardPage() {
                   </div>
                 </div>
                 <ChevronLeft className="h-5 w-5 text-emerald-100 shrink-0" />
+              </Link>
+
+              <Link
+                href="/dashboard/analytics"
+                className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-amber-600 to-rose-900 p-4 text-white shadow-sm hover:opacity-95 transition"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="rounded-xl bg-white/15 p-2.5">
+                    <BarChart3 className="h-5 w-5 text-amber-200" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-extrabold">مرکز تحلیل و گزارش‌ها</div>
+                    <div className="text-[11px] text-amber-100 mt-0.5">
+                      نقاط ضعف کلاس، پوشش سرفصل و تحلیل مالی
+                    </div>
+                  </div>
+                </div>
+                <ChevronLeft className="h-5 w-5 text-amber-100 shrink-0" />
               </Link>
             </section>
 
@@ -648,6 +667,24 @@ export default function DashboardPage() {
                 </div>
               </div>
               <ChevronLeft className="h-5 w-5 text-amber-300 shrink-0" />
+            </Link>
+
+            <Link
+              href="/dashboard/analytics"
+              className="flex items-center justify-between rounded-2xl bg-white p-4 text-slate-900 shadow-sm border border-slate-200 hover:border-rose-300 transition"
+            >
+              <div className="flex items-center gap-3">
+                <div className="rounded-xl bg-rose-50 p-2.5">
+                  <BarChart3 className="h-5 w-5 text-rose-800" />
+                </div>
+                <div>
+                  <div className="text-sm font-extrabold">گزارش تحلیلی کلاس و تأیید تکالیف</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    نقاط ضعف کلاس، سرفصل‌های از دست‌رفته غایبین و لیست آماده ارتقا
+                  </div>
+                </div>
+              </div>
+              <ChevronLeft className="h-5 w-5 text-slate-400 shrink-0" />
             </Link>
 
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
