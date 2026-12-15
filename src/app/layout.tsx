@@ -19,8 +19,9 @@ export const metadata: Metadata = {
     title: "بسکتبال کسری",
   },
   icons: {
-    icon: "/icon.svg",
-    apple: "/logo.png",
+    icon: "/kasra-icon.jpg",
+    shortcut: "/kasra-icon.jpg",
+    apple: "/kasra-icon.jpg",
   },
 };
 
