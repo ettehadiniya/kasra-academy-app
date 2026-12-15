@@ -1,24 +1,26 @@
 {
   "name": "آکادمی بسکتبال کسری",
   "short_name": "بسکتبال کسری",
-  "description": "اپلیکیشن رسمی آکادمی بسکتبال کسری - برنامه کلاس‌ها، حضور و غیاب، ارزیابی مهارتی و کارنامه ورزشی",
+  "description": "سامانه هوشمند آموزشی جامع آکادمی بسکتبال کسری",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0a1628",
+  "background_color": "#020617",
   "theme_color": "#881337",
   "orientation": "portrait",
+  "dir": "rtl",
+  "lang": "fa",
   "icons": [
     {
-      "src": "/kasra-icon.jpg",
-      "sizes": "512x512",
-      "type": "image/jpeg",
-      "purpose": "any"
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
     },
     {
-      "src": "/kasra-icon.jpg",
-      "sizes": "1024x1024",
-      "type": "image/jpeg",
-      "purpose": "maskable"
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }
