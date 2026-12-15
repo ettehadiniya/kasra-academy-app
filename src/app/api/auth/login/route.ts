@@ -9,7 +9,9 @@ const supabase = createClient(
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const identifier = String(body.identifier || body.username || body.phone || "").trim();
+    const identifier = String(
+      body.identifier || body.username || body.phone || ""
+    ).trim();
     const password = String(body.password || "").trim();
 
     if (!identifier || !password) {
@@ -21,7 +23,9 @@ export async function POST(req: Request) {
 
     const { data: user, error } = await supabase
       .from("profiles")
-      .select("id, full_name, phone, username, role, avatar_url, password, is_active")
+      .select(
+        "id, full_name, phone, username, role, avatar_url, password, is_active"
+      )
       .or(`username.eq.${identifier},phone.eq.${identifier}`)
       .eq("is_active", true)
       .maybeSingle();
@@ -43,7 +47,8 @@ export async function POST(req: Request) {
     const { password: _ignored, ...safeUser } = user as Record<string, unknown>;
     return NextResponse.json({ user: safeUser }, { status: 200 });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "خطای ناشناخته در سرور";
+    const message =
+      err instanceof Error ? err.message : "خطای ناشناخته در سرور";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
