@@ -1,5 +1,6 @@
 "use client";
 
+import HomeShowcase from "@/components/HomeShowcase";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
