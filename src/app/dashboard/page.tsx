@@ -631,7 +631,7 @@ export default function DashboardPage() {
                 href="/dashboard/analytics"
                 className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-amber-600 to-rose-900 p-4 text-white shadow-sm hover:opacity-95 transition"
               >
-                <div className="flex items-center gap-3">
+<div className="flex items-center gap-3">
                   <div className="rounded-xl bg-white/15 p-2.5">
                     <BarChart3 className="h-5 w-5 text-amber-200" />
                   </div>
@@ -662,12 +662,27 @@ export default function DashboardPage() {
                 </div>
                 <ChevronLeft className="h-5 w-5 text-sky-100 shrink-0" />
               </Link>
+
+              <Link
+                href="/dashboard/content"
+                className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-rose-950 to-amber-700 p-4 text-white shadow-sm hover:opacity-95 transition"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="rounded-xl bg-white/15 p-2.5">
+                    <Sparkles className="h-5 w-5 text-amber-200" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-extrabold">بنرها، اعلان‌ها، مسابقات و منابع</div>
+                    <div className="text-[11px] text-amber-100 mt-0.5">
+                      مدیریت صفحه اصلی، هشدار شهریه و رویدادها
+                    </div>
+                  </div>
+                </div>
+                <ChevronLeft className="h-5 w-5 text-amber-100 shrink-0" />
+              </Link>
             </section>
 
             {/* رسیدها و پرداخت‌های شهریه در انتظار تأیید */}
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-              <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                <CreditCard className="h-4 w-4 text-emerald-700" />
                 پرداخت‌های شهریه در انتظار تأیید ({pendingPayments.length} مورد)
               </h2>
 
