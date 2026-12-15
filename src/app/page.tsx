@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import BannersSection from "@/components/BannersSection";
+import PodcastSection from "@/components/PodcastSection";
 import {
   Trophy,
   Calendar,
@@ -227,6 +229,9 @@ export default function PublicLandingPage() {
           </div>
         </button>
 
+        {/* بنرهای تبلیغاتی، اطلاع‌رسانی و ثبت‌نام جشنواره‌ها */}
+        <BannersSection />
+
         {/* بخش مسابقات و منابع در دو ستون در دسکتاپ */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {/* مسابقات و رویدادها */}
@@ -312,6 +317,9 @@ export default function PublicLandingPage() {
             )}
           </section>
         </div>
+
+        {/* بخش پادکست‌های آموزشی */}
+        <PodcastSection />
 
         {/* فرم درخواست تعیین سطح */}
         <section className="rounded-2xl bg-white p-5 shadow-sm border border-slate-200/80">
