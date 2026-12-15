@@ -307,3 +307,270 @@ export default function CurriculumManagerPage() {
                 type="submit"
                 className="rounded-xl bg-slate-900 hover:bg-slate-800 px-5 py-2.5 text-xs font-bold text-white transition"
               >
+                ذخیره تست جدید
+              </button>
+            </form>
+
+            <div className="space-y-2.5">
+              {loading ? (
+                <p className="text-center text-xs text-slate-400 py-6">در حال بارگذاری...</p>
+              ) : (
+                tests.map((t) => (
+                  <div
+                    key={t.id}
+                    className={`flex items-center justify-between gap-3 rounded-2xl border p-3.5 transition ${
+                      t.is_active
+                        ? "bg-white border-slate-200"
+                        : "bg-slate-100/80 border-slate-200 opacity-60"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-extrabold text-slate-900">{t.title}</span>
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                          واحد: {t.unit}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        {t.better_direction === "lower" ? "کمتر = بهتر" : "بیشتر = بهتر"} | وضعیت:{" "}
+                        {t.is_active ? "فعال" : "غیرفعال"}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleActive("fitness_test_definitions", t.id, t.is_active)}
+                        title={t.is_active ? "غیرفعال‌سازی امن" : "فعال‌سازی مجدد"}
+                        className="rounded-xl bg-slate-100 hover:bg-amber-100 p-2 text-slate-700 transition"
+                      >
+                        <Power className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete("fitness_test_definitions", t.id, t.title)}
+                        title="حذف کامل"
+                        className="rounded-xl bg-rose-50 hover:bg-rose-100 p-2 text-rose-700 transition"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ================= تب ۲: تکالیف خانگی ================= */}
+        {activeTab === "drills" && (
+          <div className="space-y-4">
+            <form
+              onSubmit={handleAddDrill}
+              className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3"
+            >
+              <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                <Plus className="h-4 w-4 text-rose-800" />
+                افزودن تکلیف خانگی به بانک تمرین‌ها
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <input
+                  type="text"
+                  required
+                  placeholder="عنوان تمرین (مثلاً: ۵ دقیقه دریبل قدرتی)"
+                  value={newDrillTitle}
+                  onChange={(e) => setNewDrillTitle(e.target.value)}
+                  className="sm:col-span-2 rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-rose-800"
+                />
+                <input
+                  type="number"
+                  required
+                  placeholder="امتیاز XP (مثلاً 20)"
+                  value={newDrillXp}
+                  onChange={(e) => setNewDrillXp(e.target.value)}
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-rose-800"
+                />
+              </div>
+              <textarea
+                rows={2}
+                placeholder="توضیحات و تعداد ست/تکرار (اختیاری)"
+                value={newDrillInstructions}
+                onChange={(e) => setNewDrillInstructions(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-rose-800"
+              />
+              <input
+                type="url"
+                placeholder="لینک ویدیوی آموزشی (اختیاری)"
+                value={newDrillVideo}
+                onChange={(e) => setNewDrillVideo(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-rose-800"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-slate-900 hover:bg-slate-800 px-5 py-2.5 text-xs font-bold text-white transition"
+              >
+                ذخیره تکلیف جدید
+              </button>
+            </form>
+
+            <div className="space-y-2.5">
+              {drills.length === 0 ? (
+                <p className="text-center text-xs text-slate-400 py-6">هنوز تکلیفی ثبت نشده است.</p>
+              ) : (
+                drills.map((d) => (
+                  <div
+                    key={d.id}
+                    className={`flex items-center justify-between gap-3 rounded-2xl border p-3.5 transition ${
+                      d.is_active
+                        ? "bg-white border-slate-200"
+                        : "bg-slate-100/80 border-slate-200 opacity-60"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-extrabold text-slate-900">{d.title}</span>
+                        <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                          +{d.xp_reward} XP
+                        </span>
+                      </div>
+                      {d.instructions && (
+                        <p className="text-xs text-slate-500 mt-1">{d.instructions}</p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleActive("home_drills", d.id, d.is_active)}
+                        title={d.is_active ? "غیرفعال‌سازی امن" : "فعال‌سازی مجدد"}
+                        className="rounded-xl bg-slate-100 hover:bg-amber-100 p-2 text-slate-700 transition"
+                      >
+                        <Power className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete("home_drills", d.id, d.title)}
+                        title="حذف کامل"
+                        className="rounded-xl bg-rose-50 hover:bg-rose-100 p-2 text-rose-700 transition"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ================= تب ۳: سرفصل‌های سطوح ================= */}
+        {activeTab === "curriculum" && (
+          <div className="space-y-4">
+            <form
+              onSubmit={handleAddCurriculum}
+              className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3"
+            >
+              <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                <Plus className="h-4 w-4 text-rose-800" />
+                افزودن ریزسرفصل آموزشی به سطوح
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <select
+                  value={newLevelId}
+                  onChange={(e) => setNewLevelId(Number(e.target.value))}
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-rose-800 bg-white"
+                >
+                  <option value={1}>سطح ۱ (پایه)</option>
+                  <option value={2}>سطح ۲ (مهارت‌های فردی)</option>
+                  <option value={3}>سطح ۳ (اجرا تحت فشار)</option>
+                  <option value={4}>سطح ۴ (تاکتیک و هوش بازی)</option>
+                </select>
+                <select
+                  value={newItemCat}
+                  onChange={(e) => setNewItemCat(e.target.value)}
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-rose-800 bg-white"
+                >
+                  <option value="dribbling">دریبلینگ و کنترل توپ</option>
+                  <option value="footwork">فوت‌ورک و Rip & Rock</option>
+                  <option value="shooting">شوت</option>
+                  <option value="finishing">فینیشینگ و لی‌آپ</option>
+                  <option value="defense">دفاع</option>
+                  <option value="iq">هوش بازی</option>
+                </select>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  placeholder="ضریب اهمیت (مثلاً 1)"
+                  value={newItemWeight}
+                  onChange={(e) => setNewItemWeight(e.target.value)}
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-rose-800"
+                />
+              </div>
+              <input
+                type="text"
+                required
+                placeholder="عنوان دقیق سرفصل (مثلاً: حرکت تهاجمی Rip & Rock)"
+                value={newItemTitle}
+                onChange={(e) => setNewItemTitle(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-rose-800"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-slate-900 hover:bg-slate-800 px-5 py-2.5 text-xs font-bold text-white transition"
+              >
+                ذخیره سرفصل جدید
+              </button>
+            </form>
+
+            <div className="space-y-2.5">
+              {items.length === 0 ? (
+                <p className="text-center text-xs text-slate-400 py-6">هنوز سرفصلی ثبت نشده است.</p>
+              ) : (
+                items.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`flex items-center justify-between gap-3 rounded-2xl border p-3.5 transition ${
+                      item.is_active
+                        ? "bg-white border-slate-200"
+                        : "bg-slate-100/80 border-slate-200 opacity-60"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-md bg-slate-900 px-2 py-0.5 text-[11px] font-bold text-amber-300">
+                          سطح {item.level_id}
+                        </span>
+                        <span className="text-sm font-extrabold text-slate-900">{item.title}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        دسته: {item.category} | ضریب: {item.weight} | وضعیت:{" "}
+                        {item.is_active ? "فعال" : "غیرفعال"}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleActive("curriculum_items", item.id, item.is_active)}
+                        title={item.is_active ? "غیرفعال‌سازی امن" : "فعال‌سازی مجدد"}
+                        className="rounded-xl bg-slate-100 hover:bg-amber-100 p-2 text-slate-700 transition"
+                      >
+                        <Power className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete("curriculum_items", item.id, item.title)}
+                        title="حذف کامل"
+                        className="rounded-xl bg-rose-50 hover:bg-rose-100 p-2 text-rose-700 transition"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
