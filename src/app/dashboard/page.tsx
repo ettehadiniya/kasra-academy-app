@@ -24,6 +24,7 @@ import {
   Check,
   Trash2,
   BarChart3,
+  Headphones,
 } from "lucide-react";
 
 type UserSession = {
@@ -443,7 +444,7 @@ export default function DashboardPage() {
         {/* نمای مدیر آکادمی */}
         {user.role === "admin" && (
           <>
-            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <Link
                 href="/dashboard/members"
                 className="flex items-center justify-between rounded-2xl bg-slate-900 p-4 text-white shadow-sm hover:bg-slate-800 transition"
@@ -518,6 +519,24 @@ export default function DashboardPage() {
                   </div>
                 </div>
                 <ChevronLeft className="h-5 w-5 text-amber-100 shrink-0" />
+              </Link>
+
+              <Link
+                href="/dashboard/podcasts"
+                className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-slate-900 to-indigo-950 p-4 text-white shadow-sm hover:opacity-95 transition"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="rounded-xl bg-white/15 p-2.5">
+                    <Headphones className="h-5 w-5 text-sky-300" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-extrabold">پادکست‌های آموزشی</div>
+                    <div className="text-[11px] text-sky-100 mt-0.5">
+                      آپلود فایل صوتی یا لینک پادکست برای صفحه اصلی
+                    </div>
+                  </div>
+                </div>
+                <ChevronLeft className="h-5 w-5 text-sky-100 shrink-0" />
               </Link>
             </section>
 
