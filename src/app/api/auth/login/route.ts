@@ -11,13 +11,20 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: false },
 });
 
+function normalizeDigits(input: string): string {
+  return input
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .trim();
+}
+
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const identifier = String(
-      body.identifier || body.username || body.phone || ""
-    ).trim();
-    const password = String(body.password || "").trim();
+    const identifier = normalizeDigits(
+      String(body.identifier || body.username || body.phone || "")
+    );
+    const password = normalizeDigits(String(body.password || ""));
 
     if (!identifier || !password) {
       return NextResponse.json(
@@ -26,40 +33,38 @@ export async function POST(req: Request) {
       );
     }
 
-    const { data: user, error } = await supabase
-      .from("profiles")
-      .select(
-        "id, full_name, phone, username, role, avatar_url, password, is_active"
-      )
-      .or(`username.eq.${identifier},phone.eq.${identifier}`)
-      .eq("is_active", true)
-      .maybeSingle();
+    const { data, error } = await supabase.rpc("verify_member_login", {
+      p_identifier: identifier,
+      p_password: password,
+    });
 
     if (error) {
-      const isHtml =
-        typeof error.message === "string" && error.message.includes("<html");
       return NextResponse.json(
-        {
-          error: isHtml
-            ? "پاسخ نامعتبر (404) از آدرس دیتابیس دریافت شد. تنظیمات اتصال Supabase را بررسی کنید."
-            : "خطا در ارتباط با دیتابیس: " + error.message,
-        },
+        { error: "خطا در بررسی اطلاعات ورود: " + error.message },
         { status: 500 }
       );
     }
 
-    if (!user || String(user.password || "") !== password) {
+    const user = Array.isArray(data) ? data[0] : data;
+
+    if (!user) {
       return NextResponse.json(
         { error: "نام کاربری/شماره موبایل یا رمز عبور اشتباه است." },
         { status: 401 }
       );
     }
 
-    const { password: _ignored, ...safeUser } = user as Record<string, unknown>;
-    return NextResponse.json({ user: safeUser }, { status: 200 });
+    return NextResponse.json({ user }, { status: 200 });
   } catch (err: unknown) {
     const message =
       err instanceof Error ? err.message : "خطای ناشناخته در سرور";
     return NextResponse.json({ error: message }, { status: 500 });
   }
+}
+
+export async function GET() {
+  return NextResponse.json(
+    { error: "درخواست نامعتبر است. برای ورود از متد POST استفاده کنید." },
+    { status: 405 }
+  );
 }
