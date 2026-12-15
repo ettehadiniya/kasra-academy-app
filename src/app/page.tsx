@@ -1,15 +1,12 @@
 "use client";
 
-import HomeShowcase from "@/components/HomeShowcase";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import BannersSection from "@/components/BannersSection";
+import HomeShowcase from "@/components/HomeShowcase";
 import PodcastSection from "@/components/PodcastSection";
 import {
-  Trophy,
   Calendar,
-  BookOpen,
   LogIn,
   MapPin,
   CheckCircle2,
@@ -29,27 +26,8 @@ type PublicClass = {
   schedule_time: string | null;
 };
 
-type PublicEvent = {
-  id: string;
-  title: string;
-  event_type: string;
-  event_date: string;
-  location: string;
-  fee_amount: number;
-};
-
-type PublicResource = {
-  id: string;
-  title: string;
-  summary: string | null;
-  category: string;
-  resource_type: string;
-};
-
 export default function PublicLandingPage() {
   const [classes, setClasses] = useState<PublicClass[]>([]);
-  const [events, setEvents] = useState<PublicEvent[]>([]);
-  const [resources, setResources] = useState<PublicResource[]>([]);
   const [loading, setLoading] = useState(true);
 
   // وضعیت باز/بسته بودن پنجره برنامه کلاس‌ها
@@ -67,33 +45,18 @@ export default function PublicLandingPage() {
   } | null>(null);
 
   useEffect(() => {
-    async function loadPublicData() {
-      const [clsRes, evtRes, libRes] = await Promise.all([
-        supabase
-          .from("classes")
-          .select("id, class_code, title, capacity, schedule_days, schedule_time")
-          .eq("is_public", true)
-          .order("class_code"),
-        supabase
-          .from("events")
-          .select("id, title, event_type, event_date, location, fee_amount")
-          .eq("is_public", true)
-          .eq("status", "open")
-          .order("event_date"),
-        supabase
-          .from("library_resources")
-          .select("id, title, summary, category, resource_type")
-          .eq("is_public", true)
-          .limit(4),
-      ]);
+    async function loadPublicClasses() {
+      const { data } = await supabase
+        .from("classes")
+        .select("id, class_code, title, capacity, schedule_days, schedule_time")
+        .eq("is_public", true)
+        .order("class_code");
 
-      if (clsRes.data) setClasses(clsRes.data);
-      if (evtRes.data) setEvents(evtRes.data);
-      if (libRes.data) setResources(libRes.data);
+      if (data) setClasses(data as PublicClass[]);
       setLoading(false);
     }
 
-    loadPublicData();
+    loadPublicClasses();
   }, []);
 
   async function handlePlacementSubmit(e: React.FormEvent) {
@@ -201,7 +164,10 @@ export default function PublicLandingPage() {
 
       {/* محتوای اصلی */}
       <div className="mx-auto max-w-4xl space-y-5 px-4 -mt-4 relative z-10">
-        {/* دکمه کلیکی برنامه کلاس‌ها (به‌جای اشغال کل صفحه) */}
+        {/* اعلان‌ها، بنرها و اسلایدر ۱۰ بازیکن برتر XP */}
+        <HomeShowcase section="top" />
+
+        {/* دکمه کلیکی برنامه کلاس‌ها */}
         <button
           type="button"
           onClick={() => setShowClassesModal(true)}
@@ -230,94 +196,8 @@ export default function PublicLandingPage() {
           </div>
         </button>
 
-        {/* بنرهای تبلیغاتی، اطلاع‌رسانی و ثبت‌نام جشنواره‌ها */}
-        <BannersSection />
-
-        {/* بخش مسابقات و منابع در دو ستون در دسکتاپ */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {/* مسابقات و رویدادها */}
-          <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200/80">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-black text-slate-900">
-              <Trophy className="h-5 w-5 text-amber-500" />
-              مسابقات و رویدادهای پیش‌رو
-            </h2>
-
-            {loading ? (
-              <div className="py-4 text-center text-xs text-slate-400">
-                در حال بارگذاری رویدادها...
-              </div>
-            ) : events.length === 0 ? (
-              <div className="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
-                در حال حاضر رویداد باز جدیدی ثبت نشده است.
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {events.map((evt) => (
-                  <div
-                    key={evt.id}
-                    className="rounded-xl border border-slate-100 bg-slate-50/80 p-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-slate-800">
-                        {evt.title}
-                      </span>
-                      <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                        {evt.event_type}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-slate-500">
-                      📅 {evt.event_date} | 📍 {evt.location}
-                    </p>
-                    {evt.fee_amount > 0 && (
-                      <p className="mt-1 text-xs font-bold text-rose-800">
-                        ورودی: {evt.fee_amount.toLocaleString("fa-IR")} تومان
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* کتابخانه و منابع آموزشی */}
-          <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200/80">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-black text-slate-900">
-              <BookOpen className="h-5 w-5 text-emerald-600" />
-              منابع و آموزش‌های بسکتبال
-            </h2>
-
-            {loading ? (
-              <div className="py-4 text-center text-xs text-slate-400">
-                در حال بارگذاری منابع...
-              </div>
-            ) : resources.length === 0 ? (
-              <div className="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
-                منبع آموزشی عمومی ثبت نشده است.
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {resources.map((res) => (
-                  <div
-                    key={res.id}
-                    className="rounded-xl border border-slate-100 bg-slate-50/80 p-3"
-                  >
-                    <span className="text-[11px] font-bold text-emerald-700">
-                      {res.category}
-                    </span>
-                    <h3 className="mt-0.5 text-sm font-bold text-slate-800">
-                      {res.title}
-                    </h3>
-                    {res.summary && (
-                      <p className="mt-1 text-xs text-slate-500 line-clamp-2">
-                        {res.summary}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
+        {/* آواتار مربیان، مسابقات و منابع آموزشی */}
+        <HomeShowcase section="bottom" />
 
         {/* بخش پادکست‌های آموزشی */}
         <PodcastSection />
