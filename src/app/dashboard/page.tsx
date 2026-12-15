@@ -1,5 +1,6 @@
 "use client";
 
+import TuitionDebtorsList from "@/components/TuitionDebtorsList";
 import ChangePasswordCard from "@/components/ChangePasswordCard";
 import AthleteReportCard from "@/components/AthleteReportCard";
 import ParentTuitionPaymentBox from "@/components/ParentTuitionPaymentBox";
