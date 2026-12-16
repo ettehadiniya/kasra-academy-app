@@ -1,365 +1,697 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import HomeShowcase from "@/components/HomeShowcase";
-import PodcastSection from "@/components/PodcastSection";
 import {
-  Calendar,
+  UserPlus,
+  CalendarDays,
+  Trophy,
+  Headphones,
+  Users,
+  IdCard,
+  ChevronLeft,
+  ChevronRight,
   LogIn,
   MapPin,
-  CheckCircle2,
+  Phone,
   Sparkles,
-  Users,
+  CheckCircle2,
   X,
-  ChevronLeft,
-  Clock,
+  MessageSquare,
+  ShieldCheck,
+  Award,
 } from "lucide-react";
 
-type PublicClass = {
-  id: string;
-  class_code: string;
+interface BannerSlide {
+  id: number;
+  badge: string;
   title: string;
-  capacity: number;
-  schedule_days: string | null;
-  schedule_time: string | null;
-};
+  subtitle: string;
+  ctaText: string;
+  ctaAction: "register" | "classes" | "stars";
+  gradient: string;
+}
 
-export default function PublicLandingPage() {
-  const [classes, setClasses] = useState<PublicClass[]>([]);
-  const [loading, setLoading] = useState(true);
+const BANNER_SLIDES: BannerSlide[] = [
+  {
+    id: 1,
+    badge: "ترم زمستان ۱۴۰۵ • شروع ۱ دی تا ۲۷ اسفند",
+    title: "ثبت‌نام ترم زمستان و استعدادیابی نیشابور",
+    subtitle:
+      "۲۴ جلسه آموزش استاندارد در ۴ سطح مهارتی (کدهای ۵۳۱ تا ۵۳۶) زیر نظر کادر فنی رسمی آکادمی بسکتبال کسری",
+    ctaText: "ثبت‌نام آنلاین و رزرو تعیین سطح",
+    ctaAction: "register",
+    gradient: "from-[#1E2226] via-[#262B30] to-[#7F1D1D]",
+  },
+  {
+    id: 2,
+    badge: "گزارش‌دهی هوشمند ۳۶۰ درجه",
+    title: "پایش رشد جسمانی، کارنامه مهارتی و کتابخانه اختصاصی",
+    subtitle:
+      "مشاهده لحظه‌ای حضور و غیاب، نمودار رشد قد و BMI، ویدیوهای تمرینی و کارنامه آزمون‌های میان‌ترم و پایان‌ترم توسط والدین",
+    ctaText: "مشاهده جدول کلاس‌ها و ظرفیت‌ها",
+    ctaAction: "classes",
+    gradient: "from-[#262B30] via-[#311818] to-[#9A3412]",
+  },
+  {
+    id: 3,
+    badge: "لیگ امتیازات و تالار ستارگان",
+    title: "کسب امتیاز XP در هر جلسه و ارتقا به سطوح بالاتر",
+    subtitle:
+      "پاداش حضور منظم، انجام تمرین‌های خانگی و قبولی در آزمون‌های استاندارد جلسات ۲۴ و ۴۸",
+    ctaText: "مشاهده تالار ستارگان XP",
+    ctaAction: "stars",
+    gradient: "from-[#1B1F23] via-[#262B30] to-[#B91C1C]",
+  },
+];
 
-  // وضعیت باز/بسته بودن پنجره برنامه کلاس‌ها
-  const [showClassesModal, setShowClassesModal] = useState(false);
+const WINTER_CLASSES = [
+  { code: "۵۳۱", level: "سطح ۱ – مقدماتی (نونهالان)", days: "زوج • ۱۶:۰۰ تا ۱۷:۳۰", capacity: "۴ نفر باقی‌مانده" },
+  { code: "۵۳۲", level: "سطح ۱ – مقدماتی (نوجوانان)", days: "زوج • ۱۷:۳۰ تا ۱۹:۰۰", capacity: "۳ نفر باقی‌مانده" },
+  { code: "۵۳۳", level: "سطح ۲ – بنیادی", days: "فرد • ۱۶:۰۰ تا ۱۷:۳۰", capacity: "۵ نفر باقی‌مانده" },
+  { code: "۵۳۴", level: "سطح ۲ – بنیادی (منتخب)", days: "فرد • ۱۷:۳۰ تا ۱۹:۰۰", capacity: "۲ نفر باقی‌مانده" },
+  { code: "۵۳۵", level: "سطح ۳ – متوسط", days: "زوج • ۱۹:۰۰ تا ۲۰:۳۰", capacity: "تکمیل ظرفیت (رزرو)" },
+  { code: "۵۳۶", level: "سطح ۴ و ۵ – پیشرفته و حرفه‌ای", days: "فرد • ۱۹:۰۰ تا ۲۰:۳۰", capacity: "۳ نفر باقی‌مانده" },
+];
 
-  // فرم درخواست تعیین سطح
-  const [applicantName, setApplicantName] = useState("");
-  const [parentPhone, setParentPhone] = useState("");
-  const [age, setAge] = useState("");
-  const [experience, setExperience] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [submitMessage, setSubmitMessage] = useState<{
-    type: "success" | "error";
-    text: string;
+const COACHES = [
+  {
+    name: "استاد اتحادی‌نیا",
+    role: "سرمربی و مدیر فنی آکادمی (مربی درجه ۱ فدراسیون)",
+    specialty: "طراحی تمرینات مهارت فردی، پای‌کار و تاکتیک تیمی",
+    initials: "ا",
+  },
+  {
+    name: "مجتبی اتحادی‌نیا",
+    role: "مدیر اجرایی و مسئول پایش رشد و آزمون‌های استاندارد",
+    specialty: "ارزیابی ۵ سطح مهارتی، بدنسازی پایه و سیستم هوشمند کسری",
+    initials: "م",
+  },
+  {
+    name: "کادر مربیان پایه و مینی‌بسکتبال",
+    role: "مربیان رسمی آکادمی بسکتبال کسری (تأسیس ۱۳۹۳)",
+    specialty: "آموزش اصولی دریبل، پاس، شوت فرم BEEF و بازی‌سازی",
+    initials: "ک",
+  },
+];
+
+type ModalType =
+  | null
+  | "register"
+  | "classes"
+  | "stars"
+  | "podcast"
+  | "coaches"
+  | "verify"
+  | "contact";
+
+export default function HomePage() {
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+  const [activeModal, setActiveModal] = useState<ModalType>(null);
+
+  // استعلام کارت عضویت
+  const [cardCodeInput, setCardCodeInput] = useState("");
+  const [verifyResult, setVerifyResult] = useState<{
+    found: boolean;
+    name?: string;
+    code?: string;
+    active?: boolean;
   } | null>(null);
+  const [verifying, setVerifying] = useState(false);
 
+  // فرم ثبت‌نام سریع
+  const [regForm, setRegForm] = useState({
+    full_name: "",
+    phone: "",
+    birth_year: "",
+    preferred_code: "۵۳۱",
+  });
+  const [regDone, setRegDone] = useState(false);
+
+  // حرکت خودکار اسلایدر بنرها
   useEffect(() => {
-    async function loadPublicClasses() {
-      const { data } = await supabase
-        .from("classes")
-        .select("id, class_code, title, capacity, schedule_days, schedule_time")
-        .eq("is_public", true)
-        .order("class_code");
+    if (isPaused) return;
+    const timer = setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % BANNER_SLIDES.length);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [isPaused]);
 
-      if (data) setClasses(data as PublicClass[]);
-      setLoading(false);
-    }
-
-    loadPublicClasses();
-  }, []);
-
-  async function handlePlacementSubmit(e: React.FormEvent) {
+  async function handleVerifyCard(e: React.FormEvent) {
     e.preventDefault();
-    if (!applicantName.trim() || !parentPhone.trim()) return;
-    setSubmitting(true);
-    setSubmitMessage(null);
+    if (!cardCodeInput.trim()) return;
+    setVerifying(true);
+    setVerifyResult(null);
+    const cleaned = cardCodeInput.trim().toUpperCase();
+    const { data } = await supabase
+      .from("profiles")
+      .select("full_name, member_code, is_active")
+      .ilike("member_code", cleaned)
+      .maybeSingle();
 
-    const { error } = await supabase.from("placement_requests").insert({
-      applicant_name: applicantName.trim(),
-      parent_phone: parentPhone.trim(),
-      age: age ? Number(age) : null,
-      experience_summary: experience.trim() || null,
-      status: "new",
-    });
-
-    setSubmitting(false);
-    if (error) {
-      setSubmitMessage({
-        type: "error",
-        text: "خطا در ثبت درخواست. لطفاً دوباره تلاش کنید.",
+    if (data) {
+      setVerifyResult({
+        found: true,
+        name: data.full_name,
+        code: data.member_code,
+        active: data.is_active,
       });
     } else {
-      setSubmitMessage({
-        type: "success",
-        text: "درخواست تعیین سطح شما با موفقیت ثبت شد! به‌زودی با شما تماس می‌گیریم.",
-      });
-      setApplicantName("");
-      setParentPhone("");
-      setAge("");
-      setExperience("");
+      setVerifyResult({ found: false });
     }
+    setVerifying(false);
   }
 
-  return (
-    <main className="min-h-screen bg-slate-50 pb-16">
-      {/* بخش گرافیکی بالای صفحه (Hero) */}
-      <header className="relative overflow-hidden bg-gradient-to-bl from-slate-950 via-slate-900 to-rose-950 text-white shadow-xl rounded-b-[2.25rem]">
-        {/* افکت‌های نوری پس‌زمینه */}
-        <div className="pointer-events-none absolute -top-24 -left-24 h-64 w-64 rounded-full bg-rose-700/25 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-20 -right-16 h-60 w-60 rounded-full bg-orange-500/15 blur-3xl" />
+  async function handleQuickRegister(e: React.FormEvent) {
+    e.preventDefault();
+    if (!regForm.full_name.trim() || !regForm.phone.trim()) return;
+    await supabase.from("registrations").insert({
+      full_name: regForm.full_name.trim(),
+      phone: regForm.phone.trim(),
+      notes: `سال تولد: ${regForm.birth_year} | کد کلاس: ${regForm.preferred_code}`,
+      status: "pending",
+    });
+    setRegDone(true);
+  }
 
-        <div className="relative mx-auto max-w-4xl px-5 pt-6 pb-8">
-          {/* نوار بالا */}
-          <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3 py-1 text-[11px] font-bold text-amber-300 backdrop-blur-sm">
-              <Sparkles className="h-3.5 w-3.5" />
-              تأسیس ۱۳۹۳ | نیشابور
-            </span>
+  const currentBanner = BANNER_SLIDES[activeSlide];
+
+  return (
+    <div dir="rtl" className="min-h-screen bg-[#F3F4F6] text-[#1F2429] flex flex-col">
+      {/* هدر چسبان منطبق با پیراهن آکادمی */}
+      <header className="sticky top-0 z-40 bg-[#262B30] text-white border-b-2 border-[#E12626] shadow-md">
+        <div className="mx-auto max-w-6xl px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="h-11 w-11 rounded-2xl bg-[#E12626] flex items-center justify-center font-black text-lg text-white shadow-inner border border-white/20">
+              ۱۰
+            </div>
+            <div>
+              <div className="text-sm sm:text-base font-black tracking-tight">
+                آکادمی بسکتبال کسری
+              </div>
+              <div className="text-[11px] text-amber-300 font-bold">
+                KASRA BASKETBALL ACADEMY • تأسیس ۱۳۹۳
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setRegDone(false);
+                setActiveModal("register");
+              }}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-[#E12626] hover:bg-red-700 text-white px-3.5 py-2 text-xs font-black transition shadow-sm"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>ثبت‌نام آنلاین</span>
+            </button>
+
             <Link
               href="/login"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-800 hover:bg-rose-700 px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-rose-950/50 transition"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#262B30] hover:bg-amber-300 px-3.5 py-2 text-xs font-black transition shadow-sm"
             >
-              <LogIn className="h-4 w-4" />
-              <span>ورود اعضا</span>
+              <LogIn className="h-4 w-4 text-[#E12626]" />
+              <span>ورود به پنل</span>
             </Link>
-          </div>
-
-          {/* مرکز هدر: لوگو و معرفی */}
-          <div className="mt-6 flex flex-col items-center text-center sm:flex-row sm:text-right sm:gap-6">
-            <div className="relative shrink-0">
-              <div className="h-24 w-24 sm:h-28 sm:w-28 rounded-3xl overflow-hidden bg-slate-950 p-1.5 ring-2 ring-amber-400/50 shadow-2xl">
-                <img
-                  src="/kasra-logo.jpg"
-                  alt="لوگوی آکادمی بسکتبال کسری"
-                  className="h-full w-full rounded-2xl object-contain"
-                />
-              </div>
-            </div>
-
-            <div className="mt-4 sm:mt-0 flex-1">
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-                آکادمی بسکتبال کسری
-              </h1>
-              <p className="mt-1.5 text-xs sm:text-sm text-slate-300 leading-6">
-                آموزش تخصصی و علمی بسکتبال پایه (۷ تا ۱۶ سال) با سیستم ارزیابی
-                مهارتی و کارنامه آنلاین
-              </p>
-              <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-amber-200/90">
-                <MapPin className="h-3.5 w-3.5 text-orange-400 shrink-0" />
-                سالن وکیلی ۹۹ (بلوار جانبازان، انتهای بلوار قدس غربی)
-              </p>
-            </div>
-          </div>
-
-          {/* آمار کوتاه */}
-          <div className="mt-6 grid grid-cols-3 gap-2.5 text-center">
-            <div className="rounded-2xl bg-white/10 border border-white/10 p-3 backdrop-blur-sm">
-              <div className="text-lg font-black text-amber-300">۴ سطح</div>
-              <div className="text-[11px] text-slate-300">آموزش استاندارد</div>
-            </div>
-            <div className="rounded-2xl bg-white/10 border border-white/10 p-3 backdrop-blur-sm">
-              <div className="text-lg font-black text-white">
-                {classes.length || 6} کلاس
-              </div>
-              <div className="text-[11px] text-slate-300">ترم فعال</div>
-            </div>
-            <div className="rounded-2xl bg-white/10 border border-white/10 p-3 backdrop-blur-sm">
-              <div className="text-lg font-black text-emerald-300">LTAD</div>
-              <div className="text-[11px] text-slate-300">ارزیابی علمی</div>
-            </div>
           </div>
         </div>
       </header>
 
-      {/* محتوای اصلی */}
-      <div className="mx-auto max-w-4xl space-y-5 px-4 -mt-4 relative z-10">
-        {/* اعلان‌ها، بنرها و اسلایدر ۱۰ بازیکن برتر XP */}
-        <HomeShowcase section="top" />
-
-        {/* دکمه کلیکی برنامه کلاس‌ها */}
-        <button
-          type="button"
-          onClick={() => setShowClassesModal(true)}
-          className="w-full flex items-center justify-between rounded-2xl bg-white p-4 shadow-md border border-slate-200 hover:border-rose-400 hover:shadow-lg transition text-right group"
+      <main className="mx-auto w-full max-w-6xl px-4 py-5 space-y-6 flex-1">
+        {/* اسلایدر بنرهای تبلیغاتی متحرک (بدون نوار رنگی کناری) */}
+        <section
+          onMouseEnter={() => setIsPaused(true)}
+          onMouseLeave={() => setIsPaused(false)}
+          className={`relative overflow-hidden rounded-3xl bg-gradient-to-l ${currentBanner.gradient} text-white p-6 sm:p-9 shadow-lg border border-white/10 transition-all duration-500`}
         >
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-900 to-slate-900 text-amber-300 shadow-sm">
-              <Calendar className="h-6 w-6" />
+          <div className="relative z-10 max-w-2xl space-y-3.5">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E12626] px-3.5 py-1 text-[11px] font-black text-white shadow">
+              <Sparkles className="h-3.5 w-3.5 text-amber-200" />
+              <span>{currentBanner.badge}</span>
+            </span>
+
+            <h1 className="text-xl sm:text-3xl font-black leading-snug">
+              {currentBanner.title}
+            </h1>
+
+            <p className="text-xs sm:text-sm text-slate-200 leading-6">
+              {currentBanner.subtitle}
+            </p>
+
+            <div className="pt-2 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setRegDone(false);
+                  setActiveModal(currentBanner.ctaAction);
+                }}
+                className="rounded-xl bg-[#E12626] hover:bg-red-700 text-white px-5 py-2.5 text-xs sm:text-sm font-black shadow-md transition"
+              >
+                {currentBanner.ctaText}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveModal("verify")}
+                className="rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white px-4 py-2.5 text-xs font-bold transition"
+              >
+                استعلام کارت عضویت
+              </button>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm sm:text-base font-black text-slate-900">
-                  مشاهده برنامه و ساعت کلاس‌های فعال
-                </h2>
-                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-900">
-                  {loading ? "..." : `${classes.length} کلاس`}
-                </span>
+          </div>
+
+          {/* کنترل‌های اسلایدر */}
+          <div className="mt-6 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              {BANNER_SLIDES.map((slide, idx) => (
+                <button
+                  key={slide.id}
+                  type="button"
+                  aria-label={`اسلاید ${idx + 1}`}
+                  onClick={() => setActiveSlide(idx)}
+                  className={`h-2.5 rounded-full transition-all ${
+                    activeSlide === idx
+                      ? "w-8 bg-amber-400"
+                      : "w-2.5 bg-white/35 hover:bg-white/60"
+                  }`}
+                />
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="بنر قبلی"
+                onClick={() =>
+                  setActiveSlide(
+                    (prev) => (prev - 1 + BANNER_SLIDES.length) % BANNER_SLIDES.length
+                  )
+                }
+                className="rounded-xl bg-white/10 hover:bg-white/20 p-2 text-white transition"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="بنر بعدی"
+                onClick={() =>
+                  setActiveSlide((prev) => (prev + 1) % BANNER_SLIDES.length)
+                }
+                className="rounded-xl bg-white/10 hover:bg-white/20 p-2 text-white transition"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* ردیف ۶ کلید دسترسی عمومی (محتوا فقط در پنجره بازشونده نمایش داده می‌شود) */}
+        <section className="space-y-2.5">
+          <h2 className="text-sm font-black text-[#262B30] px-1">
+            دسترسی سریع عمومی
+          </h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setRegDone(false);
+                setActiveModal("register");
+              }}
+              className="group rounded-2xl bg-white p-4 text-right border border-slate-200 hover:border-[#E12626] shadow-sm hover:shadow transition space-y-2"
+            >
+              <div className="h-10 w-10 rounded-xl bg-red-50 text-[#E12626] group-hover:bg-[#E12626] group-hover:text-white flex items-center justify-center transition">
+                <UserPlus className="h-5 w-5" />
               </div>
-              <p className="mt-0.5 text-xs text-slate-500">
-                برای دیدن روزها، ساعت برگزاری و ظرفیت کلاس‌ها کلیک کنید
-              </p>
-            </div>
+              <div className="text-xs font-black text-[#262B30]">ثبت‌نام ترم</div>
+              <div className="text-[11px] text-slate-500">تعیین سطح رایگان</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModal("classes")}
+              className="group rounded-2xl bg-white p-4 text-right border border-slate-200 hover:border-[#E12626] shadow-sm hover:shadow transition space-y-2"
+            >
+              <div className="h-10 w-10 rounded-xl bg-slate-100 text-[#262B30] group-hover:bg-[#262B30] group-hover:text-amber-300 flex items-center justify-center transition">
+                <CalendarDays className="h-5 w-5" />
+              </div>
+              <div className="text-xs font-black text-[#262B30]">کلاس‌ها و ظرفیت</div>
+              <div className="text-[11px] text-slate-500">کد ۵۳۱ تا ۵۳۶</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModal("stars")}
+              className="group rounded-2xl bg-white p-4 text-right border border-slate-200 hover:border-amber-500 shadow-sm hover:shadow transition space-y-2"
+            >
+              <div className="h-10 w-10 rounded-xl bg-amber-50 text-amber-600 group-hover:bg-amber-500 group-hover:text-white flex items-center justify-center transition">
+                <Trophy className="h-5 w-5" />
+              </div>
+              <div className="text-xs font-black text-[#262B30]">تالار ستارگان</div>
+              <div className="text-[11px] text-slate-500">برترین‌های XP</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModal("podcast")}
+              className="group rounded-2xl bg-white p-4 text-right border border-slate-200 hover:border-[#D95F26] shadow-sm hover:shadow transition space-y-2"
+            >
+              <div className="h-10 w-10 rounded-xl bg-orange-50 text-[#D95F26] group-hover:bg-[#D95F26] group-hover:text-white flex items-center justify-center transition">
+                <Headphones className="h-5 w-5" />
+              </div>
+              <div className="text-xs font-black text-[#262B30]">پادکست و منابع</div>
+              <div className="text-[11px] text-slate-500">آموزش عمومی</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModal("coaches")}
+              className="group rounded-2xl bg-white p-4 text-right border border-slate-200 hover:border-[#262B30] shadow-sm hover:shadow transition space-y-2"
+            >
+              <div className="h-10 w-10 rounded-xl bg-slate-100 text-[#262B30] group-hover:bg-[#262B30] group-hover:text-white flex items-center justify-center transition">
+                <Users className="h-5 w-5" />
+              </div>
+              <div className="text-xs font-black text-[#262B30]">کادر فنی و سالن</div>
+              <div className="text-[11px] text-slate-500">معرفی مربیان</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setVerifyResult(null);
+                setActiveModal("verify");
+              }}
+              className="group rounded-2xl bg-white p-4 text-right border border-slate-200 hover:border-emerald-600 shadow-sm hover:shadow transition space-y-2"
+            >
+              <div className="h-10 w-10 rounded-xl bg-emerald-50 text-emerald-700 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center transition">
+                <IdCard className="h-5 w-5" />
+              </div>
+              <div className="text-xs font-black text-[#262B30]">استعلام کارت</div>
+              <div className="text-[11px] text-slate-500">بررسی اعتبار عضویت</div>
+            </button>
           </div>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600 group-hover:bg-rose-900 group-hover:text-white transition">
-            <ChevronLeft className="h-5 w-5" />
-          </div>
-        </button>
+        </section>
 
-        {/* آواتار مربیان، مسابقات و منابع آموزشی */}
-        <HomeShowcase section="bottom" />
-
-        {/* بخش پادکست‌های آموزشی */}
-        <PodcastSection />
-
-        {/* فرم درخواست تعیین سطح */}
-        <section className="rounded-2xl bg-white p-5 shadow-sm border border-slate-200/80">
-          <div className="mb-4 border-b border-slate-100 pb-3">
-            <h2 className="flex items-center gap-2 text-base font-black text-slate-900">
-              <CheckCircle2 className="h-5 w-5 text-rose-800" />
-              درخواست جلسه تعیین سطح (بازیکنان جدید)
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              اگر هنوز سطح خود را نمی‌دانید، فرم زیر را پر کنید تا مربیان آکادمی
-              با شما هماهنگ کنند.
+        {/* بنر تبلیغاتی میانی سامانه */}
+        <section className="rounded-3xl bg-[#262B30] text-white p-5 sm:p-6 border-r-4 border-[#E12626] flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+          <div className="space-y-1">
+            <span className="text-[11px] font-black text-amber-300">
+              پلتفرم هوشمند باشگاه بسکتبال کسری • نیشابور
+            </span>
+            <h3 className="text-base sm:text-lg font-black">
+              کارت عضویت دیجیتال، کارنامه ۳۶۰ درجه و تمرینات اختصاصی هر بازیکن
+            </h3>
+            <p className="text-xs text-slate-300">
+              والدین و ورزشکاران می‌توانند از بخش ورود به پنل، وضعیت جلسات و آزمون‌ها را لحظه‌ای دنبال کنند.
             </p>
           </div>
+          <Link
+            href="/login"
+            className="shrink-0 rounded-xl bg-[#E12626] hover:bg-red-700 text-white px-5 py-2.5 text-xs font-black text-center transition"
+          >
+            ورود به پروفایل ورزشکار / والدین
+          </Link>
+        </section>
 
-          <form onSubmit={handlePlacementSubmit} className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <input
-                type="text"
-                required
-                placeholder="نام و نام خانوادگی بازیکن *"
-                value={applicantName}
-                onChange={(e) => setApplicantName(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-sm outline-none focus:border-rose-800 focus:bg-white transition"
-              />
-              <input
-                type="tel"
-                required
-                placeholder="شماره تماس ولی *"
-                value={parentPhone}
-                onChange={(e) => setParentPhone(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-sm outline-none focus:border-rose-800 focus:bg-white transition"
-              />
-              <input
-                type="number"
-                placeholder="سن بازیکن"
-                value={age}
-                onChange={(e) => setAge(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-sm outline-none focus:border-rose-800 focus:bg-white transition"
-              />
+        {/* بخش کادر فنی با آواتار */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-sm font-black text-[#262B30]">
+              کادر فنی و مربیان آکادمی کسری
+            </h2>
+            <span className="text-[11px] font-bold text-slate-500">
+              سالن اختصاصی وکیلی ۹۹ • نیشابور
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            {COACHES.map((c) => (
+              <div
+                key={c.name}
+                className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm flex items-start gap-3.5"
+              >
+                <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#262B30] to-[#E12626] text-white flex items-center justify-center text-lg font-black shrink-0 shadow">
+                  {c.initials}
+                </div>
+                <div className="space-y-1">
+                  <div className="text-xs font-black text-[#262B30]">{c.name}</div>
+                  <div className="text-[11px] font-bold text-[#E12626]">{c.role}</div>
+                  <p className="text-[11px] text-slate-600 leading-5">{c.specialty}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </main>
+
+      {/* فوتر زیبا با کلیدهای کاربردی */}
+      <footer className="bg-[#262B30] text-slate-200 border-t-4 border-[#E12626] mt-8">
+        <div className="mx-auto max-w-6xl px-4 py-7 space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setVerifyResult(null);
+                setActiveModal("verify");
+              }}
+              className="rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 p-3.5 text-right flex items-center gap-3 transition"
+            >
+              <ShieldCheck className="h-5 w-5 text-amber-300 shrink-0" />
+              <div>
+                <div className="text-xs font-black text-white">استعلام سریع اعتبار کارت</div>
+                <div className="text-[11px] text-slate-400">بررسی عضویت فعال بازیکنان</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModal("contact")}
+              className="rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 p-3.5 text-right flex items-center gap-3 transition"
+            >
+              <MessageSquare className="h-5 w-5 text-[#E12626] shrink-0" />
+              <div>
+                <div className="text-xs font-black text-white">ارسال پیام به مدیریت</div>
+                <div className="text-[11px] text-slate-400">انتقادات، پیشنهادات و هماهنگی</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRegDone(false);
+                setActiveModal("register");
+              }}
+              className="rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 p-3.5 text-right flex items-center gap-3 transition"
+            >
+              <Phone className="h-5 w-5 text-emerald-400 shrink-0" />
+              <div>
+                <div className="text-xs font-black text-white">درخواست مشاوره رایگان</div>
+                <div className="text-[11px] text-slate-400">راهنمایی انتخاب رده سنی و کلاس</div>
+              </div>
+            </button>
+          </div>
+
+          <div className="pt-4 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
+            <div className="flex items-center gap-1.5">
+              <MapPin className="h-3.5 w-3.5 text-[#E12626]" />
+              <span>نیشابور، سالن اختصاصی وکیلی ۹۹ • باشگاه و آکادمی بسکتبال کسری</span>
+            </div>
+            <div>اینستاگرام: @kasra_basketball • تلگرام: @kasraclub1_bot</div>
+          </div>
+        </div>
+      </footer>
+
+      {/* پنجره بازشونده اختصاصی برای هر کلید دسترسی عمومی */}
+      {activeModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-black text-[#262B30]">
+                {activeModal === "register" && "ثبت‌نام ترم زمستان و تعیین سطح"}
+                {activeModal === "classes" && "برنامه کلاس‌ها و ظرفیت ترم زمستان"}
+                {activeModal === "stars" && "تالار ستارگان و برترین‌های XP"}
+                {activeModal === "podcast" && "پادکست‌ها و منابع آموزشی عمومی"}
+                {activeModal === "coaches" && "معرفی کادر فنی و سالن تمرین"}
+                {activeModal === "verify" && "استعلام اعتبار کارت عضویت دیجیتال"}
+                {activeModal === "contact" && "ارتباط مستقیم با مدیریت آکادمی"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                className="rounded-xl bg-slate-100 hover:bg-slate-200 p-1.5 text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
 
-            <textarea
-              rows={2}
-              placeholder="سابقه ورزشی یا توضیحات (اختیاری)"
-              value={experience}
-              onChange={(e) => setExperience(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-sm outline-none focus:border-rose-800 focus:bg-white transition"
-            />
+            {activeModal === "register" && (
+              regDone ? (
+                <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-center space-y-2">
+                  <CheckCircle2 className="h-8 w-8 text-emerald-600 mx-auto" />
+                  <div className="text-xs font-black text-emerald-900">
+                    درخواست ثبت‌نام شما ثبت شد
+                  </div>
+                  <p className="text-[11px] text-emerald-800">
+                    همکاران آکادمی کسری جهت هماهنگی جلسه تعیین سطح با شما تماس خواهند گرفت.
+                  </p>
+                </div>
+              ) : (
+                <form onSubmit={handleQuickRegister} className="space-y-3">
+                  <input
+                    type="text"
+                    required
+                    placeholder="نام و نام خانوادگی ورزشکار *"
+                    value={regForm.full_name}
+                    onChange={(e) => setRegForm((f) => ({ ...f, full_name: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs"
+                  />
+                  <input
+                    type="tel"
+                    required
+                    placeholder="شماره تماس والدین یا ورزشکار *"
+                    value={regForm.phone}
+                    onChange={(e) => setRegForm((f) => ({ ...f, phone: e.target.value }))}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      placeholder="سال تولد (مثلاً ۱۳۸۹)"
+                      value={regForm.birth_year}
+                      onChange={(e) => setRegForm((f) => ({ ...f, birth_year: e.target.value }))}
+                      className="rounded-xl border border-slate-300 px-3 py-2.5 text-xs"
+                    />
+                    <select
+                      value={regForm.preferred_code}
+                      onChange={(e) => setRegForm((f) => ({ ...f, preferred_code: e.target.value }))}
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold"
+                    >
+                      {WINTER_CLASSES.map((cls) => (
+                        <option key={cls.code} value={cls.code}>
+                          کد {cls.code} – {cls.level}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-[#E12626] hover:bg-red-700 text-white py-2.5 text-xs font-black"
+                  >
+                    ثبت درخواست و رزرو تعیین سطح
+                  </button>
+                </form>
+              )
+            )}
 
-            {submitMessage && (
-              <div
-                className={
-                  "rounded-xl p-3 text-xs font-bold border " +
-                  (submitMessage.type === "success"
-                    ? "bg-emerald-50 text-emerald-900 border-emerald-200"
-                    : "bg-rose-50 text-rose-900 border-rose-200")
-                }
-              >
-                {submitMessage.text}
+            {activeModal === "classes" && (
+              <div className="space-y-2 max-h-80 overflow-y-auto">
+                {WINTER_CLASSES.map((cls) => (
+                  <div
+                    key={cls.code}
+                    className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <div className="text-xs font-black text-[#262B30]">
+                        کد {cls.code} • {cls.level}
+                      </div>
+                      <div className="text-[11px] text-slate-600 mt-0.5">{cls.days}</div>
+                    </div>
+                    <span className="rounded-lg bg-amber-100 text-amber-900 px-2.5 py-1 text-[10px] font-bold">
+                      {cls.capacity}
+                    </span>
+                  </div>
+                ))}
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full sm:w-auto sm:px-8 rounded-xl bg-rose-900 hover:bg-rose-800 py-3 text-sm font-bold text-white shadow-sm transition disabled:opacity-60"
-            >
-              {submitting ? "در حال ثبت..." : "ثبت درخواست تعیین سطح"}
-            </button>
-          </form>
-        </section>
-      </div>
+            {activeModal === "stars" && (
+              <div className="space-y-2 text-xs text-slate-700">
+                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 flex items-center gap-2 font-bold text-amber-950">
+                  <Award className="h-5 w-5 text-amber-600 shrink-0" />
+                  <span>رتبه‌بندی بر اساس حضور منظم، تمرین خانگی و نمرات آزمون استاندارد به‌روزرسانی می‌شود.</span>
+                </div>
+                <p className="text-[11px] text-slate-500 leading-5">
+                  ورزشکاران با رسیدن به امتیازهای ۱۲۰، ۳۰۰ و ۶۰۰ XP نشان‌های ارتقای سطح دریافت می‌کنند.
+                </p>
+              </div>
+            )}
 
-      {/* پنجره بازشونده (Modal) برنامه کلاس‌ها */}
-      {showClassesModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
-          onClick={() => setShowClassesModal(false)}
-        >
-          <div
-            className="w-full max-w-xl max-h-[85vh] overflow-hidden rounded-3xl bg-white shadow-2xl flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* هدر مودال */}
-            <div className="flex items-center justify-between bg-gradient-to-l from-slate-900 to-rose-950 px-5 py-4 text-white">
-              <div className="flex items-center gap-2.5">
-                <Calendar className="h-5 w-5 text-amber-300" />
-                <div>
-                  <h3 className="text-base font-black">برنامه کلاس‌های فعال</h3>
-                  <p className="text-[11px] text-slate-300">
-                    ظرفیت استاندارد هر کلاس ۱۴ نفر | سالن وکیلی ۹۹
-                  </p>
+            {activeModal === "podcast" && (
+              <div className="space-y-2.5 text-xs">
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                  <div className="font-black text-[#262B30]">اپیزود ۱: تغذیه و ریکاوری قبل و بعد از تمرین</div>
+                  <p className="text-[11px] text-slate-600 mt-1">نکات کاربردی برای بازیکنان رده‌های پایه و نوجوانان</p>
+                </div>
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                  <div className="font-black text-[#262B30]">اپیزود ۲: اصول فرم شوت BEEF و تمرکز ذهنی</div>
+                  <p className="text-[11px] text-slate-600 mt-1">راهنمای مرور نکات کلیدی سطح ۱ و ۲</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowClassesModal(false)}
-                className="rounded-xl bg-white/10 p-1.5 text-white hover:bg-white/20 transition"
-                aria-label="بستن"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+            )}
 
-            {/* لیست کلاس‌ها */}
-            <div className="overflow-y-auto p-4 space-y-2.5">
-              {loading ? (
-                <div className="py-10 text-center text-xs text-slate-400">
-                  در حال دریافت لیست کلاس‌ها...
-                </div>
-              ) : classes.length === 0 ? (
-                <div className="rounded-2xl bg-slate-50 p-6 text-center text-xs text-slate-500">
-                  کلاسی برای نمایش عمومی یافت نشد.
-                </div>
-              ) : (
-                classes.map((cls) => (
-                  <div
-                    key={cls.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5 hover:border-rose-300 transition"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-lg bg-slate-900 px-2.5 py-0.5 text-xs font-bold text-amber-300">
-                          کد {cls.class_code}
-                        </span>
-                        <span className="text-sm font-extrabold text-slate-900">
-                          {cls.title}
-                        </span>
-                      </div>
-                      <p className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-600">
-                        <Clock className="h-3.5 w-3.5 text-rose-800 shrink-0" />
-                        <span>
-                          {cls.schedule_days || "برنامه در سالن"} |{" "}
-                          {cls.schedule_time || "هماهنگی با مربی"}
-                        </span>
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1 rounded-xl bg-rose-50 border border-rose-200/70 px-2.5 py-1.5 text-xs font-bold text-rose-900">
-                      <Users className="h-3.5 w-3.5" />
-                      <span>{cls.capacity} نفر</span>
-                    </div>
+            {activeModal === "coaches" && (
+              <div className="space-y-2.5">
+                {COACHES.map((c) => (
+                  <div key={c.name} className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                    <div className="text-xs font-black text-[#262B30]">{c.name}</div>
+                    <div className="text-[11px] font-bold text-[#E12626]">{c.role}</div>
+                    <div className="text-[11px] text-slate-600 mt-1">{c.specialty}</div>
                   </div>
-                ))
-              )}
-            </div>
+                ))}
+              </div>
+            )}
 
-            {/* فوتر مودال */}
-            <div className="border-t border-slate-100 bg-slate-50 px-5 py-3 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowClassesModal(false)}
-                className="rounded-xl bg-slate-900 hover:bg-slate-800 px-5 py-2 text-xs font-bold text-white transition"
-              >
-                بستن پنجره
-              </button>
-            </div>
+            {activeModal === "verify" && (
+              <form onSubmit={handleVerifyCard} className="space-y-3">
+                <input
+                  type="text"
+                  required
+                  placeholder="کد عضویت روی کارت (مثلاً KSR-1024)"
+                  value={cardCodeInput}
+                  onChange={(e) => setCardCodeInput(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs uppercase"
+                />
+                <button
+                  type="submit"
+                  disabled={verifying}
+                  className="w-full rounded-xl bg-[#262B30] hover:bg-[#E12626] text-white py-2.5 text-xs font-black transition"
+                >
+                  {verifying ? "در حال بررسی..." : "استعلام وضعیت عضویت"}
+                </button>
+                {verifyResult && (
+                  <div
+                    className={`rounded-xl p-3 text-xs font-bold border ${
+                      verifyResult.found
+                        ? "bg-emerald-50 text-emerald-900 border-emerald-200"
+                        : "bg-rose-50 text-rose-900 border-rose-200"
+                    }`}
+                  >
+                    {verifyResult.found
+                      ? `کارت معتبر است • ورزشکار: ${verifyResult.name} (${verifyResult.code})`
+                      : "کارت با این شماره عضویت در سیستم یافت نشد."}
+                  </div>
+                )}
+              </form>
+            )}
+
+            {activeModal === "contact" && (
+              <div className="space-y-2 text-xs text-slate-700 leading-6">
+                <p>
+                  برای ارتباط مستقیم با مدیریت آکادمی بسکتبال کسری می‌توانید از طریق ربات تلگرام{" "}
+                  <strong className="text-[#E12626]">@kasraclub1_bot</strong> یا اینستاگرام{" "}
+                  <strong className="text-[#262B30]">@kasra_basketball</strong> پیام ارسال کنید.
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  آدرس سالن: نیشابور، سالن وکیلی ۹۹
+                </p>
+              </div>
+            )}
           </div>
         </div>
       )}
-    </main>
+    </div>
   );
 }
