@@ -1,5 +1,6 @@
 "use client";
 
+import AthleteMediaLibrary from "@/components/AthleteMediaLibrary";
 import AthleteExtrasPanel from "@/components/AthleteExtrasPanel";
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
