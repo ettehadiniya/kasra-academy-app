@@ -8,7 +8,6 @@ import { ArrowRight, BookOpen } from "lucide-react";
 export default function CurriculumPage() {
   return (
     <div dir="rtl" className="min-h-screen bg-[#F3F4F6] text-[#1F2429]">
-      {/* هدر صفحه منطبق با هویت بصری آکادمی کسری */}
       <header className="sticky top-0 z-30 bg-[#262B30] text-white border-b-2 border-[#E12626] shadow-md">
         <div className="mx-auto max-w-6xl px-4 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
