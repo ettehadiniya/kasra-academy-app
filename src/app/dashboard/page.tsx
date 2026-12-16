@@ -1,5 +1,6 @@
 "use client";
 
+import AdminSiteSettingsManager from "@/components/AdminSiteSettingsManager";
 import AthleteMediaLibrary from "@/components/AthleteMediaLibrary";
 import AthleteExtrasPanel from "@/components/AthleteExtrasPanel";
 import React, { useEffect, useMemo, useState } from "react";
