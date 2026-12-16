@@ -1,1147 +1,740 @@
 "use client";
 
-import TuitionDebtorsList from "@/components/TuitionDebtorsList";
-import TuitionReminderButtons from "@/components/TuitionReminderButtons";
-import ChangePasswordCard from "@/components/ChangePasswordCard";
-import AthleteReportCard from "@/components/AthleteReportCard";
-import ParentTuitionPaymentBox from "@/components/ParentTuitionPaymentBox";
-import UserNotificationsBox from "@/components/UserNotificationsBox";
-import React, { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
+import AthleteMediaLibrary from "@/components/AthleteMediaLibrary";
+import AthleteExtrasPanel from "@/components/AthleteExtrasPanel";
+import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { uploadProfileAvatar } from "@/lib/avatar";
 import {
-  LogOut,
-  Users,
-  AlertCircle,
+  Trophy,
+  CalendarDays,
+  UserCheck,
+  Ruler,
+  Dumbbell,
+  Save,
   CheckCircle2,
-  ClipboardCheck,
-  Wallet,
+  Activity,
   Award,
-  Layers,
-  ChevronLeft,
-  Camera,
-  BookOpen,
-  Sparkles,
-  PhoneCall,
-  Check,
-  X,
-  Trash2,
-  BarChart3,
-  Headphones,
-  CreditCard,
-  ExternalLink,
+  IdCard,
+  Clock,
 } from "lucide-react";
 
-type UserSession = {
-  id: string;
-  full_name: string;
-  role: "admin" | "coach" | "athlete" | "parent";
-  phone: string;
-  username?: string;
-  avatar_url?: string | null;
-  is_demo?: boolean;
-};
+interface AthleteReportCardProps {
+  athleteId: string;
+  athleteName: string;
+  isAthleteView?: boolean;
+}
 
-type ClassFinanceRow = {
-  class_id: string;
-  class_code: string;
-  class_title: string;
-  capacity: number;
-  enrolled_count: number;
-  total_collected_tuition: number;
-  total_outstanding_tuition: number;
-};
+interface AttendanceRow {
+  session_number: number;
+  status: "present" | "late" | "absent";
+  created_at?: string | null;
+}
 
-type PlacementRow = {
+interface ProfileInfo {
+  birth_date: string | null;
+  height_cm: number | null;
+  weight_kg: number | null;
+  dominant_hand: string | null;
+  jersey_size: string | null;
+  experience_years: number | null;
+  medical_notes: string | null;
+  member_code: string | null;
+  avatar_url: string | null;
+}
+
+interface MeasurementRow {
   id: string;
-  applicant_name: string;
-  parent_phone: string;
-  age: number | null;
+  height_cm: number | null;
+  weight_kg: number | null;
+  bmi: number | null;
+  recorded_date_jalali: string | null;
+  recorded_at: string;
+}
+
+interface DrillRow {
+  id: string;
+  title: string;
+  instructions: string | null;
+  video_url: string | null;
+  xp_reward: number;
+  day_of_week: string | null;
+  due_date_jalali: string | null;
+  is_active: boolean;
+}
+
+interface DrillSubmissionRow {
+  drill_id: string;
   status: string;
-};
+  created_at?: string | null;
+}
 
-type PendingPaymentRow = {
+interface GenericRecordRow {
   id: string;
-  athlete_id: string;
-  parent_id: string | null;
-  class_id: string | null;
-  amount: number;
-  payment_method: "card_receipt" | "online_gateway";
-  tracking_code: string | null;
-  receipt_url: string | null;
-  status: "pending" | "verified" | "rejected";
-  created_at: string;
-  athlete_name?: string;
-  athlete_phone?: string | null;
-};
+  title?: string;
+  metric_name?: string;
+  score?: number | string | null;
+  value?: number | string | null;
+  notes?: string | null;
+  created_at?: string | null;
+  recorded_at?: string | null;
+}
 
-type BriefingRow = {
-  athlete_id: string;
-  full_name: string;
-  class_id: string;
-  class_code: string;
-  current_overall_rating: number;
-  readiness_status: string;
-  recent_absences_14d: number;
-};
-
-type ParentChildRow = {
-  athlete_id: string;
-  athlete_name: string;
-  current_level_id: number | null;
-  level_title: string | null;
-  class_code: string | null;
-  class_title: string | null;
-  remaining_tuition: number | null;
-  payment_status: string | null;
-  last_attendance_status: string | null;
-  total_xp: number | null;
-};
-
-function formatPaymentStatus(status: string | null): string {
-  switch (status) {
-    case "paid":
-      return "تسویه کامل";
-    case "partial":
-      return "پرداخت ناقص";
-    case "pending":
-      return "در انتظار پرداخت";
-    case "exempt":
-      return "معاف";
-    case "refunded":
-      return "عودت داده‌شده";
-    default:
-      return "ثبت نشده";
+function toJalali(dateInput?: string | null): string {
+  if (!dateInput) return "—";
+  try {
+    const d = new Date(dateInput);
+    if (Number.isNaN(d.getTime())) return dateInput;
+    return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(d);
+  } catch {
+    return dateInput;
   }
 }
 
-function formatAttendanceStatus(status: string | null): string {
-  switch (status) {
-    case "present":
-      return "حاضر";
-    case "late":
-      return "تأخیر";
-    case "absent":
-      return "غایب";
-    default:
-      return "ثبت نشده";
-  }
+function getTodayJalali(): string {
+  return toJalali(new Date().toISOString());
 }
 
-function formatPlacementStatus(status: string | null) {
-  switch (status) {
-    case "contacted":
-      return { label: "تماس گرفته شد", cls: "bg-sky-600 text-white" };
-    case "completed":
-      return { label: "انجام شد", cls: "bg-emerald-600 text-white" };
-    default:
-      return { label: "جدید", cls: "bg-amber-600 text-white" };
-  }
+function toEnglishDigits(str: string): string {
+  return str
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .trim();
 }
 
-function UserAvatar({
-  name,
-  avatarUrl,
-  size = "md",
-}: {
-  name: string;
-  avatarUrl?: string | null;
-  size?: "sm" | "md" | "lg";
-}) {
-  const cls =
-    size === "lg"
-      ? "h-14 w-14 text-base"
-      : size === "sm"
-      ? "h-9 w-9 text-xs"
-      : "h-11 w-11 text-sm";
+export default function AthleteReportCard({
+  athleteId,
+  athleteName,
+  isAthleteView = false,
+}: AthleteReportCardProps) {
+  const [loading, setLoading] = useState(true);
+  const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
+  const [drills, setDrills] = useState<DrillRow[]>([]);
+  const [submissions, setSubmissions] = useState<DrillSubmissionRow[]>([]);
+  const [measurements, setMeasurements] = useState<MeasurementRow[]>([]);
+  const [fitnessRecords, setFitnessRecords] = useState<GenericRecordRow[]>([]);
+  const [behaviorLogs, setBehaviorLogs] = useState<GenericRecordRow[]>([]);
+  const [memberCode, setMemberCode] = useState<string>("");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
 
-  if (avatarUrl) {
-    return (
-      <img
-        src={avatarUrl}
-        alt={name}
-        className={`${cls} shrink-0 rounded-full object-cover border-2 border-amber-300/80 bg-slate-900 shadow`}
-      />
-    );
-  }
+  // فرم اطلاعات فردی
+  const [infoForm, setInfoForm] = useState({
+    birth_date: "",
+    height_cm: "",
+    weight_kg: "",
+    dominant_hand: "راست‌دست",
+    jersey_size: "M",
+    experience_years: "",
+    medical_notes: "",
+  });
+  const [savingInfo, setSavingInfo] = useState(false);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [submittingDrillId, setSubmittingDrillId] = useState<string | null>(null);
 
-  return (
-    <div
-      className={`${cls} shrink-0 rounded-full bg-white/15 border border-amber-300/50 text-amber-200 font-black flex items-center justify-center`}
-    >
-      {name.trim().charAt(0) || "ک"}
-    </div>
-  );
-}
-
-export default function DashboardPage() {
-  const router = useRouter();
-  const [user, setUser] = useState<UserSession | null>(null);
-  const [classSummary, setClassSummary] = useState<ClassFinanceRow[]>([]);
-  const [placements, setPlacements] = useState<PlacementRow[]>([]);
-  const [pendingPayments, setPendingPayments] = useState<PendingPaymentRow[]>([]);
-  const [briefing, setBriefing] = useState<BriefingRow[]>([]);
-  const [coachClassTitles, setCoachClassTitles] = useState<string[]>([]);
-  const [parentChildren, setParentChildren] = useState<ParentChildRow[]>([]);
-  const [avatarsById, setAvatarsById] = useState<Record<string, string | null>>({});
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [uploadingSelfAvatar, setUploadingSelfAvatar] = useState(false);
-
-  useEffect(() => {
+  async function loadAll() {
+    setLoading(true);
     try {
-      const raw = localStorage.getItem("kasra_user");
-      if (!raw) {
-        router.push("/login");
-        return;
-      }
-      const parsed: UserSession = JSON.parse(raw);
-      if (!parsed || !parsed.id || !parsed.role) {
-        localStorage.removeItem("kasra_user");
-        router.push("/login");
-        return;
-      }
-      setUser(parsed);
-      loadRoleData(parsed);
-    } catch {
-      localStorage.removeItem("kasra_user");
-      router.push("/login");
-    }
-  }, [router]);
-
-  async function loadRoleData(session: UserSession) {
-    try {
-      if (session.id && !session.is_demo) {
-        const { data: selfProfile, error: selfErr } = await supabase
-          .from("profiles")
-          .select("avatar_url")
-          .eq("id", session.id)
-          .maybeSingle();
-
-        if (!selfErr && selfProfile?.avatar_url) {
-          const updatedSession = { ...session, avatar_url: selfProfile.avatar_url };
-          setUser(updatedSession);
-          localStorage.setItem("kasra_user", JSON.stringify(updatedSession));
-        }
-      }
-
-      if (session.role === "admin") {
-        const [finRes, plRes, payRes, athRes] = await Promise.all([
-          supabase
-            .from("class_financial_summary_view")
-            .select("*")
-            .order("class_code"),
-          supabase
-            .from("placement_requests")
-            .select("id, applicant_name, parent_phone, age, status")
-            .order("created_at", { ascending: false })
-            .limit(20),
-          supabase
-            .from("tuition_payments")
-            .select(
-              "id, athlete_id, parent_id, class_id, amount, payment_method, tracking_code, receipt_url, status, created_at"
-            )
-            .eq("status", "pending")
-            .order("created_at", { ascending: false })
-            .limit(30),
-          supabase.from("profiles").select("id, full_name, phone").eq("role", "athlete"),
-        ]);
-
-        if (!finRes.error && finRes.data) {
-          setClassSummary(finRes.data as ClassFinanceRow[]);
-        }
-        if (!plRes.error && plRes.data) {
-          setPlacements(plRes.data as PlacementRow[]);
-        }
-
-        const nameMap: Record<string, string> = {};
-        const phoneMap: Record<string, string | null> = {};
-        if (!athRes.error && athRes.data) {
-          for (const a of athRes.data as {
-            id: string;
-            full_name: string;
-            phone?: string | null;
-          }[]) {
-            nameMap[a.id] = a.full_name;
-            phoneMap[a.id] = a.phone || null;
-          }
-        }
-
-        if (!payRes.error && payRes.data) {
-          const enriched = (payRes.data as PendingPaymentRow[]).map((item) => ({
-            ...item,
-            athlete_name: nameMap[item.athlete_id] || "ورزشکار",
-            athlete_phone: phoneMap[item.athlete_id] || null,
-          }));
-          setPendingPayments(enriched);
-        }
-      } else if (session.role === "coach") {
-        const { data: myClasses, error: clsErr } = await supabase
-          .from("classes")
-          .select("id, class_code, title")
-          .or(`coach_id.eq.${session.id},assistant_coach_id.eq.${session.id}`);
-
-        const allowedClasses =
-          !clsErr && myClasses
-            ? (myClasses as { id: string; class_code: string; title: string }[])
-            : [];
-        setCoachClassTitles(allowedClasses.map((c) => c.title));
-        const allowedIds = allowedClasses.map((c) => c.id);
-
-        const [briefRes, profRes] = await Promise.all([
-          supabase.from("coach_court_briefing_view").select("*").order("class_code"),
-          supabase.from("profiles").select("id, avatar_url").eq("role", "athlete"),
-        ]);
-
-        const allBriefing =
-          !briefRes.error && briefRes.data ? (briefRes.data as BriefingRow[]) : [];
-        const filteredBriefing =
-          allowedIds.length > 0
-            ? allBriefing.filter((row) => allowedIds.includes(row.class_id))
-            : [];
-
-        setBriefing(filteredBriefing);
-
-        if (!profRes.error && profRes.data) {
-          const map: Record<string, string | null> = {};
-          for (const p of profRes.data as { id: string; avatar_url: string | null }[]) {
-            map[p.id] = p.avatar_url;
-          }
-          setAvatarsById(map);
-        }
-      } else if (session.role === "parent") {
-        const [viewRes, childrenRes] = await Promise.all([
-          supabase
-            .from("parent_athlete_dashboard_view")
-            .select(
-              "athlete_id, athlete_name, current_level_id, level_title, class_code, class_title, remaining_tuition, payment_status, last_attendance_status, total_xp"
-            )
-            .eq("parent_id", session.id),
+      const [profRes, attRes, drlRes, subRes, measRes, fitRes, behRes] =
+        await Promise.all([
           supabase
             .from("profiles")
-            .select("id, full_name, avatar_url")
-            .eq("parent_id", session.id)
-            .eq("is_active", true)
-            .order("full_name", { ascending: true }),
-        ]);
-
-        const avatarMap: Record<string, string | null> = {};
-        const merged = new Map<string, ParentChildRow>();
-
-        if (!childrenRes.error && childrenRes.data) {
-          for (const child of childrenRes.data as {
-            id: string;
-            full_name: string;
-            avatar_url: string | null;
-          }[]) {
-            avatarMap[child.id] = child.avatar_url;
-            merged.set(child.id, {
-              athlete_id: child.id,
-              athlete_name: child.full_name,
-              current_level_id: null,
-              level_title: null,
-              class_code: null,
-              class_title: null,
-              remaining_tuition: null,
-              payment_status: null,
-              last_attendance_status: null,
-              total_xp: 0,
-            });
-          }
-        }
-
-        if (!viewRes.error && viewRes.data) {
-          for (const row of viewRes.data as ParentChildRow[]) {
-            merged.set(row.athlete_id, row);
-          }
-        }
-
-        setAvatarsById(avatarMap);
-        setParentChildren(Array.from(merged.values()));
-      }
-    } catch (err) {
-      console.error("Dashboard load error:", err);
-      setStatusMsg("برخی بخش‌های داشبورد در حال بارگذاری مجدد هستند.");
-    }
-  }
-
-  async function handleVerifyPayment(payment: PendingPaymentRow) {
-    setStatusMsg(null);
-    const { error } = await supabase
-      .from("tuition_payments")
-      .update({
-        status: "verified",
-        verified_at: new Date().toISOString(),
-      })
-      .eq("id", payment.id);
-
-    if (error) {
-      setStatusMsg("خطا در تأیید پرداخت: " + error.message);
-    } else {
-      setPendingPayments((prev) => prev.filter((p) => p.id !== payment.id));
-      setStatusMsg(
-        `پرداخت ${Number(payment.amount).toLocaleString("fa-IR")} تومان برای «${
-          payment.athlete_name || "ورزشکار"
-        }» تأیید و حساب شهریه به‌روزرسانی شد.`
-      );
-      if (user) {
-        const [finRes] = await Promise.all([
+            .select(
+              "birth_date, height_cm, weight_kg, dominant_hand, jersey_size, experience_years, medical_notes, member_code, avatar_url"
+            )
+            .eq("id", athleteId)
+            .maybeSingle(),
           supabase
-            .from("class_financial_summary_view")
+            .from("attendance")
+            .select("session_number, status, created_at")
+            .eq("athlete_id", athleteId)
+            .order("session_number", { ascending: true }),
+          supabase
+            .from("home_drills")
+            .select("id, title, instructions, video_url, xp_reward, day_of_week, due_date_jalali, is_active")
+            .eq("is_active", true)
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("athlete_drill_submissions")
+            .select("drill_id, status, created_at")
+            .eq("athlete_id", athleteId),
+          supabase
+            .from("athlete_measurements")
+            .select("id, height_cm, weight_kg, bmi, recorded_date_jalali, recorded_at")
+            .eq("athlete_id", athleteId)
+            .order("recorded_at", { ascending: false })
+            .limit(8),
+          supabase
+            .from("fitness_records")
             .select("*")
-            .order("class_code"),
+            .eq("athlete_id", athleteId)
+            .order("created_at", { ascending: false })
+            .limit(10),
+          supabase
+            .from("athlete_behavior_logs")
+            .select("*")
+            .eq("athlete_id", athleteId)
+            .order("created_at", { ascending: false })
+            .limit(10),
         ]);
-        if (finRes.data) setClassSummary(finRes.data as ClassFinanceRow[]);
+
+      if (!profRes.error && profRes.data) {
+        const p = profRes.data as ProfileInfo;
+        setMemberCode(p.member_code || `KSR-${athleteId.slice(0, 6).toUpperCase()}`);
+        setAvatarUrl(p.avatar_url || null);
+        setInfoForm({
+          birth_date: p.birth_date || "",
+          height_cm: p.height_cm ? String(p.height_cm) : "",
+          weight_kg: p.weight_kg ? String(p.weight_kg) : "",
+          dominant_hand: p.dominant_hand || "راست‌دست",
+          jersey_size: p.jersey_size || "M",
+          experience_years: p.experience_years ? String(p.experience_years) : "",
+          medical_notes: p.medical_notes || "",
+        });
       }
+
+      if (!attRes.error && attRes.data) {
+        setAttendance(attRes.data as AttendanceRow[]);
+      }
+      if (!drlRes.error && drlRes.data) {
+        setDrills(drlRes.data as DrillRow[]);
+      }
+      if (!subRes.error && subRes.data) {
+        setSubmissions(subRes.data as DrillSubmissionRow[]);
+      }
+      if (!measRes.error && measRes.data) {
+        setMeasurements(measRes.data as MeasurementRow[]);
+      }
+      if (!fitRes.error && fitRes.data) {
+        setFitnessRecords(fitRes.data as GenericRecordRow[]);
+      }
+      if (!behRes.error && behRes.data) {
+        setBehaviorLogs(behRes.data as GenericRecordRow[]);
+      }
+    } finally {
+      setLoading(false);
     }
   }
 
-  async function handleRejectPayment(payment: PendingPaymentRow) {
-    const ok = window.confirm(
-      `آیا از رد پرداخت ${Number(payment.amount).toLocaleString("fa-IR")} تومان برای «${
-        payment.athlete_name || "ورزشکار"
-      }» مطمئن هستید؟`
+  useEffect(() => {
+    if (athleteId) loadAll();
+  }, [athleteId]);
+
+  // محاسبه مجموع XP
+  const totalXp = useMemo(() => {
+    const attXp = attendance.reduce((sum, a) => {
+      if (a.status === "present") return sum + 15;
+      if (a.status === "late") return sum + 5;
+      return sum;
+    }, 0);
+
+    const doneDrillIds = new Set(
+      submissions.filter((s) => s.status !== "assigned").map((s) => s.drill_id)
     );
-    if (!ok) return;
+    const drillXp = drills
+      .filter((d) => doneDrillIds.has(d.id))
+      .reduce((sum, d) => sum + (d.xp_reward || 0), 0);
 
-    setStatusMsg(null);
+    return attXp + drillXp;
+  }, [attendance, drills, submissions]);
+
+  const currentRank = useMemo(() => {
+    if (totalXp >= 600) return { title: "ستاره طلایی کسری", next: 1000 };
+    if (totalXp >= 300) return { title: "بازیکن پیشرفته", next: 600 };
+    if (totalXp >= 120) return { title: "بازیکن رو به رشد", next: 300 };
+    return { title: "استعداد نوظهور", next: 120 };
+  }, [totalXp]);
+
+  const xpProgress = Math.min(100, Math.round((totalXp / currentRank.next) * 100));
+
+  // نقشه ۲۴ جلسه حضور و غیاب
+  const attendanceBySession = useMemo(() => {
+    const map: Record<number, AttendanceRow> = {};
+    for (const row of attendance) {
+      map[row.session_number] = row;
+    }
+    return map;
+  }, [attendance]);
+
+  const presentCount = attendance.filter((a) => a.status === "present").length;
+  const lateCount = attendance.filter((a) => a.status === "late").length;
+  const absentCount = attendance.filter((a) => a.status === "absent").length;
+
+  async function handleSavePersonalInfo(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingInfo(true);
+    setInfoMsg(null);
+
+    const h = infoForm.height_cm ? Number(toEnglishDigits(infoForm.height_cm)) : null;
+    const w = infoForm.weight_kg ? Number(toEnglishDigits(infoForm.weight_kg)) : null;
+    const exp = infoForm.experience_years
+      ? Number(toEnglishDigits(infoForm.experience_years))
+      : null;
+
     const { error } = await supabase
-      .from("tuition_payments")
-      .update({ status: "rejected" })
-      .eq("id", payment.id);
+      .from("profiles")
+      .update({
+        birth_date: infoForm.birth_date.trim() || null,
+        height_cm: h,
+        weight_kg: w,
+        dominant_hand: infoForm.dominant_hand || null,
+        jersey_size: infoForm.jersey_size || null,
+        experience_years: exp,
+        medical_notes: infoForm.medical_notes.trim() || null,
+      })
+      .eq("id", athleteId);
 
     if (error) {
-      setStatusMsg("خطا در رد پرداخت: " + error.message);
-    } else {
-      setPendingPayments((prev) => prev.filter((p) => p.id !== payment.id));
-      setStatusMsg("پرداخت مورد نظر رد شد.");
+      setInfoMsg("خطا در ذخیره مشخصات: " + error.message);
+      setSavingInfo(false);
+      return;
     }
+
+    // ثبت در تاریخچه رشد قد و وزن (BMI) در صورت وارد شدن قد یا وزن
+    if (h || w) {
+      const bmi = h && w && h > 0 ? Number((w / ((h / 100) * (h / 100))).toFixed(1)) : null;
+      await supabase.from("athlete_measurements").insert({
+        athlete_id: athleteId,
+        height_cm: h,
+        weight_kg: w,
+        bmi,
+        recorded_date_jalali: getTodayJalali(),
+      });
+    }
+
+    setInfoMsg("مشخصات فردی و رکورد قد/وزن با موفقیت ذخیره شد.");
+    setSavingInfo(false);
+    await loadAll();
   }
 
-  async function handleUpdatePlacementStatus(
-    id: string,
-    newStatus: "contacted" | "completed"
-  ) {
-    setStatusMsg(null);
-    const { error } = await supabase
-      .from("placement_requests")
-      .update({ status: newStatus })
-      .eq("id", id);
-
-    if (error) {
-      setStatusMsg("خطا در تغییر وضعیت درخواست: " + error.message);
-    } else {
-      setPlacements((prev) =>
-        prev.map((p) => (p.id === id ? { ...p, status: newStatus } : p))
-      );
-      setStatusMsg(
-        newStatus === "contacted"
-          ? "وضعیت درخواست به «تماس گرفته شد» تغییر یافت."
-          : "وضعیت درخواست به «انجام شد» تغییر یافت."
-      );
-    }
+  async function handleCompleteDrill(drillId: string) {
+    setSubmittingDrillId(drillId);
+    await supabase.from("athlete_drill_submissions").insert({
+      athlete_id: athleteId,
+      drill_id: drillId,
+      status: "completed",
+    });
+    setSubmittingDrillId(null);
+    await loadAll();
   }
 
-  async function handleDeletePlacement(id: string, name: string) {
-    const ok = window.confirm(
-      `آیا از حذف درخواست تعیین سطح «${name}» مطمئن هستید؟`
+  if (loading) {
+    return (
+      <div className="rounded-2xl bg-white p-5 border border-slate-200 text-xs font-bold text-slate-500 text-center">
+        در حال بارگذاری کارنامه ۳۶۰ درجه {athleteName}...
+      </div>
     );
-    if (!ok) return;
-
-    setStatusMsg(null);
-    const { error } = await supabase
-      .from("placement_requests")
-      .delete()
-      .eq("id", id);
-
-    if (error) {
-      setStatusMsg("خطا در حذف درخواست: " + error.message);
-    } else {
-      setPlacements((prev) => prev.filter((p) => p.id !== id));
-      setStatusMsg(`درخواست «${name}» با موفقیت حذف شد.`);
-    }
   }
-
-  async function handleSelfAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !user) return;
-    setUploadingSelfAvatar(true);
-    setStatusMsg(null);
-
-    const res = await uploadProfileAvatar(user.id, file);
-    if (res.error || !res.url) {
-      setStatusMsg("خطا در آپلود عکس: " + (res.error || ""));
-    } else {
-      const nextUser = { ...user, avatar_url: res.url };
-      setUser(nextUser);
-      localStorage.setItem("kasra_user", JSON.stringify(nextUser));
-      setStatusMsg("عکس پروفایل شما با موفقیت به‌روزرسانی شد.");
-    }
-    setUploadingSelfAvatar(false);
-    e.target.value = "";
-  }
-
-  async function recordAttendance(
-    row: BriefingRow,
-    status: "present" | "absent" | "late"
-  ) {
-    setStatusMsg(null);
-    const { error } = await supabase.from("attendance").upsert(
-      {
-        class_id: row.class_id,
-        athlete_id: row.athlete_id,
-        session_number: 1,
-        status,
-        recorded_by: user?.is_demo ? null : user?.id,
-      },
-      { onConflict: "class_id,athlete_id,session_number" }
-    );
-
-    if (error) {
-      setStatusMsg("خطا در ثبت حضور و غیاب: " + error.message);
-    } else {
-      const statusLabel =
-        status === "present"
-          ? "حاضر +15 XP"
-          : status === "late"
-          ? "تأخیر +5 XP"
-          : "غایب";
-      setStatusMsg(
-        "وضعیت " + row.full_name + " (" + statusLabel + ") در دیتابیس ثبت شد."
-      );
-    }
-  }
-
-  function handleLogout() {
-    localStorage.removeItem("kasra_user");
-    router.push("/login");
-  }
-
-  if (!user) return null;
 
   return (
-    <main className="min-h-screen bg-slate-50 pb-16">
-      <section className="bg-gradient-to-l from-slate-900 via-slate-900 to-rose-950 flex flex-wrap items-center justify-between gap-3 p-5 text-white shadow-sm">
-        <div className="flex items-center gap-3.5">
-          <UserAvatar name={user.full_name} avatarUrl={user.avatar_url} size="lg" />
-          <div>
-            <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
-              {user.role === "admin"
-                ? "پنل مدیر آکادمی"
-                : user.role === "coach"
-                ? "پنل مربی سالن"
-                : user.role === "athlete"
-                ? "پنل ورزشکار"
-                : "پنل ولی / والدین"}
-            </span>
-            <h1 className="mt-1 text-lg font-black">{user.full_name}</h1>
+    <div className="space-y-4">
+      {/* ۱. کارت گرافیکی XP + کد عضویت */}
+      <section className="rounded-2xl bg-gradient-to-l from-slate-950 via-slate-900 to-rose-950 p-5 text-white shadow-md">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt={athleteName}
+                className="h-16 w-16 rounded-2xl object-cover border-2 border-amber-300 shadow"
+              />
+            ) : (
+              <div className="h-16 w-16 rounded-2xl bg-white/10 border border-amber-300/50 flex items-center justify-center text-2xl font-black text-amber-300">
+                {athleteName.charAt(0)}
+              </div>
+            )}
+            <div>
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 border border-amber-300/40 px-2.5 py-0.5 text-[11px] font-bold text-amber-200">
+                <IdCard className="h-3.5 w-3.5" />
+                <span>کد عضویت: {memberCode}</span>
+              </div>
+              <h3 className="mt-1 text-base font-black">{athleteName}</h3>
+              <p className="text-[11px] text-slate-300">{currentRank.title}</p>
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-white/10 border border-white/15 px-5 py-3 text-center sm:min-w-[180px]">
+            <div className="flex items-center justify-center gap-1.5 text-amber-300 text-xs font-bold">
+              <Trophy className="h-4 w-4" />
+              <span>امتیاز کل مهارتی</span>
+            </div>
+            <div className="mt-1 text-3xl sm:text-4xl font-black tracking-tight text-amber-300">
+              {totalXp.toLocaleString("fa-IR")}
+              <span className="text-sm font-bold text-amber-100 mr-1">XP</span>
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {!user.is_demo && (
-            <label className="cursor-pointer flex items-center gap-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 px-3 py-2 text-xs font-bold text-amber-200 border border-amber-300/30 transition">
-              <Camera className="h-4 w-4" />
-              <span>{uploadingSelfAvatar ? "در حال آپلود..." : "تغییر عکس"}</span>
-              <input
-                type="file"
-                accept="image/*"
-                disabled={uploadingSelfAvatar}
-                onChange={handleSelfAvatarChange}
-                className="hidden"
-              />
-            </label>
-          )}
-          <button
-            onClick={handleLogout}
-            className="flex items-center gap-1 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold hover:bg-white/25"
-          >
-            <LogOut className="h-4 w-4" />
-            خروج
-          </button>
+        {/* نوار پیشرفت سطح */}
+        <div className="mt-4 space-y-1.5">
+          <div className="flex justify-between text-[11px] text-slate-300 font-bold">
+            <span>پیشرفت تا سطح بعدی</span>
+            <span>
+              {totalXp.toLocaleString("fa-IR")} / {currentRank.next.toLocaleString("fa-IR")} XP
+            </span>
+          </div>
+          <div className="h-2.5 w-full rounded-full bg-white/15 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-l from-amber-400 to-rose-500 transition-all duration-500"
+              style={{ width: `${xpProgress}%` }}
+            />
+          </div>
         </div>
       </section>
 
-      <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
-        {!user.is_demo && user.role !== "admin" && (
-          <UserNotificationsBox userId={user.id} role={user.role} />
-        )}
+      {/* ۱.۵ کارت عضویت دیجیتال با QR، نمودار رشد قد/وزن و گزارش غیبت/آسیب‌دیدگی */}
+      <AthleteExtrasPanel
+        athleteId={athleteId}
+        athleteName={athleteName}
+        memberCode={memberCode}
+        avatarUrl={avatarUrl}
+        levelTitle={currentRank.title}
+      />
 
-        {statusMsg && (
-          <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-bold text-emerald-800 border border-emerald-200">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>{statusMsg}</span>
+      {/* ۱.۶ کتابخانه صوتی و تصویری اختصاصی بازیکن */}
+      <AthleteMediaLibrary athleteId={athleteId} />
+
+      {/* ۲. شبکه ۲۴ خانه‌ای حضور و غیاب ترم */}
+      <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
+            <CalendarDays className="h-4 w-4 text-rose-800" />
+            جدول حضور و غیاب ترم (۲۴ جلسه)
+          </h4>
+          <div className="flex items-center gap-2 text-[11px] font-bold">
+            <span className="rounded-md bg-emerald-100 text-emerald-800 px-2 py-0.5">
+              حاضر: {presentCount}
+            </span>
+            <span className="rounded-md bg-amber-100 text-amber-800 px-2 py-0.5">
+              تأخیر: {lateCount}
+            </span>
+            <span className="rounded-md bg-rose-100 text-rose-800 px-2 py-0.5">
+              غایب: {absentCount}
+            </span>
           </div>
-        )}
+        </div>
 
-        {/* نمای مدیر آکادمی */}
-        {user.role === "admin" && (
-          <>
-            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              <Link
-                href="/dashboard/members"
-                className="flex items-center justify-between rounded-2xl bg-slate-900 p-4 text-white shadow-sm hover:bg-slate-800 transition"
+        <div className="grid grid-cols-6 sm:grid-cols-8 md:grid-cols-12 gap-2">
+          {Array.from({ length: 24 }, (_, idx) => {
+            const sessionNum = idx + 1;
+            const rec = attendanceBySession[sessionNum];
+            const colorCls =
+              rec?.status === "present"
+                ? "bg-emerald-500 text-white border-emerald-600"
+                : rec?.status === "late"
+                ? "bg-amber-400 text-slate-950 border-amber-500"
+                : rec?.status === "absent"
+                ? "bg-rose-600 text-white border-rose-700"
+                : "bg-slate-100 text-slate-400 border-slate-200";
+
+            const titleText = rec
+              ? `جلسه ${sessionNum}: ${
+                  rec.status === "present"
+                    ? "حاضر"
+                    : rec.status === "late"
+                    ? "تأخیر"
+                    : "غایب"
+                } (${toJalali(rec.created_at)})`
+              : `جلسه ${sessionNum}: ثبت نشده`;
+
+            return (
+              <div
+                key={sessionNum}
+                title={titleText}
+                className={`flex flex-col items-center justify-center rounded-xl border py-2 text-xs font-black transition ${colorCls}`}
               >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-xl bg-white/15 p-2.5">
-                    <Users className="h-5 w-5 text-amber-300" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-extrabold">مدیریت اعضا و دسترسی‌ها</div>
-                    <div className="text-[11px] text-slate-300 mt-0.5">
-                      ثبت عضو، یوزرنیم، رمز عبور و والدین
-                    </div>
-                  </div>
-                </div>
-                <ChevronLeft className="h-5 w-5 text-slate-300 shrink-0" />
-              </Link>
-
-              <Link
-                href="/dashboard/classes"
-                className="flex items-center justify-between rounded-2xl bg-rose-900 p-4 text-white shadow-sm hover:bg-rose-800 transition"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-xl bg-white/15 p-2.5">
-                    <Layers className="h-5 w-5 text-amber-200" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-extrabold">
-                      مدیریت کلاس‌بندی و جابه‌جایی
-                    </div>
-                    <div className="text-[11px] text-rose-100 mt-0.5">
-                      کلاس ۵۳۱ تا ۵۳۶، ظرفیت و شهریه
-                    </div>
-                  </div>
-                </div>
-                <ChevronLeft className="h-5 w-5 text-rose-100 shrink-0" />
-              </Link>
-
-              <Link
-                href="/dashboard/curriculum"
-                className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-slate-900 to-emerald-950 p-4 text-white shadow-sm hover:opacity-95 transition"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-xl bg-white/15 p-2.5">
-                    <BookOpen className="h-5 w-5 text-emerald-300" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-extrabold">
-                      متد آموزشی، تست‌ها و تکالیف
-                    </div>
-                    <div className="text-[11px] text-emerald-100 mt-0.5">
-                      تنظیم سرفصل سطوح، آزمون جسمانی و تمرین خانه
-                    </div>
-                  </div>
-                </div>
-                <ChevronLeft className="h-5 w-5 text-emerald-100 shrink-0" />
-              </Link>
-
-              <Link
-                href="/dashboard/analytics"
-                className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-amber-600 to-rose-900 p-4 text-white shadow-sm hover:opacity-95 transition"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-xl bg-white/15 p-2.5">
-                    <BarChart3 className="h-5 w-5 text-amber-200" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-extrabold">مرکز تحلیل و گزارش‌ها</div>
-                    <div className="text-[11px] text-amber-100 mt-0.5">
-                      نقاط ضعف کلاس، پوشش سرفصل و تحلیل مالی
-                    </div>
-                  </div>
-                </div>
-                <ChevronLeft className="h-5 w-5 text-amber-100 shrink-0" />
-              </Link>
-
-              <Link
-                href="/dashboard/podcasts"
-                className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-slate-900 to-indigo-950 p-4 text-white shadow-sm hover:opacity-95 transition"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-xl bg-white/15 p-2.5">
-                    <Headphones className="h-5 w-5 text-sky-300" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-extrabold">پادکست‌های آموزشی</div>
-                    <div className="text-[11px] text-sky-100 mt-0.5">
-                      آپلود فایل صوتی یا لینک پادکست برای صفحه اصلی
-                    </div>
-                  </div>
-                </div>
-                <ChevronLeft className="h-5 w-5 text-sky-100 shrink-0" />
-              </Link>
-
-              <Link
-                href="/dashboard/content"
-                className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-rose-950 to-amber-700 p-4 text-white shadow-sm hover:opacity-95 transition"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-xl bg-white/15 p-2.5">
-                    <Sparkles className="h-5 w-5 text-amber-200" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-extrabold">بنرها، اعلان‌ها، مسابقات و منابع</div>
-                    <div className="text-[11px] text-amber-100 mt-0.5">
-                      مدیریت صفحه اصلی، هشدار شهریه و رویدادها
-                    </div>
-                  </div>
-                </div>
-                <ChevronLeft className="h-5 w-5 text-amber-100 shrink-0" />
-              </Link>
-            </section>
-
-            {/* لیست بدهکاران شهریه و ارسال سریع پیامک یادآوری */}
-            <TuitionDebtorsList />
-
-            {/* رسیدها و پرداخت‌های شهریه در انتظار تأیید */}
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-              <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                <CreditCard className="h-4 w-4 text-emerald-700" />
-                پرداخت‌های شهریه در انتظار تأیید ({pendingPayments.length} مورد)
-              </h2>
-
-              {pendingPayments.length === 0 ? (
-                <p className="text-xs text-slate-500">
-                  در حال حاضر پرداخت یا رسیدی در انتظار تأیید وجود ندارد.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {pendingPayments.map((pay) => (
-                    <div
-                      key={pay.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-emerald-50/50 p-3 text-xs border border-emerald-200/70"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-black text-slate-900">
-                            {pay.athlete_name || "ورزشکار"}
-                          </span>
-                          <span className="rounded-md bg-slate-900 text-amber-300 px-2 py-0.5 text-[11px] font-bold">
-                            {Number(pay.amount).toLocaleString("fa-IR")} تومان
-                          </span>
-                          <span className="rounded-md bg-amber-100 text-amber-900 px-2 py-0.5 text-[10px] font-bold">
-                            {pay.payment_method === "card_receipt"
-                              ? "رسید کارت‌به‌کارت"
-                              : "درگاه آنلاین"}
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
-                          {pay.tracking_code && (
-                            <span>
-                              کد پیگیری: <strong>{pay.tracking_code}</strong>
-                            </span>
-                          )}
-                          {pay.receipt_url && (
-                            <a
-                              href={pay.receipt_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 font-bold text-rose-800 hover:underline"
-                            >
-                              <ExternalLink className="h-3 w-3" />
-                              مشاهده رسید
-                            </a>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        <TuitionReminderButtons
-                          athleteName={pay.athlete_name || "ورزشکار"}
-                          phone={pay.athlete_phone}
-                          remainingAmount={Number(pay.amount || 0)}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleVerifyPayment(pay)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white transition"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                          <span>تأیید پرداخت</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRejectPayment(pay)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-rose-100 hover:bg-rose-200 px-2.5 py-1.5 text-[11px] font-bold text-rose-800 transition"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          <span>رد</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                  <Wallet className="h-4 w-4 text-rose-800" />
-                  وضعیت ظرفیت و مالی کلاس‌ها (زنده از دیتابیس)
-                </h2>
-                <Link
-                  href="/dashboard/classes"
-                  className="text-xs font-bold text-rose-800 hover:underline"
-                >
-                  ویرایش کلاس‌ها
-                </Link>
-              </div>
-              {classSummary.length === 0 ? (
-                <p className="text-xs text-slate-500">
-                  داده‌ای یافت نشد. مطمئن شوید فایل SQL در Supabase اجرا شده است.
-                </p>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  {classSummary.map((c) => (
-                    <div
-                      key={c.class_id}
-                      className="rounded-xl bg-slate-50 p-3 border border-slate-100"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-bold text-slate-900">
-                          {c.class_title}
-                        </span>
-                        <span className="rounded-lg bg-slate-900/10 px-2 py-0.5 text-xs font-bold text-slate-900">
-                          {c.enrolled_count} / {c.capacity} نفر
-                        </span>
-                      </div>
-                      <div className="mt-2 flex justify-between text-[11px] text-slate-600">
-                        <span>
-                          دریافتی:{" "}
-                          <strong className="text-emerald-700">
-                            {Number(c.total_collected_tuition).toLocaleString("fa-IR")}
-                          </strong>
-                        </span>
-                        <span>
-                          مانده:{" "}
-                          <strong className="text-rose-800">
-                            {Number(c.total_outstanding_tuition).toLocaleString("fa-IR")}
-                          </strong>
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200">
-              <h2 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                <Users className="h-4 w-4 text-amber-600" />
-                درخواست‌های تعیین سطح ({placements.length} مورد)
-              </h2>
-              {placements.length === 0 ? (
-                <p className="text-xs text-slate-500">
-                  هنوز درخواستی از صفحه اول ثبت نشده است.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {placements.map((p) => {
-                    const st = formatPlacementStatus(p.status);
-                    return (
-                      <div
-                        key={p.id}
-                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-amber-50/60 p-3 text-xs border border-amber-200/60"
-                      >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-slate-800">
-                              {p.applicant_name} {p.age ? "(" + p.age + " ساله)" : ""}
-                            </span>
-                            <span
-                              className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${st.cls}`}
-                            >
-                              {st.label}
-                            </span>
-                          </div>
-                          <a
-                            href={`tel:${p.parent_phone}`}
-                            className="mt-1 inline-block text-slate-600 hover:text-rose-800 font-medium"
-                          >
-                            {p.parent_phone}
-                          </a>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {p.status !== "contacted" && (
-                            <button
-                              type="button"
-                              onClick={() => handleUpdatePlacementStatus(p.id, "contacted")}
-                              className="inline-flex items-center gap-1 rounded-lg bg-sky-100 hover:bg-sky-200 px-2.5 py-1.5 text-[11px] font-bold text-sky-900 transition"
-                            >
-                              <PhoneCall className="h-3.5 w-3.5" />
-                              <span>تماس گرفته شد</span>
-                            </button>
-                          )}
-                          {p.status !== "completed" && (
-                            <button
-                              type="button"
-                              onClick={() => handleUpdatePlacementStatus(p.id, "completed")}
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 px-2.5 py-1.5 text-[11px] font-bold text-emerald-900 transition"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                              <span>انجام شد</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleDeletePlacement(p.id, p.applicant_name)}
-                            title="حذف درخواست"
-                            className="inline-flex items-center gap-1 rounded-lg bg-rose-100 hover:bg-rose-200 px-2.5 py-1.5 text-[11px] font-bold text-rose-800 transition"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span>حذف</span>
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          </>
-        )}
-
-        {/* نمای مربی سالن */}
-        {user.role === "coach" && (
-          <div className="space-y-4">
-            <Link
-              href="/dashboard/coach"
-              className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-slate-950 via-slate-900 to-rose-950 p-4 text-white shadow-md hover:opacity-95 transition"
-            >
-              <div className="flex items-center gap-3">
-                <div className="rounded-xl bg-white/15 p-2.5">
-                  <Sparkles className="h-5 w-5 text-amber-300" />
-                </div>
-                <div>
-                  <div className="text-sm font-black">ورود به پنل هوشمند مربی سالن</div>
-                  <div className="text-[11px] text-slate-300 mt-0.5">
-                    ثبت محتوای جلسه (۱ تا ۲۴)، ارزیابی فنی سرفصل‌محور، رکورد جسمانی و تگ رفتاری
-                  </div>
-                </div>
-              </div>
-              <ChevronLeft className="h-5 w-5 text-amber-300 shrink-0" />
-            </Link>
-
-            <Link
-              href="/dashboard/analytics"
-              className="flex items-center justify-between rounded-2xl bg-white p-4 text-slate-900 shadow-sm border border-slate-200 hover:border-rose-300 transition"
-            >
-              <div className="flex items-center gap-3">
-                <div className="rounded-xl bg-rose-50 p-2.5">
-                  <BarChart3 className="h-5 w-5 text-rose-800" />
-                </div>
-                <div>
-                  <div className="text-sm font-extrabold">گزارش تحلیلی کلاس و تأیید تکالیف</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    نقاط ضعف کلاس، سرفصل‌های از دست‌رفته غایبین و لیست آماده ارتقا
-                  </div>
-                </div>
-              </div>
-              <ChevronLeft className="h-5 w-5 text-slate-400 shrink-0" />
-            </Link>
-
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                  <ClipboardCheck className="h-4 w-4 text-rose-800" />
-                  بریفینگ سریع کلاس‌های شما
-                </h2>
-                {coachClassTitles.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {coachClassTitles.map((title) => (
-                      <span
-                        key={title}
-                        className="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-amber-200"
-                      >
-                        {title}
-                      </span>
-                    ))}
-                  </div>
+                <span>{sessionNum}</span>
+                {rec?.created_at && (
+                  <span className="text-[9px] font-normal opacity-90 mt-0.5">
+                    {toJalali(rec.created_at).slice(5)}
+                  </span>
                 )}
               </div>
+            );
+          })}
+        </div>
+      </section>
 
-              {briefing.length === 0 ? (
-                <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
-                  هنوز ورزشکاری در کلاس‌های اختصاص‌یافته به شما ثبت نشده است.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {briefing.map((b) => (
-                    <div
-                      key={b.athlete_id}
-                      className="rounded-xl border border-slate-200 p-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-3">
-                          <img
-                            src={avatarsById[b.athlete_id] || "/kasra-logo.jpg"}
-                            alt={b.full_name}
-                            onError={(e) => {
-                              e.currentTarget.style.display = "none";
-                            }}
-                            className="h-10 w-10 rounded-full object-cover border border-slate-200"
-                          />
-                          <div>
-                            <div className="text-sm font-bold text-slate-900">
-                              {b.full_name}
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              کد {b.class_code} | امتیاز کل: {b.current_overall_rating}
-                            </div>
-                          </div>
-                        </div>
-                        {b.readiness_status !== "optimal" && (
-                          <span className="flex items-center gap-1 rounded-lg bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-800">
-                            <AlertCircle className="h-3 w-3" />
-                            هشدار فشار تمرینی
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-2.5 grid grid-cols-3 gap-2">
-                        <button
-                          onClick={() => recordAttendance(b, "present")}
-                          className="rounded-lg bg-emerald-600 py-1.5 text-xs font-bold text-white"
-                        >
-                          حاضر
-                        </button>
-                        <button
-                          onClick={() => recordAttendance(b, "late")}
-                          className="rounded-lg bg-amber-500 py-1.5 text-xs font-bold text-white"
-                        >
-                          تأخیر
-                        </button>
-                        <button
-                          onClick={() => recordAttendance(b, "absent")}
-                          className="rounded-lg bg-rose-600 py-1.5 text-xs font-bold text-white"
-                        >
-                          غایب
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+      {/* ۳. مشخصات فردی، فیزیکی و تاریخچه رشد قد و وزن (BMI) */}
+      <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+        <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
+          <Ruler className="h-4 w-4 text-rose-800" />
+          مشخصات فردی و فیزیکی ورزشکار
+        </h4>
+
+        {infoMsg && (
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800">
+            {infoMsg}
           </div>
         )}
 
-        {/* نمای والدین */}
-        {user.role === "parent" && (
-          <section className="space-y-4">
-            <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900 px-1">
-              <Users className="h-4 w-4 text-rose-800" />
-              وضعیت فرزندان شما در آکادمی ({parentChildren.length} نفر)
-            </h2>
-            {parentChildren.length === 0 ? (
-              <div className="rounded-2xl bg-white p-5 shadow-sm border border-slate-200 text-center">
-                <Award className="mx-auto h-10 w-10 text-amber-500" />
-                <p className="mt-2 text-xs leading-6 text-slate-600">
-                  هنوز ورزشکاری به حساب کاربری شما متصل نشده است. از بخش مدیریت
-                  آکادمی درخواست اتصال پرونده فرزندتان را ثبت کنید.
-                </p>
-              </div>
-            ) : (
-              parentChildren.map((child) => (
-                <div key={child.athlete_id} className="space-y-3">
-                  <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                      <div className="flex items-center gap-3">
-                        <img
-                          src={avatarsById[child.athlete_id] || "/kasra-logo.jpg"}
-                          alt={child.athlete_name}
-                          onError={(e) => {
-                            e.currentTarget.style.display = "none";
-                          }}
-                          className="h-12 w-12 rounded-full object-cover border border-slate-200"
-                        />
-                        <div>
-                          <div className="text-base font-extrabold text-slate-900">
-                            {child.athlete_name}
-                          </div>
-                          <div className="text-[11px] text-slate-500 mt-0.5">
-                            {child.level_title ||
-                              (child.current_level_id
-                                ? "سطح " + child.current_level_id
-                                : "در انتظار سطح‌بندی")}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="rounded-xl bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">
-                        {(child.total_xp ?? 0) + " XP"}
-                      </span>
-                    </div>
+        <form onSubmit={handleSavePersonalInfo} className="space-y-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                تاریخ تولد (شمسی)
+              </label>
+              <input
+                type="text"
+                placeholder="مثلاً 1394/05/12"
+                value={infoForm.birth_date}
+                onChange={(e) =>
+                  setInfoForm((f) => ({ ...f, birth_date: e.target.value }))
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-rose-800"
+              />
+            </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="rounded-xl bg-slate-50 p-2.5">
-                        <div className="text-[10px] text-slate-500">کلاس فعلی</div>
-                        <div className="font-bold text-slate-800 mt-0.5">
-                          {child.class_title || "هنوز کلاس‌بندی نشده"}
-                        </div>
-                      </div>
-                      <div className="rounded-xl bg-slate-50 p-2.5">
-                        <div className="text-[10px] text-slate-500">آخرین حضور و غیاب</div>
-                        <div className="font-bold text-slate-800 mt-0.5">
-                          {formatAttendanceStatus(child.last_attendance_status)}
-                        </div>
-                      </div>
-                      <div className="rounded-xl bg-slate-50 p-2.5">
-                        <div className="text-[10px] text-slate-500">وضعیت شهریه</div>
-                        <div className="font-bold text-slate-800 mt-0.5">
-                          {formatPaymentStatus(child.payment_status)}
-                        </div>
-                      </div>
-                      <div className="rounded-xl bg-slate-50 p-2.5">
-                        <div className="text-[10px] text-slate-500">مانده شهریه</div>
-                        <div className="font-bold text-rose-800 mt-0.5">
-                          {child.remaining_tuition !== null
-                            ? Number(child.remaining_tuition).toLocaleString("fa-IR") + " تومان"
-                            : "—"}
-                        </div>
-                      </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                قد (سانتی‌متر)
+              </label>
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="مثلاً 158"
+                value={infoForm.height_cm}
+                onChange={(e) =>
+                  setInfoForm((f) => ({ ...f, height_cm: e.target.value }))
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-rose-800"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                وزن (کیلوگرم)
+              </label>
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="مثلاً 46"
+                value={infoForm.weight_kg}
+                onChange={(e) =>
+                  setInfoForm((f) => ({ ...f, weight_kg: e.target.value }))
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-rose-800"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                دست برتر
+              </label>
+              <select
+                value={infoForm.dominant_hand}
+                onChange={(e) =>
+                  setInfoForm((f) => ({ ...f, dominant_hand: e.target.value }))
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+              >
+                <option value="راست‌دست">راست‌دست</option>
+                <option value="چپ‌دست">چپ‌دست</option>
+                <option value="هر دو دست">هر دو دست</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                سایز لباس
+              </label>
+              <select
+                value={infoForm.jersey_size}
+                onChange={(e) =>
+                  setInfoForm((f) => ({ ...f, jersey_size: e.target.value }))
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+              >
+                <option value="XS">XS</option>
+                <option value="S">S</option>
+                <option value="M">M</option>
+                <option value="L">L</option>
+                <option value="XL">XL</option>
+                <option value="XXL">XXL</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                سابقه بسکتبال (سال)
+              </label>
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="مثلاً 1.5"
+                value={infoForm.experience_years}
+                onChange={(e) =>
+                  setInfoForm((f) => ({ ...f, experience_years: e.target.value }))
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-rose-800"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">
+              نکات پزشکی یا آسیب‌دیدگی قبلی (اختیاری)
+            </label>
+            <input
+              type="text"
+              placeholder="در صورت وجود حساسیت یا آسیب‌دیدگی بنویسید..."
+              value={infoForm.medical_notes}
+              onChange={(e) =>
+                setInfoForm((f) => ({ ...f, medical_notes: e.target.value }))
+              }
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-rose-800"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingInfo}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition disabled:opacity-50"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>{savingInfo ? "در حال ذخیره..." : "ذخیره مشخصات فردی و ثبت قد/وزن"}</span>
+          </button>
+        </form>
+
+        {/* تاریخچه رشد قد و وزن */}
+        {measurements.length > 0 && (
+          <div className="pt-2 border-t border-slate-100 space-y-2">
+            <div className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
+              <Activity className="h-3.5 w-3.5 text-emerald-600" />
+              تاریخچه رشد فیزیکی و BMI
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {measurements.map((m) => (
+                <div
+                  key={m.id}
+                  className="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-100 px-3 py-2 text-[11px]"
+                >
+                  <span className="font-bold text-slate-800">
+                    قد: {m.height_cm ?? "—"} سم | وزن: {m.weight_kg ?? "—"} کگ
+                    {m.bmi ? ` | BMI: ${m.bmi}` : ""}
+                  </span>
+                  <span className="text-slate-500">
+                    {m.recorded_date_jalali || toJalali(m.recorded_at)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* ۴. تکالیف خانگی هفتگی با تاریخ */}
+      <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+        <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
+          <Dumbbell className="h-4 w-4 text-amber-500" />
+          تکالیف و تمرین‌های خانگی هفتگی
+        </h4>
+
+        {drills.length === 0 ? (
+          <p className="text-xs text-slate-400">
+            در حال حاضر تکلیف خانگی فعالی ثبت نشده است.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {drills.map((d) => {
+              const done = submissions.some(
+                (s) => s.drill_id === d.id && s.status !== "assigned"
+              );
+              return (
+                <div
+                  key={d.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-black text-slate-900">
+                        {d.title}
+                      </span>
+                      <span className="rounded-md bg-amber-100 text-amber-900 px-2 py-0.5 text-[10px] font-bold">
+                        +{d.xp_reward} XP
+                      </span>
+                      {d.day_of_week && (
+                        <span className="rounded-md bg-slate-900 text-white px-2 py-0.5 text-[10px] font-bold">
+                          {d.day_of_week}
+                        </span>
+                      )}
+                      {d.due_date_jalali && (
+                        <span className="inline-flex items-center gap-1 text-[10px] text-slate-500">
+                          <Clock className="h-3 w-3" />
+                          {d.due_date_jalali}
+                        </span>
+                      )}
                     </div>
+                    {d.instructions && (
+                      <p className="text-[11px] text-slate-600">{d.instructions}</p>
+                    )}
                   </div>
 
-                  {/* پرداخت و ثبت رسید شهریه توسط والدین */}
-                  <ParentTuitionPaymentBox
-                    athleteId={child.athlete_id}
-                    parentId={user.id}
-                    remainingTuition={child.remaining_tuition}
-                    onSuccess={() => loadRoleData(user)}
-                  />
-
-                  {/* کارنامه تحلیلی ۳۶۰ درجه فرزند */}
-                  <AthleteReportCard
-                    athleteId={child.athlete_id}
-                    athleteName={child.athlete_name}
-                    isAthleteView={false}
-                  />
+                  {done ? (
+                    <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-100 text-emerald-800 px-3 py-1.5 text-xs font-bold">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      انجام شد
+                    </span>
+                  ) : (
+                    isAthleteView && (
+                      <button
+                        type="button"
+                        disabled={submittingDrillId === d.id}
+                        onClick={() => handleCompleteDrill(d.id)}
+                        className="rounded-xl bg-rose-900 hover:bg-rose-800 text-white px-3 py-1.5 text-xs font-bold transition disabled:opacity-50"
+                      >
+                        {submittingDrillId === d.id ? "در حال ثبت..." : "انجام دادم"}
+                      </button>
+                    )
+                  )}
                 </div>
-              ))
-            )}
-          </section>
+              );
+            })}
+          </div>
         )}
+      </section>
 
-        {/* نمای ورزشکار */}
-        {user.role === "athlete" && (
-          <AthleteReportCard
-            athleteId={user.id}
-            athleteName={user.full_name}
-            isAthleteView={true}
-          />
-        )}
-
-        {/* فرم تغییر رمز عبور برای همه کاربران */}
-        {!user.is_demo && (
-          <section className="pt-2">
-            <ChangePasswordCard profileId={user.id} />
-          </section>
-        )}
-      </div>
-    </main>
+      {/* ۵. رکوردهای آمادگی جسمانی و گزارش‌های رفتاری با تاریخ شمسی */}
+      {(fitnessRecords.length > 0 || behaviorLogs.length > 0) && (
+        <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+          <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
+            <Award className="h-4 w-4 text-emerald-600" />
+            گزارش‌ها و رکوردهای ثبت‌شده (با تاریخ شمسی)
+          </h4>
+          <div className="space-y-2">
+            {fitnessRecords.map((r) => (
+              <div
+                key={r.id}
+                className="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-100 px-3 py-2 text-xs"
+              >
+                <span className="font-bold text-slate-800">
+                  {r.metric_name || r.title || "رکورد جسمانی"}:{" "}
+                  <strong className="text-rose-800">{r.value ?? r.score ?? "—"}</strong>
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  {toJalali(r.recorded_at || r.created_at)}
+                </span>
+              </div>
+            ))}
+            {behaviorLogs.map((b) => (
+              <div
+                key={b.id}
+                className="flex items-center justify-between rounded-xl bg-amber-50/60 border border-amber-100 px-3 py-2 text-xs"
+              >
+                <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                  <UserCheck className="h-3.5 w-3.5 text-amber-600" />
+                  {b.notes || b.title || "گزارش مربی"}
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  {toJalali(b.created_at)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
   );
 }
