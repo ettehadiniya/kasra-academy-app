@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 
 interface BannerSlide {
-  id: number;
+  id: string | number;
   badge: string;
   title: string;
   subtitle: string;
@@ -33,7 +33,32 @@ interface BannerSlide {
   gradient: string;
 }
 
-const BANNER_SLIDES: BannerSlide[] = [
+interface ClassItem {
+  code: string;
+  level: string;
+  days: string;
+  capacity: string;
+}
+
+interface CoachItem {
+  name: string;
+  role: string;
+  specialty: string;
+  initials: string;
+  avatarUrl?: string | null;
+}
+
+interface SiteSettings {
+  academy_title: string;
+  established_year: string;
+  hall_address: string;
+  instagram_handle: string;
+  telegram_bot: string;
+  mid_banner_title: string;
+  mid_banner_subtitle: string;
+}
+
+const DEFAULT_BANNERS: BannerSlide[] = [
   {
     id: 1,
     badge: "ترم زمستان ۱۴۰۵ • شروع ۱ دی تا ۲۷ اسفند",
@@ -66,7 +91,7 @@ const BANNER_SLIDES: BannerSlide[] = [
   },
 ];
 
-const WINTER_CLASSES = [
+const DEFAULT_CLASSES: ClassItem[] = [
   { code: "۵۳۱", level: "سطح ۱ – مقدماتی (نونهالان)", days: "زوج • ۱۶:۰۰ تا ۱۷:۳۰", capacity: "۴ نفر باقی‌مانده" },
   { code: "۵۳۲", level: "سطح ۱ – مقدماتی (نوجوانان)", days: "زوج • ۱۷:۳۰ تا ۱۹:۰۰", capacity: "۳ نفر باقی‌مانده" },
   { code: "۵۳۳", level: "سطح ۲ – بنیادی", days: "فرد • ۱۶:۰۰ تا ۱۷:۳۰", capacity: "۵ نفر باقی‌مانده" },
@@ -75,7 +100,7 @@ const WINTER_CLASSES = [
   { code: "۵۳۶", level: "سطح ۴ و ۵ – پیشرفته و حرفه‌ای", days: "فرد • ۱۹:۰۰ تا ۲۰:۳۰", capacity: "۳ نفر باقی‌مانده" },
 ];
 
-const COACHES = [
+const DEFAULT_COACHES: CoachItem[] = [
   {
     name: "استاد اتحادی‌نیا",
     role: "سرمربی و مدیر فنی آکادمی (مربی درجه ۱ فدراسیون)",
@@ -96,6 +121,18 @@ const COACHES = [
   },
 ];
 
+const DEFAULT_SETTINGS: SiteSettings = {
+  academy_title: "آکادمی بسکتبال کسری",
+  established_year: "۱۳۹۳",
+  hall_address: "نیشابور، سالن اختصاصی وکیلی ۹۹",
+  instagram_handle: "@kasra_basketball",
+  telegram_bot: "@kasraclub1_bot",
+  mid_banner_title:
+    "کارت عضویت دیجیتال، کارنامه ۳۶۰ درجه و تمرینات اختصاصی هر بازیکن",
+  mid_banner_subtitle:
+    "والدین و ورزشکاران می‌توانند از بخش ورود به پنل، وضعیت جلسات و آزمون‌ها را لحظه‌ای دنبال کنند.",
+};
+
 type ModalType =
   | null
   | "register"
@@ -107,6 +144,11 @@ type ModalType =
   | "contact";
 
 export default function HomePage() {
+  const [banners, setBanners] = useState<BannerSlide[]>(DEFAULT_BANNERS);
+  const [classes, setClasses] = useState<ClassItem[]>(DEFAULT_CLASSES);
+  const [coaches, setCoaches] = useState<CoachItem[]>(DEFAULT_COACHES);
+  const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SETTINGS);
+
   const [activeSlide, setActiveSlide] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [activeModal, setActiveModal] = useState<ModalType>(null);
@@ -130,14 +172,104 @@ export default function HomePage() {
   });
   const [regDone, setRegDone] = useState(false);
 
+  // بارگذاری تنظیمات و داده‌های پویا از سوپابیس
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadDynamicSiteData() {
+      const [bRes, cRes, coRes, sRes] = await Promise.all([
+        supabase
+          .from("home_banners")
+          .select("id, badge, title, subtitle, cta_text, cta_action, gradient, is_active")
+          .eq("is_active", true)
+          .order("sort_order", { ascending: true }),
+        supabase
+          .from("academy_classes")
+          .select("code, level_title, schedule_text, capacity_text, is_active")
+          .eq("is_active", true)
+          .order("sort_order", { ascending: true }),
+        supabase
+          .from("academy_coaches")
+          .select("full_name, role_title, specialty, avatar_url, is_active")
+          .eq("is_active", true)
+          .order("sort_order", { ascending: true }),
+        supabase.from("academy_settings").select("*").eq("id", 1).maybeSingle(),
+      ]);
+
+      if (!mounted) return;
+
+      if (!bRes.error && bRes.data && bRes.data.length > 0) {
+        setBanners(
+          bRes.data.map((row, idx) => ({
+            id: row.id ?? idx,
+            badge: row.badge || "اطلاعیه آکادمی",
+            title: row.title || "",
+            subtitle: row.subtitle || "",
+            ctaText: row.cta_text || "مشاهده جزئیات",
+            ctaAction:
+              row.cta_action === "classes" || row.cta_action === "stars"
+                ? row.cta_action
+                : "register",
+            gradient:
+              row.gradient || "from-[#1E2226] via-[#262B30] to-[#7F1D1D]",
+          }))
+        );
+      }
+
+      if (!cRes.error && cRes.data && cRes.data.length > 0) {
+        setClasses(
+          cRes.data.map((row) => ({
+            code: row.code,
+            level: row.level_title,
+            days: row.schedule_text || "",
+            capacity: row.capacity_text || "",
+          }))
+        );
+      }
+
+      if (!coRes.error && coRes.data && coRes.data.length > 0) {
+        setCoaches(
+          coRes.data.map((row) => ({
+            name: row.full_name,
+            role: row.role_title || "",
+            specialty: row.specialty || "",
+            initials: (row.full_name || "ک").trim().charAt(0),
+            avatarUrl: row.avatar_url || null,
+          }))
+        );
+      }
+
+      if (!sRes.error && sRes.data) {
+        setSettings({
+          academy_title: sRes.data.academy_title || DEFAULT_SETTINGS.academy_title,
+          established_year:
+            sRes.data.established_year || DEFAULT_SETTINGS.established_year,
+          hall_address: sRes.data.hall_address || DEFAULT_SETTINGS.hall_address,
+          instagram_handle:
+            sRes.data.instagram_handle || DEFAULT_SETTINGS.instagram_handle,
+          telegram_bot: sRes.data.telegram_bot || DEFAULT_SETTINGS.telegram_bot,
+          mid_banner_title:
+            sRes.data.mid_banner_title || DEFAULT_SETTINGS.mid_banner_title,
+          mid_banner_subtitle:
+            sRes.data.mid_banner_subtitle || DEFAULT_SETTINGS.mid_banner_subtitle,
+        });
+      }
+    }
+
+    loadDynamicSiteData();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   // حرکت خودکار اسلایدر بنرها
   useEffect(() => {
-    if (isPaused) return;
+    if (isPaused || banners.length <= 1) return;
     const timer = setInterval(() => {
-      setActiveSlide((prev) => (prev + 1) % BANNER_SLIDES.length);
+      setActiveSlide((prev) => (prev + 1) % banners.length);
     }, 5000);
     return () => clearInterval(timer);
-  }, [isPaused]);
+  }, [isPaused, banners.length]);
 
   async function handleVerifyCard(e: React.FormEvent) {
     e.preventDefault();
@@ -176,7 +308,8 @@ export default function HomePage() {
     setRegDone(true);
   }
 
-  const currentBanner = BANNER_SLIDES[activeSlide];
+  const safeSlideIndex = activeSlide % banners.length;
+  const currentBanner = banners[safeSlideIndex];
 
   return (
     <div dir="rtl" className="min-h-screen bg-[#F3F4F6] text-[#1F2429] flex flex-col">
@@ -189,10 +322,10 @@ export default function HomePage() {
             </div>
             <div>
               <div className="text-sm sm:text-base font-black tracking-tight">
-                آکادمی بسکتبال کسری
+                {settings.academy_title}
               </div>
               <div className="text-[11px] text-amber-300 font-bold">
-                KASRA BASKETBALL ACADEMY • تأسیس ۱۳۹۳
+                KASRA BASKETBALL ACADEMY • تأسیس {settings.established_year}
               </div>
             </div>
           </div>
@@ -222,7 +355,7 @@ export default function HomePage() {
       </header>
 
       <main className="mx-auto w-full max-w-6xl px-4 py-5 space-y-6 flex-1">
-        {/* اسلایدر بنرهای تبلیغاتی متحرک (بدون نوار رنگی کناری) */}
+        {/* اسلایدر بنرهای تبلیغاتی متحرک */}
         <section
           onMouseEnter={() => setIsPaused(true)}
           onMouseLeave={() => setIsPaused(false)}
@@ -256,7 +389,10 @@ export default function HomePage() {
 
               <button
                 type="button"
-                onClick={() => setActiveModal("verify")}
+                onClick={() => {
+                  setVerifyResult(null);
+                  setActiveModal("verify");
+                }}
                 className="rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white px-4 py-2.5 text-xs font-bold transition"
               >
                 استعلام کارت عضویت
@@ -264,17 +400,16 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* کنترل‌های اسلایدر */}
           <div className="mt-6 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              {BANNER_SLIDES.map((slide, idx) => (
+              {banners.map((slide, idx) => (
                 <button
                   key={slide.id}
                   type="button"
                   aria-label={`اسلاید ${idx + 1}`}
                   onClick={() => setActiveSlide(idx)}
                   className={`h-2.5 rounded-full transition-all ${
-                    activeSlide === idx
+                    safeSlideIndex === idx
                       ? "w-8 bg-amber-400"
                       : "w-2.5 bg-white/35 hover:bg-white/60"
                   }`}
@@ -282,34 +417,36 @@ export default function HomePage() {
               ))}
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                aria-label="بنر قبلی"
-                onClick={() =>
-                  setActiveSlide(
-                    (prev) => (prev - 1 + BANNER_SLIDES.length) % BANNER_SLIDES.length
-                  )
-                }
-                className="rounded-xl bg-white/10 hover:bg-white/20 p-2 text-white transition"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="بنر بعدی"
-                onClick={() =>
-                  setActiveSlide((prev) => (prev + 1) % BANNER_SLIDES.length)
-                }
-                className="rounded-xl bg-white/10 hover:bg-white/20 p-2 text-white transition"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-            </div>
+            {banners.length > 1 && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="بنر قبلی"
+                  onClick={() =>
+                    setActiveSlide(
+                      (prev) => (prev - 1 + banners.length) % banners.length
+                    )
+                  }
+                  className="rounded-xl bg-white/10 hover:bg-white/20 p-2 text-white transition"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="بنر بعدی"
+                  onClick={() =>
+                    setActiveSlide((prev) => (prev + 1) % banners.length)
+                  }
+                  className="rounded-xl bg-white/10 hover:bg-white/20 p-2 text-white transition"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+              </div>
+            )}
           </div>
         </section>
 
-        {/* ردیف ۶ کلید دسترسی عمومی (محتوا فقط در پنجره بازشونده نمایش داده می‌شود) */}
+        {/* ردیف ۶ کلید دسترسی عمومی */}
         <section className="space-y-2.5">
           <h2 className="text-sm font-black text-[#262B30] px-1">
             دسترسی سریع عمومی
@@ -399,13 +536,13 @@ export default function HomePage() {
         <section className="rounded-3xl bg-[#262B30] text-white p-5 sm:p-6 border-r-4 border-[#E12626] flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
           <div className="space-y-1">
             <span className="text-[11px] font-black text-amber-300">
-              پلتفرم هوشمند باشگاه بسکتبال کسری • نیشابور
+              پلتفرم هوشمند {settings.academy_title} • {settings.hall_address}
             </span>
             <h3 className="text-base sm:text-lg font-black">
-              کارت عضویت دیجیتال، کارنامه ۳۶۰ درجه و تمرینات اختصاصی هر بازیکن
+              {settings.mid_banner_title}
             </h3>
             <p className="text-xs text-slate-300">
-              والدین و ورزشکاران می‌توانند از بخش ورود به پنل، وضعیت جلسات و آزمون‌ها را لحظه‌ای دنبال کنند.
+              {settings.mid_banner_subtitle}
             </p>
           </div>
           <Link
@@ -420,22 +557,30 @@ export default function HomePage() {
         <section className="space-y-3">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-sm font-black text-[#262B30]">
-              کادر فنی و مربیان آکادمی کسری
+              کادر فنی و مربیان {settings.academy_title}
             </h2>
             <span className="text-[11px] font-bold text-slate-500">
-              سالن اختصاصی وکیلی ۹۹ • نیشابور
+              {settings.hall_address}
             </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-            {COACHES.map((c) => (
+            {coaches.map((c) => (
               <div
                 key={c.name}
                 className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm flex items-start gap-3.5"
               >
-                <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#262B30] to-[#E12626] text-white flex items-center justify-center text-lg font-black shrink-0 shadow">
-                  {c.initials}
-                </div>
+                {c.avatarUrl ? (
+                  <img
+                    src={c.avatarUrl}
+                    alt={c.name}
+                    className="h-12 w-12 rounded-2xl object-cover shrink-0 shadow border border-slate-200"
+                  />
+                ) : (
+                  <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#262B30] to-[#E12626] text-white flex items-center justify-center text-lg font-black shrink-0 shadow">
+                    {c.initials}
+                  </div>
+                )}
                 <div className="space-y-1">
                   <div className="text-xs font-black text-[#262B30]">{c.name}</div>
                   <div className="text-[11px] font-bold text-[#E12626]">{c.role}</div>
@@ -497,9 +642,11 @@ export default function HomePage() {
           <div className="pt-4 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
             <div className="flex items-center gap-1.5">
               <MapPin className="h-3.5 w-3.5 text-[#E12626]" />
-              <span>نیشابور، سالن اختصاصی وکیلی ۹۹ • باشگاه و آکادمی بسکتبال کسری</span>
+              <span>{settings.hall_address} • {settings.academy_title}</span>
             </div>
-            <div>اینستاگرام: @kasra_basketball • تلگرام: @kasraclub1_bot</div>
+            <div>
+              اینستاگرام: {settings.instagram_handle} • تلگرام: {settings.telegram_bot}
+            </div>
           </div>
         </div>
       </footer>
@@ -527,8 +674,8 @@ export default function HomePage() {
               </button>
             </div>
 
-            {activeModal === "register" && (
-              regDone ? (
+            {activeModal === "register" &&
+              (regDone ? (
                 <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-center space-y-2">
                   <CheckCircle2 className="h-8 w-8 text-emerald-600 mx-auto" />
                   <div className="text-xs font-black text-emerald-900">
@@ -545,7 +692,9 @@ export default function HomePage() {
                     required
                     placeholder="نام و نام خانوادگی ورزشکار *"
                     value={regForm.full_name}
-                    onChange={(e) => setRegForm((f) => ({ ...f, full_name: e.target.value }))}
+                    onChange={(e) =>
+                      setRegForm((f) => ({ ...f, full_name: e.target.value }))
+                    }
                     className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs"
                   />
                   <input
@@ -553,7 +702,9 @@ export default function HomePage() {
                     required
                     placeholder="شماره تماس والدین یا ورزشکار *"
                     value={regForm.phone}
-                    onChange={(e) => setRegForm((f) => ({ ...f, phone: e.target.value }))}
+                    onChange={(e) =>
+                      setRegForm((f) => ({ ...f, phone: e.target.value }))
+                    }
                     className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs"
                   />
                   <div className="grid grid-cols-2 gap-2.5">
@@ -561,15 +712,22 @@ export default function HomePage() {
                       type="text"
                       placeholder="سال تولد (مثلاً ۱۳۸۹)"
                       value={regForm.birth_year}
-                      onChange={(e) => setRegForm((f) => ({ ...f, birth_year: e.target.value }))}
-                      className="rounded-xl border border-slate-300 px-3 py-2.5 text-xs"
+                      onChange={(e) =>
+                        setRegForm((f) => ({ ...f, birth_year: e.target.value }))
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs"
                     />
                     <select
                       value={regForm.preferred_code}
-                      onChange={(e) => setRegForm((f) => ({ ...f, preferred_code: e.target.value }))}
-                      className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold"
+                      onChange={(e) =>
+                        setRegForm((f) => ({
+                          ...f,
+                          preferred_code: e.target.value,
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold"
                     >
-                      {WINTER_CLASSES.map((cls) => (
+                      {classes.map((cls) => (
                         <option key={cls.code} value={cls.code}>
                           کد {cls.code} – {cls.level}
                         </option>
@@ -583,12 +741,11 @@ export default function HomePage() {
                     ثبت درخواست و رزرو تعیین سطح
                   </button>
                 </form>
-              )
-            )}
+              ))}
 
             {activeModal === "classes" && (
               <div className="space-y-2 max-h-80 overflow-y-auto">
-                {WINTER_CLASSES.map((cls) => (
+                {classes.map((cls) => (
                   <div
                     key={cls.code}
                     className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between gap-2"
@@ -597,7 +754,9 @@ export default function HomePage() {
                       <div className="text-xs font-black text-[#262B30]">
                         کد {cls.code} • {cls.level}
                       </div>
-                      <div className="text-[11px] text-slate-600 mt-0.5">{cls.days}</div>
+                      <div className="text-[11px] text-slate-600 mt-0.5">
+                        {cls.days}
+                      </div>
                     </div>
                     <span className="rounded-lg bg-amber-100 text-amber-900 px-2.5 py-1 text-[10px] font-bold">
                       {cls.capacity}
@@ -611,7 +770,9 @@ export default function HomePage() {
               <div className="space-y-2 text-xs text-slate-700">
                 <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 flex items-center gap-2 font-bold text-amber-950">
                   <Award className="h-5 w-5 text-amber-600 shrink-0" />
-                  <span>رتبه‌بندی بر اساس حضور منظم، تمرین خانگی و نمرات آزمون استاندارد به‌روزرسانی می‌شود.</span>
+                  <span>
+                    رتبه‌بندی بر اساس حضور منظم، تمرین خانگی و نمرات آزمون استاندارد به‌روزرسانی می‌شود.
+                  </span>
                 </div>
                 <p className="text-[11px] text-slate-500 leading-5">
                   ورزشکاران با رسیدن به امتیازهای ۱۲۰، ۳۰۰ و ۶۰۰ XP نشان‌های ارتقای سطح دریافت می‌کنند.
@@ -622,23 +783,38 @@ export default function HomePage() {
             {activeModal === "podcast" && (
               <div className="space-y-2.5 text-xs">
                 <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                  <div className="font-black text-[#262B30]">اپیزود ۱: تغذیه و ریکاوری قبل و بعد از تمرین</div>
-                  <p className="text-[11px] text-slate-600 mt-1">نکات کاربردی برای بازیکنان رده‌های پایه و نوجوانان</p>
+                  <div className="font-black text-[#262B30]">
+                    اپیزود ۱: تغذیه و ریکاوری قبل و بعد از تمرین
+                  </div>
+                  <p className="text-[11px] text-slate-600 mt-1">
+                    نکات کاربردی برای بازیکنان رده‌های پایه و نوجوانان
+                  </p>
                 </div>
                 <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                  <div className="font-black text-[#262B30]">اپیزود ۲: اصول فرم شوت BEEF و تمرکز ذهنی</div>
-                  <p className="text-[11px] text-slate-600 mt-1">راهنمای مرور نکات کلیدی سطح ۱ و ۲</p>
+                  <div className="font-black text-[#262B30]">
+                    اپیزود ۲: اصول فرم شوت BEEF و تمرکز ذهنی
+                  </div>
+                  <p className="text-[11px] text-slate-600 mt-1">
+                    راهنمای مرور نکات کلیدی سطح ۱ و ۲
+                  </p>
                 </div>
               </div>
             )}
 
             {activeModal === "coaches" && (
               <div className="space-y-2.5">
-                {COACHES.map((c) => (
-                  <div key={c.name} className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                {coaches.map((c) => (
+                  <div
+                    key={c.name}
+                    className="rounded-xl bg-slate-50 border border-slate-200 p-3"
+                  >
                     <div className="text-xs font-black text-[#262B30]">{c.name}</div>
-                    <div className="text-[11px] font-bold text-[#E12626]">{c.role}</div>
-                    <div className="text-[11px] text-slate-600 mt-1">{c.specialty}</div>
+                    <div className="text-[11px] font-bold text-[#E12626]">
+                      {c.role}
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-1">
+                      {c.specialty}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -681,11 +857,11 @@ export default function HomePage() {
               <div className="space-y-2 text-xs text-slate-700 leading-6">
                 <p>
                   برای ارتباط مستقیم با مدیریت آکادمی بسکتبال کسری می‌توانید از طریق ربات تلگرام{" "}
-                  <strong className="text-[#E12626]">@kasraclub1_bot</strong> یا اینستاگرام{" "}
-                  <strong className="text-[#262B30]">@kasra_basketball</strong> پیام ارسال کنید.
+                  <strong className="text-[#E12626]">{settings.telegram_bot}</strong> یا اینستاگرام{" "}
+                  <strong className="text-[#262B30]">{settings.instagram_handle}</strong> پیام ارسال کنید.
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  آدرس سالن: نیشابور، سالن وکیلی ۹۹
+                  آدرس سالن: {settings.hall_address}
                 </p>
               </div>
             )}
