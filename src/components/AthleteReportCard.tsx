@@ -393,6 +393,9 @@ export default function AthleteReportCard({
         levelTitle={currentRank.title}
       />
 
+      {/* ۱.۶ کتابخانه صوتی و تصویری اختصاصی بازیکن */}
+      <AthleteMediaLibrary athleteId={athleteId} />
+
       {/* ۲. شبکه ۲۴ خانه‌ای حضور و غیاب ترم */}
       <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
