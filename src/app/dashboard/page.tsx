@@ -1,7 +1,5 @@
 "use client";
 
-import AdminSiteSettingsManager from "@/components/AdminSiteSettingsManager";
-import AdminSiteSettingsManager from "@/components/AdminSiteSettingsManager";
 import AthleteMediaLibrary from "@/components/AthleteMediaLibrary";
 import AthleteExtrasPanel from "@/components/AthleteExtrasPanel";
 import React, { useEffect, useMemo, useState } from "react";
@@ -155,7 +153,9 @@ export default function AthleteReportCard({
             .order("session_number", { ascending: true }),
           supabase
             .from("home_drills")
-            .select("id, title, instructions, video_url, xp_reward, day_of_week, due_date_jalali, is_active")
+            .select(
+              "id, title, instructions, video_url, xp_reward, day_of_week, due_date_jalali, is_active"
+            )
             .eq("is_active", true)
             .order("created_at", { ascending: false }),
           supabase
@@ -164,7 +164,9 @@ export default function AthleteReportCard({
             .eq("athlete_id", athleteId),
           supabase
             .from("athlete_measurements")
-            .select("id, height_cm, weight_kg, bmi, recorded_date_jalali, recorded_at")
+            .select(
+              "id, height_cm, weight_kg, bmi, recorded_date_jalali, recorded_at"
+            )
             .eq("athlete_id", athleteId)
             .order("recorded_at", { ascending: false })
             .limit(8),
@@ -184,7 +186,9 @@ export default function AthleteReportCard({
 
       if (!profRes.error && profRes.data) {
         const p = profRes.data as ProfileInfo;
-        setMemberCode(p.member_code || `KSR-${athleteId.slice(0, 6).toUpperCase()}`);
+        setMemberCode(
+          p.member_code || `KSR-${athleteId.slice(0, 6).toUpperCase()}`
+        );
         setAvatarUrl(p.avatar_url || null);
         setInfoForm({
           birth_date: p.birth_date || "",
@@ -249,7 +253,10 @@ export default function AthleteReportCard({
     return { title: "استعداد نوظهور", next: 120 };
   }, [totalXp]);
 
-  const xpProgress = Math.min(100, Math.round((totalXp / currentRank.next) * 100));
+  const xpProgress = Math.min(
+    100,
+    Math.round((totalXp / currentRank.next) * 100)
+  );
 
   // نقشه ۲۴ جلسه حضور و غیاب
   const attendanceBySession = useMemo(() => {
@@ -269,8 +276,12 @@ export default function AthleteReportCard({
     setSavingInfo(true);
     setInfoMsg(null);
 
-    const h = infoForm.height_cm ? Number(toEnglishDigits(infoForm.height_cm)) : null;
-    const w = infoForm.weight_kg ? Number(toEnglishDigits(infoForm.weight_kg)) : null;
+    const h = infoForm.height_cm
+      ? Number(toEnglishDigits(infoForm.height_cm))
+      : null;
+    const w = infoForm.weight_kg
+      ? Number(toEnglishDigits(infoForm.weight_kg))
+      : null;
     const exp = infoForm.experience_years
       ? Number(toEnglishDigits(infoForm.experience_years))
       : null;
@@ -296,7 +307,8 @@ export default function AthleteReportCard({
 
     // ثبت در تاریخچه رشد قد و وزن (BMI) در صورت وارد شدن قد یا وزن
     if (h || w) {
-      const bmi = h && w && h > 0 ? Number((w / ((h / 100) * (h / 100))).toFixed(1)) : null;
+      const bmi =
+        h && w && h > 0 ? Number((w / ((h / 100) * (h / 100))).toFixed(1)) : null;
       await supabase.from("athlete_measurements").insert({
         athlete_id: athleteId,
         height_cm: h,
@@ -333,7 +345,7 @@ export default function AthleteReportCard({
   return (
     <div className="space-y-4">
       {/* ۱. کارت گرافیکی XP + کد عضویت */}
-      <section className="rounded-2xl bg-gradient-to-l from-slate-950 via-slate-900 to-rose-950 p-5 text-white shadow-md">
+      <section className="rounded-2xl bg-gradient-to-l from-[#1E2226] via-[#262B30] to-[#991B1B] p-5 text-white shadow-md">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             {avatarUrl ? (
@@ -374,12 +386,13 @@ export default function AthleteReportCard({
           <div className="flex justify-between text-[11px] text-slate-300 font-bold">
             <span>پیشرفت تا سطح بعدی</span>
             <span>
-              {totalXp.toLocaleString("fa-IR")} / {currentRank.next.toLocaleString("fa-IR")} XP
+              {totalXp.toLocaleString("fa-IR")} /{" "}
+              {currentRank.next.toLocaleString("fa-IR")} XP
             </span>
           </div>
           <div className="h-2.5 w-full rounded-full bg-white/15 overflow-hidden">
             <div
-              className="h-full rounded-full bg-gradient-to-l from-amber-400 to-rose-500 transition-all duration-500"
+              className="h-full rounded-full bg-gradient-to-l from-amber-400 to-[#E12626] transition-all duration-500"
               style={{ width: `${xpProgress}%` }}
             />
           </div>
@@ -402,7 +415,7 @@ export default function AthleteReportCard({
       <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
-            <CalendarDays className="h-4 w-4 text-rose-800" />
+            <CalendarDays className="h-4 w-4 text-[#E12626]" />
             جدول حضور و غیاب ترم (۲۴ جلسه)
           </h4>
           <div className="flex items-center gap-2 text-[11px] font-bold">
@@ -428,7 +441,7 @@ export default function AthleteReportCard({
                 : rec?.status === "late"
                 ? "bg-amber-400 text-slate-950 border-amber-500"
                 : rec?.status === "absent"
-                ? "bg-rose-600 text-white border-rose-700"
+                ? "bg-[#E12626] text-white border-red-700"
                 : "bg-slate-100 text-slate-400 border-slate-200";
 
             const titleText = rec
@@ -462,7 +475,7 @@ export default function AthleteReportCard({
       {/* ۳. مشخصات فردی، فیزیکی و تاریخچه رشد قد و وزن (BMI) */}
       <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
         <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
-          <Ruler className="h-4 w-4 text-rose-800" />
+          <Ruler className="h-4 w-4 text-[#E12626]" />
           مشخصات فردی و فیزیکی ورزشکار
         </h4>
 
@@ -485,7 +498,7 @@ export default function AthleteReportCard({
                 onChange={(e) =>
                   setInfoForm((f) => ({ ...f, birth_date: e.target.value }))
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-rose-800"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-[#E12626]"
               />
             </div>
 
@@ -501,7 +514,7 @@ export default function AthleteReportCard({
                 onChange={(e) =>
                   setInfoForm((f) => ({ ...f, height_cm: e.target.value }))
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-rose-800"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-[#E12626]"
               />
             </div>
 
@@ -517,7 +530,7 @@ export default function AthleteReportCard({
                 onChange={(e) =>
                   setInfoForm((f) => ({ ...f, weight_kg: e.target.value }))
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-rose-800"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-[#E12626]"
               />
             </div>
 
@@ -568,9 +581,12 @@ export default function AthleteReportCard({
                 placeholder="مثلاً 1.5"
                 value={infoForm.experience_years}
                 onChange={(e) =>
-                  setInfoForm((f) => ({ ...f, experience_years: e.target.value }))
+                  setInfoForm((f) => ({
+                    ...f,
+                    experience_years: e.target.value,
+                  }))
                 }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-rose-800"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-[#E12626]"
               />
             </div>
           </div>
@@ -586,17 +602,21 @@ export default function AthleteReportCard({
               onChange={(e) =>
                 setInfoForm((f) => ({ ...f, medical_notes: e.target.value }))
               }
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-rose-800"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-[#E12626]"
             />
           </div>
 
           <button
             type="submit"
             disabled={savingInfo}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#262B30] hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition disabled:opacity-50"
           >
             <Save className="h-3.5 w-3.5" />
-            <span>{savingInfo ? "در حال ذخیره..." : "ذخیره مشخصات فردی و ثبت قد/وزن"}</span>
+            <span>
+              {savingInfo
+                ? "در حال ذخیره..."
+                : "ذخیره مشخصات فردی و ثبت قد/وزن"}
+            </span>
           </button>
         </form>
 
@@ -658,7 +678,7 @@ export default function AthleteReportCard({
                         +{d.xp_reward} XP
                       </span>
                       {d.day_of_week && (
-                        <span className="rounded-md bg-slate-900 text-white px-2 py-0.5 text-[10px] font-bold">
+                        <span className="rounded-md bg-[#262B30] text-white px-2 py-0.5 text-[10px] font-bold">
                           {d.day_of_week}
                         </span>
                       )}
@@ -685,7 +705,7 @@ export default function AthleteReportCard({
                         type="button"
                         disabled={submittingDrillId === d.id}
                         onClick={() => handleCompleteDrill(d.id)}
-                        className="rounded-xl bg-rose-900 hover:bg-rose-800 text-white px-3 py-1.5 text-xs font-bold transition disabled:opacity-50"
+                        className="rounded-xl bg-[#E12626] hover:bg-red-700 text-white px-3 py-1.5 text-xs font-bold transition disabled:opacity-50"
                       >
                         {submittingDrillId === d.id ? "در حال ثبت..." : "انجام دادم"}
                       </button>
@@ -713,7 +733,9 @@ export default function AthleteReportCard({
               >
                 <span className="font-bold text-slate-800">
                   {r.metric_name || r.title || "رکورد جسمانی"}:{" "}
-                  <strong className="text-rose-800">{r.value ?? r.score ?? "—"}</strong>
+                  <strong className="text-[#E12626]">
+                    {r.value ?? r.score ?? "—"}
+                  </strong>
                 </span>
                 <span className="text-[11px] text-slate-500">
                   {toJalali(r.recorded_at || r.created_at)}
