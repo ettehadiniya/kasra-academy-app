@@ -2,7 +2,7 @@
 
 import AthleteMediaLibrary from "@/components/AthleteMediaLibrary";
 import AthleteExtrasPanel from "@/components/AthleteExtrasPanel";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import {
   Trophy,
@@ -120,7 +120,6 @@ export default function AthleteReportCard({
   const [memberCode, setMemberCode] = useState<string>("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
 
-  // فرم اطلاعات فردی
   const [infoForm, setInfoForm] = useState({
     birth_date: "",
     height_cm: "",
@@ -134,101 +133,126 @@ export default function AthleteReportCard({
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [submittingDrillId, setSubmittingDrillId] = useState<string | null>(null);
 
-  async function loadAll() {
+  const loadAll = useCallback(async () => {
+    if (!athleteId) {
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     try {
-      const [profRes, attRes, drlRes, subRes, measRes, fitRes, behRes] =
-        await Promise.all([
-          supabase
-            .from("profiles")
-            .select(
-              "birth_date, height_cm, weight_kg, dominant_hand, jersey_size, experience_years, medical_notes, member_code, avatar_url"
-            )
-            .eq("id", athleteId)
-            .maybeSingle(),
-          supabase
-            .from("attendance")
-            .select("session_number, status, created_at")
-            .eq("athlete_id", athleteId)
-            .order("session_number", { ascending: true }),
-          supabase
-            .from("home_drills")
-            .select(
-              "id, title, instructions, video_url, xp_reward, day_of_week, due_date_jalali, is_active"
-            )
-            .eq("is_active", true)
-            .order("created_at", { ascending: false }),
-          supabase
-            .from("athlete_drill_submissions")
-            .select("drill_id, status, created_at")
-            .eq("athlete_id", athleteId),
-          supabase
-            .from("athlete_measurements")
-            .select(
-              "id, height_cm, weight_kg, bmi, recorded_date_jalali, recorded_at"
-            )
-            .eq("athlete_id", athleteId)
-            .order("recorded_at", { ascending: false })
-            .limit(8),
-          supabase
-            .from("fitness_records")
-            .select("*")
-            .eq("athlete_id", athleteId)
-            .order("created_at", { ascending: false })
-            .limit(10),
-          supabase
-            .from("athlete_behavior_logs")
-            .select("*")
-            .eq("athlete_id", athleteId)
-            .order("created_at", { ascending: false })
-            .limit(10),
-        ]);
+      const results = await Promise.allSettled([
+        supabase
+          .from("profiles")
+          .select(
+            "birth_date, height_cm, weight_kg, dominant_hand, jersey_size, experience_years, medical_notes, member_code, avatar_url"
+          )
+          .eq("id", athleteId)
+          .maybeSingle(),
+        supabase
+          .from("attendance")
+          .select("session_number, status, created_at")
+          .eq("athlete_id", athleteId)
+          .order("session_number", { ascending: true }),
+        supabase
+          .from("home_drills")
+          .select(
+            "id, title, instructions, video_url, xp_reward, day_of_week, due_date_jalali, is_active"
+          )
+          .eq("is_active", true)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("athlete_drill_submissions")
+          .select("drill_id, status, created_at")
+          .eq("athlete_id", athleteId),
+        supabase
+          .from("athlete_measurements")
+          .select(
+            "id, height_cm, weight_kg, bmi, recorded_date_jalali, recorded_at"
+          )
+          .eq("athlete_id", athleteId)
+          .order("recorded_at", { ascending: false })
+          .limit(8),
+        supabase
+          .from("fitness_records")
+          .select("*")
+          .eq("athlete_id", athleteId)
+          .order("created_at", { ascending: false })
+          .limit(10),
+        supabase
+          .from("athlete_behavior_logs")
+          .select("*")
+          .eq("athlete_id", athleteId)
+          .order("created_at", { ascending: false })
+          .limit(10),
+      ]);
 
-      if (!profRes.error && profRes.data) {
-        const p = profRes.data as ProfileInfo;
+      const [profSettled, attSettled, drlSettled, subSettled, measSettled, fitSettled, behSettled] =
+        results;
+
+      if (profSettled.status === "fulfilled") {
+        const { data, error } = profSettled.value;
+        if (error) console.error("profiles error:", error);
+        const p = (data as ProfileInfo | null) ?? null;
         setMemberCode(
-          p.member_code || `KSR-${athleteId.slice(0, 6).toUpperCase()}`
+          p?.member_code || `KSR-${athleteId.slice(0, 6).toUpperCase()}`
         );
-        setAvatarUrl(p.avatar_url || null);
+        setAvatarUrl(p?.avatar_url || null);
         setInfoForm({
-          birth_date: p.birth_date || "",
-          height_cm: p.height_cm ? String(p.height_cm) : "",
-          weight_kg: p.weight_kg ? String(p.weight_kg) : "",
-          dominant_hand: p.dominant_hand || "راست‌دست",
-          jersey_size: p.jersey_size || "M",
-          experience_years: p.experience_years ? String(p.experience_years) : "",
-          medical_notes: p.medical_notes || "",
+          birth_date: p?.birth_date || "",
+          height_cm: p?.height_cm ? String(p.height_cm) : "",
+          weight_kg: p?.weight_kg ? String(p.weight_kg) : "",
+          dominant_hand: p?.dominant_hand || "راست‌دست",
+          jersey_size: p?.jersey_size || "M",
+          experience_years: p?.experience_years ? String(p.experience_years) : "",
+          medical_notes: p?.medical_notes || "",
         });
       }
 
-      if (!attRes.error && attRes.data) {
-        setAttendance(attRes.data as AttendanceRow[]);
+      if (attSettled.status === "fulfilled") {
+        if (attSettled.value.error) console.error("attendance error:", attSettled.value.error);
+        setAttendance((attSettled.value.data as AttendanceRow[]) || []);
       }
-      if (!drlRes.error && drlRes.data) {
-        setDrills(drlRes.data as DrillRow[]);
+
+      if (drlSettled.status === "fulfilled") {
+        if (drlSettled.value.error) console.error("home_drills error:", drlSettled.value.error);
+        setDrills((drlSettled.value.data as DrillRow[]) || []);
       }
-      if (!subRes.error && subRes.data) {
-        setSubmissions(subRes.data as DrillSubmissionRow[]);
+
+      if (subSettled.status === "fulfilled") {
+        if (subSettled.value.error)
+          console.error("athlete_drill_submissions error:", subSettled.value.error);
+        setSubmissions((subSettled.value.data as DrillSubmissionRow[]) || []);
       }
-      if (!measRes.error && measRes.data) {
-        setMeasurements(measRes.data as MeasurementRow[]);
+
+      if (measSettled.status === "fulfilled") {
+        if (measSettled.value.error)
+          console.error("athlete_measurements error:", measSettled.value.error);
+        setMeasurements((measSettled.value.data as MeasurementRow[]) || []);
       }
-      if (!fitRes.error && fitRes.data) {
-        setFitnessRecords(fitRes.data as GenericRecordRow[]);
+
+      if (fitSettled.status === "fulfilled") {
+        if (fitSettled.value.error)
+          console.error("fitness_records error:", fitSettled.value.error);
+        setFitnessRecords((fitSettled.value.data as GenericRecordRow[]) || []);
       }
-      if (!behRes.error && behRes.data) {
-        setBehaviorLogs(behRes.data as GenericRecordRow[]);
+
+      if (behSettled.status === "fulfilled") {
+        if (behSettled.value.error)
+          console.error("athlete_behavior_logs error:", behSettled.value.error);
+        setBehaviorLogs((behSettled.value.data as GenericRecordRow[]) || []);
       }
+    } catch (err) {
+      console.error("loadAll unexpected error:", err);
     } finally {
       setLoading(false);
     }
-  }
-
-  useEffect(() => {
-    if (athleteId) loadAll();
   }, [athleteId]);
 
-  // محاسبه مجموع XP
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
   const totalXp = useMemo(() => {
     const attXp = attendance.reduce((sum, a) => {
       if (a.status === "present") return sum + 15;
@@ -258,7 +282,6 @@ export default function AthleteReportCard({
     Math.round((totalXp / currentRank.next) * 100)
   );
 
-  // نقشه ۲۴ جلسه حضور و غیاب
   const attendanceBySession = useMemo(() => {
     const map: Record<number, AttendanceRow> = {};
     for (const row of attendance) {
@@ -305,7 +328,6 @@ export default function AthleteReportCard({
       return;
     }
 
-    // ثبت در تاریخچه رشد قد و وزن (BMI) در صورت وارد شدن قد یا وزن
     if (h || w) {
       const bmi =
         h && w && h > 0 ? Number((w / ((h / 100) * (h / 100))).toFixed(1)) : null;
@@ -344,7 +366,6 @@ export default function AthleteReportCard({
 
   return (
     <div className="space-y-4">
-      {/* ۱. کارت گرافیکی XP + کد عضویت */}
       <section className="rounded-2xl bg-gradient-to-l from-[#1E2226] via-[#262B30] to-[#991B1B] p-5 text-white shadow-md">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
@@ -381,7 +402,6 @@ export default function AthleteReportCard({
           </div>
         </div>
 
-        {/* نوار پیشرفت سطح */}
         <div className="mt-4 space-y-1.5">
           <div className="flex justify-between text-[11px] text-slate-300 font-bold">
             <span>پیشرفت تا سطح بعدی</span>
@@ -399,7 +419,6 @@ export default function AthleteReportCard({
         </div>
       </section>
 
-      {/* ۱.۵ کارت عضویت دیجیتال با QR، نمودار رشد قد/وزن و گزارش غیبت/آسیب‌دیدگی */}
       <AthleteExtrasPanel
         athleteId={athleteId}
         athleteName={athleteName}
@@ -408,10 +427,8 @@ export default function AthleteReportCard({
         levelTitle={currentRank.title}
       />
 
-      {/* ۱.۶ کتابخانه صوتی و تصویری اختصاصی بازیکن */}
       <AthleteMediaLibrary athleteId={athleteId} />
 
-      {/* ۲. شبکه ۲۴ خانه‌ای حضور و غیاب ترم */}
       <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
@@ -472,7 +489,6 @@ export default function AthleteReportCard({
         </div>
       </section>
 
-      {/* ۳. مشخصات فردی، فیزیکی و تاریخچه رشد قد و وزن (BMI) */}
       <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
         <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
           <Ruler className="h-4 w-4 text-[#E12626]" />
@@ -620,7 +636,6 @@ export default function AthleteReportCard({
           </button>
         </form>
 
-        {/* تاریخچه رشد قد و وزن */}
         {measurements.length > 0 && (
           <div className="pt-2 border-t border-slate-100 space-y-2">
             <div className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
@@ -647,7 +662,6 @@ export default function AthleteReportCard({
         )}
       </section>
 
-      {/* ۴. تکالیف خانگی هفتگی با تاریخ */}
       <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
         <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
           <Dumbbell className="h-4 w-4 text-amber-500" />
@@ -718,7 +732,6 @@ export default function AthleteReportCard({
         )}
       </section>
 
-      {/* ۵. رکوردهای آمادگی جسمانی و گزارش‌های رفتاری با تاریخ شمسی */}
       {(fitnessRecords.length > 0 || behaviorLogs.length > 0) && (
         <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
           <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
