@@ -9,3 +9,4 @@
    - `SUPABASE_SERVICE_ROLE_KEY` (از Supabase -> Project Settings -> API Keys)
    - `TELEGRAM_SYNC_SECRET` (یک رمز دلخواه برای امنیت وب‌هوک ربات تلگرام)
 4. روی **Deploy** کلیک کنید تا اپلیکیشن در کمتر از ۲ دقیقه آنلاین شود.
+
