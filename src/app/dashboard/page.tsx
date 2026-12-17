@@ -1,5 +1,6 @@
 "use client";
 
+import AdminSiteAssetsManager from "@/components/AdminSiteAssetsManager";
 import AthleteMediaLibrary from "@/components/AthleteMediaLibrary";
 import AthleteExtrasPanel from "@/components/AthleteExtrasPanel";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
