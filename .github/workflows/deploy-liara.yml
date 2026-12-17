@@ -21,6 +21,4 @@ jobs:
         run: npm install -g @liara/cli
 
       - name: Deploy to Liara
-        env:
-          LIARA_API_TOKEN: ${{ secrets.LIARA_API_TOKEN }}
-        run: liara deploy --app kasra-academy --platform next --port 3000 --detach
+        run: liara deploy --app kasra-academy --platform next --port 3000 --detach --api-token "${{ secrets.LIARA_API_TOKEN }}"
