@@ -59,6 +59,7 @@ export default function AthleteExtrasPanel({
 }: AthleteExtrasPanelProps) {
   const [measurements, setMeasurements] = useState<MeasurementRow[]>([]);
   const [reports, setReports] = useState<AbsenceReportRow[]>([]);
+  const [cardBgUrl, setCardBgUrl] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [reportType, setReportType] = useState<"absence" | "injury">("absence");
   const [sessionDate, setSessionDate] = useState(getTodayJalali());
@@ -72,7 +73,7 @@ export default function AthleteExtrasPanel({
 
   async function loadExtras() {
     if (!athleteId) return;
-    const [measRes, repRes] = await Promise.all([
+    const [measRes, repRes, settingsRes] = await Promise.all([
       supabase
         .from("athlete_measurements")
         .select("id, height_cm, weight_kg, bmi, recorded_date_jalali, recorded_at")
@@ -85,10 +86,20 @@ export default function AthleteExtrasPanel({
         .eq("athlete_id", athleteId)
         .order("created_at", { ascending: false })
         .limit(5),
+      supabase
+        .from("site_settings")
+        .select("member_card_bg_url")
+        .eq("id", 1)
+        .maybeSingle(),
     ]);
 
     if (measRes.data) setMeasurements(measRes.data as MeasurementRow[]);
     if (repRes.data) setReports(repRes.data as AbsenceReportRow[]);
+    if (!settingsRes.error && settingsRes.data?.member_card_bg_url) {
+      setCardBgUrl(settingsRes.data.member_card_bg_url);
+    } else {
+      setCardBgUrl(null);
+    }
   }
 
   async function handleSubmitReport(e: React.FormEvent) {
@@ -139,9 +150,20 @@ export default function AthleteExtrasPanel({
 
   return (
     <div className="space-y-4">
-      {/* کارت عضویت رسمی با QR */}
+      {/* کارت عضویت رسمی با QR و بک‌گراند داینامیک */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-bl from-slate-950 via-rose-950 to-slate-900 p-5 text-white shadow-lg border border-amber-400/30">
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+        {cardBgUrl && (
+          <>
+            <img
+              src={cardBgUrl}
+              alt="بک‌گراند کارت عضویت"
+              className="absolute inset-0 h-full w-full object-cover z-0"
+            />
+            <div className="absolute inset-0 bg-slate-950/65 z-0" />
+          </>
+        )}
+
+        <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             {avatarUrl ? (
               <img
