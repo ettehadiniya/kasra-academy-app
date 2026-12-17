@@ -19,6 +19,8 @@ import {
   CheckCircle2,
   X,
   Award,
+  Megaphone,
+  Lock,
 } from "lucide-react";
 
 interface BannerSlide {
@@ -52,8 +54,23 @@ interface SiteSettings {
   hall_address: string;
   instagram_handle: string;
   telegram_bot: string;
+  contact_phone: string;
+  telegram_url: string;
+  instagram_url: string;
   mid_banner_title: string;
   mid_banner_subtitle: string;
+  logo_url: string | null;
+  hero_bg_url: string | null;
+  promo_banner_url: string | null;
+  announcement_enabled: boolean;
+  announcement_text: string;
+  hero_badge: string;
+  hero_title: string;
+  hero_subtitle: string;
+  hero_cta_text: string;
+  hero_cta_link: string;
+  show_promo_banner: boolean;
+  registration_open: boolean;
 }
 
 const DEFAULT_BANNERS: BannerSlide[] = [
@@ -125,10 +142,25 @@ const DEFAULT_SETTINGS: SiteSettings = {
   hall_address: "نیشابور، سالن وکیلی ۹۹",
   instagram_handle: "@kasra_basketball",
   telegram_bot: "@kasraclub1_bot",
+  contact_phone: "",
+  telegram_url: "",
+  instagram_url: "",
   mid_banner_title:
     "کارت عضویت دیجیتال، کارنامه ۳۶۰ درجه و تمرینات اختصاصی هر بازیکن",
   mid_banner_subtitle:
     "وضعیت جلسات، تمرین‌های خانگی و آزمون‌ها در کارنامه هوشمند هر ورزشکار ثبت و پایش می‌شود.",
+  logo_url: null,
+  hero_bg_url: null,
+  promo_banner_url: null,
+  announcement_enabled: false,
+  announcement_text: "",
+  hero_badge: "",
+  hero_title: "",
+  hero_subtitle: "",
+  hero_cta_text: "",
+  hero_cta_link: "/register",
+  show_promo_banner: true,
+  registration_open: true,
 };
 
 type ModalType =
@@ -177,7 +209,7 @@ export default function HomePage() {
 
     async function loadDynamicSiteData() {
       try {
-        const [bRes, cRes, coRes, sRes] = await Promise.all([
+        const [bRes, cRes, coRes, acadRes, siteRes] = await Promise.all([
           supabase
             .from("home_banners")
             .select("id, badge, title, subtitle, cta_text, cta_action, gradient, is_active")
@@ -194,6 +226,7 @@ export default function HomePage() {
             .eq("is_active", true)
             .order("sort_order", { ascending: true }),
           supabase.from("academy_settings").select("*").eq("id", 1).maybeSingle(),
+          supabase.from("site_settings").select("*").eq("id", 1).maybeSingle(),
         ]);
 
         if (!mounted) return;
@@ -244,19 +277,49 @@ export default function HomePage() {
           }
         }
 
-        if (!sRes.error && sRes.data) {
+        const acad = !acadRes.error ? acadRes.data : null;
+        const site = !siteRes.error ? siteRes.data : null;
+
+        if (acad || site) {
           setSettings({
-            academy_title: sRes.data.academy_title || DEFAULT_SETTINGS.academy_title,
+            academy_title:
+              site?.hero_title ||
+              acad?.academy_title ||
+              DEFAULT_SETTINGS.academy_title,
             established_year:
-              sRes.data.established_year || DEFAULT_SETTINGS.established_year,
-            hall_address: sRes.data.hall_address || DEFAULT_SETTINGS.hall_address,
+              acad?.established_year || DEFAULT_SETTINGS.established_year,
+            hall_address:
+              site?.gym_address ||
+              acad?.hall_address ||
+              DEFAULT_SETTINGS.hall_address,
             instagram_handle:
-              sRes.data.instagram_handle || DEFAULT_SETTINGS.instagram_handle,
-            telegram_bot: sRes.data.telegram_bot || DEFAULT_SETTINGS.telegram_bot,
+              acad?.instagram_handle || DEFAULT_SETTINGS.instagram_handle,
+            telegram_bot: acad?.telegram_bot || DEFAULT_SETTINGS.telegram_bot,
+            contact_phone: site?.contact_phone || "",
+            telegram_url: site?.telegram_url || "",
+            instagram_url: site?.instagram_url || "",
             mid_banner_title:
-              sRes.data.mid_banner_title || DEFAULT_SETTINGS.mid_banner_title,
+              acad?.mid_banner_title || DEFAULT_SETTINGS.mid_banner_title,
             mid_banner_subtitle:
-              sRes.data.mid_banner_subtitle || DEFAULT_SETTINGS.mid_banner_subtitle,
+              acad?.mid_banner_subtitle || DEFAULT_SETTINGS.mid_banner_subtitle,
+            logo_url: site?.logo_url || null,
+            hero_bg_url: site?.hero_bg_url || null,
+            promo_banner_url: site?.promo_banner_url || null,
+            announcement_enabled: Boolean(site?.announcement_enabled),
+            announcement_text: site?.announcement_text || "",
+            hero_badge: site?.hero_badge || "",
+            hero_title: site?.hero_title || "",
+            hero_subtitle: site?.hero_subtitle || "",
+            hero_cta_text: site?.hero_cta_text || "",
+            hero_cta_link: site?.hero_cta_link || "/register",
+            show_promo_banner:
+              site?.show_promo_banner !== undefined
+                ? Boolean(site.show_promo_banner)
+                : true,
+            registration_open:
+              site?.registration_open !== undefined
+                ? Boolean(site.registration_open)
+                : true,
           });
         }
       } catch {
@@ -279,6 +342,17 @@ export default function HomePage() {
     }, 5000);
     return () => clearInterval(timer);
   }, [isPaused, activeBanners.length]);
+
+  function handleCtaTrigger(action: "register" | "classes" | "stars") {
+    if (action === "register") {
+      if (!settings.registration_open) {
+        setActiveModal("contact");
+        return;
+      }
+      setRegDone(false);
+    }
+    setActiveModal(action);
+  }
 
   async function handleVerifyCard(e: React.FormEvent) {
     e.preventDefault();
@@ -320,15 +394,49 @@ export default function HomePage() {
   const safeSlideIndex = activeSlide % activeBanners.length;
   const currentBanner = activeBanners[safeSlideIndex] ?? DEFAULT_BANNERS[0];
 
+  const displayBadge =
+    safeSlideIndex === 0 && settings.hero_badge
+      ? settings.hero_badge
+      : currentBanner.badge;
+  const displayTitle =
+    safeSlideIndex === 0 && settings.hero_title
+      ? settings.hero_title
+      : currentBanner.title;
+  const displaySubtitle =
+    safeSlideIndex === 0 && settings.hero_subtitle
+      ? settings.hero_subtitle
+      : currentBanner.subtitle;
+  const displayCtaText = !settings.registration_open && currentBanner.ctaAction === "register"
+    ? "ثبت‌نام موقتاً بسته است • تماس با مدیریت"
+    : safeSlideIndex === 0 && settings.hero_cta_text
+    ? settings.hero_cta_text
+    : currentBanner.ctaText;
+
   return (
     <div dir="rtl" className="min-h-screen bg-[#F3F4F6] text-[#1F2429] flex flex-col">
+      {/* نوار اطلاع‌رسانی فوری بالای سایت */}
+      {settings.announcement_enabled && settings.announcement_text.trim() && (
+        <div className="bg-amber-400 text-slate-950 px-4 py-2 text-center text-xs font-black flex items-center justify-center gap-2 shadow-sm">
+          <Megaphone className="h-4 w-4 shrink-0 text-rose-900" />
+          <span>{settings.announcement_text}</span>
+        </div>
+      )}
+
       {/* هدر اصلی — تنها محل دکمه ورود به پنل */}
       <header className="sticky top-0 z-40 bg-[#262B30] text-white border-b-2 border-[#E12626] shadow-md">
         <div className="mx-auto max-w-6xl px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="h-11 w-11 rounded-2xl bg-[#E12626] flex items-center justify-center font-black text-lg text-white shadow-inner border border-white/20">
-              ۱۰
-            </div>
+            {settings.logo_url ? (
+              <img
+                src={settings.logo_url}
+                alt={settings.academy_title}
+                className="h-11 w-11 rounded-2xl object-contain bg-white/10 p-1 border border-white/20 shadow-inner shrink-0"
+              />
+            ) : (
+              <div className="h-11 w-11 rounded-2xl bg-[#E12626] flex items-center justify-center font-black text-lg text-white shadow-inner border border-white/20 shrink-0">
+                ۱۰
+              </div>
+            )}
             <div>
               <div className="text-sm sm:text-base font-black tracking-tight">
                 {settings.academy_title}
@@ -340,17 +448,21 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setRegDone(false);
-                setActiveModal("register");
-              }}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-[#E12626] hover:bg-red-700 text-white px-3.5 py-2 text-xs font-black transition shadow-sm"
-            >
-              <UserPlus className="h-4 w-4" />
-              <span>ثبت‌نام آنلاین</span>
-            </button>
+            {settings.registration_open ? (
+              <button
+                type="button"
+                onClick={() => handleCtaTrigger("register")}
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-[#E12626] hover:bg-red-700 text-white px-3.5 py-2 text-xs font-black transition shadow-sm"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>ثبت‌نام آنلاین</span>
+              </button>
+            ) : (
+              <span className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-white/10 text-amber-200 px-3 py-2 text-xs font-bold border border-white/15">
+                <Lock className="h-3.5 w-3.5" />
+                <span>ثبت‌نام بسته</span>
+              </span>
+            )}
 
             <Link
               href="/login"
@@ -364,41 +476,71 @@ export default function HomePage() {
       </header>
 
       <main className="mx-auto w-full max-w-6xl px-4 py-5 space-y-6 flex-1">
-        {/* اسلایدر بنرهای تبلیغاتی متحرک */}
+        {/* اسلایدر بنرهای تبلیغاتی متحرک با پشتیبانی از عکس پس‌زمینه هدر */}
         <section
           onMouseEnter={() => setIsPaused(true)}
           onMouseLeave={() => setIsPaused(false)}
           className={`relative overflow-hidden rounded-3xl bg-gradient-to-l ${currentBanner.gradient} text-white p-6 sm:p-9 shadow-lg border border-white/10 transition-all duration-500`}
         >
+          {settings.hero_bg_url && (
+            <>
+              <img
+                src={settings.hero_bg_url}
+                alt={displayTitle}
+                className="absolute inset-0 h-full w-full object-cover z-0"
+              />
+              <div className="absolute inset-0 bg-gradient-to-l from-slate-950/85 via-slate-950/65 to-rose-950/55 z-0" />
+            </>
+          )}
+
           <div className="relative z-10 max-w-2xl space-y-3.5">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E12626] px-3.5 py-1 text-[11px] font-black text-white shadow">
               <Sparkles className="h-3.5 w-3.5 text-amber-200" />
-              <span>{currentBanner.badge}</span>
+              <span>{displayBadge}</span>
             </span>
 
             <h1 className="text-xl sm:text-3xl font-black leading-snug">
-              {currentBanner.title}
+              {displayTitle}
             </h1>
 
             <p className="text-xs sm:text-sm text-slate-200 leading-6">
-              {currentBanner.subtitle}
+              {displaySubtitle}
             </p>
 
             <div className="pt-2 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setRegDone(false);
-                  setActiveModal(currentBanner.ctaAction);
-                }}
-                className="rounded-xl bg-[#E12626] hover:bg-red-700 text-white px-5 py-2.5 text-xs sm:text-sm font-black shadow-md transition"
-              >
-                {currentBanner.ctaText}
-              </button>
+              {safeSlideIndex === 0 &&
+              settings.hero_cta_link &&
+              settings.hero_cta_link !== "/register" &&
+              settings.registration_open ? (
+                <a
+                  href={settings.hero_cta_link}
+                  target={
+                    settings.hero_cta_link.startsWith("http")
+                      ? "_blank"
+                      : undefined
+                  }
+                  rel={
+                    settings.hero_cta_link.startsWith("http")
+                      ? "noopener noreferrer"
+                      : undefined
+                  }
+                  className="rounded-xl bg-[#E12626] hover:bg-red-700 text-white px-5 py-2.5 text-xs sm:text-sm font-black shadow-md transition inline-block"
+                >
+                  {displayCtaText}
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleCtaTrigger(currentBanner.ctaAction)}
+                  className="rounded-xl bg-[#E12626] hover:bg-red-700 text-white px-5 py-2.5 text-xs sm:text-sm font-black shadow-md transition"
+                >
+                  {displayCtaText}
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="mt-6 flex items-center justify-between">
+          <div className="relative z-10 mt-6 flex items-center justify-between">
             <div className="flex items-center gap-2">
               {activeBanners.map((slide, idx) => (
                 <button
@@ -422,7 +564,8 @@ export default function HomePage() {
                   aria-label="بنر قبلی"
                   onClick={() =>
                     setActiveSlide(
-                      (prev) => (prev - 1 + activeBanners.length) % activeBanners.length
+                      (prev) =>
+                        (prev - 1 + activeBanners.length) % activeBanners.length
                     )
                   }
                   className="rounded-xl bg-white/10 hover:bg-white/20 p-2 text-white transition"
@@ -452,17 +595,18 @@ export default function HomePage() {
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             <button
               type="button"
-              onClick={() => {
-                setRegDone(false);
-                setActiveModal("register");
-              }}
+              onClick={() => handleCtaTrigger("register")}
               className="group rounded-2xl bg-white p-4 text-right border border-slate-200 hover:border-[#E12626] shadow-sm hover:shadow transition space-y-2"
             >
               <div className="h-10 w-10 rounded-xl bg-red-50 text-[#E12626] group-hover:bg-[#E12626] group-hover:text-white flex items-center justify-center transition">
                 <UserPlus className="h-5 w-5" />
               </div>
-              <div className="text-xs font-black text-[#262B30]">ثبت‌نام ترم</div>
-              <div className="text-[11px] text-slate-500">تعیین سطح رایگان</div>
+              <div className="text-xs font-black text-[#262B30]">
+                {settings.registration_open ? "ثبت‌نام ترم" : "ثبت‌نام بسته"}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {settings.registration_open ? "تعیین سطح رایگان" : "تماس با مدیریت"}
+              </div>
             </button>
 
             <button
@@ -530,30 +674,42 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* بنر اطلاع‌رسانی میانی سامانه */}
-        <section className="rounded-3xl bg-[#262B30] text-white p-5 sm:p-6 border-r-4 border-[#E12626] flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-          <div className="space-y-1">
-            <span className="text-[11px] font-black text-amber-300">
-              پلتفرم هوشمند {settings.academy_title} • {settings.hall_address}
-            </span>
-            <h3 className="text-base sm:text-lg font-black">
-              {settings.mid_banner_title}
-            </h3>
-            <p className="text-xs text-slate-300">
-              {settings.mid_banner_subtitle}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setRegDone(false);
-              setActiveModal("register");
-            }}
-            className="shrink-0 rounded-xl bg-[#E12626] hover:bg-red-700 text-white px-5 py-2.5 text-xs font-black text-center transition"
-          >
-            رزرو جلسه تعیین سطح
-          </button>
-        </section>
+        {/* بنر اطلاع‌رسانی میانی سامانه با پشتیبانی از عکس بنر */}
+        {settings.show_promo_banner && (
+          <section className="relative overflow-hidden rounded-3xl bg-[#262B30] text-white p-5 sm:p-6 border-r-4 border-[#E12626] flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+            {settings.promo_banner_url && (
+              <>
+                <img
+                  src={settings.promo_banner_url}
+                  alt={settings.mid_banner_title}
+                  className="absolute inset-0 h-full w-full object-cover z-0"
+                />
+                <div className="absolute inset-0 bg-slate-950/75 z-0" />
+              </>
+            )}
+
+            <div className="relative z-10 space-y-1">
+              <span className="text-[11px] font-black text-amber-300">
+                پلتفرم هوشمند {settings.academy_title} • {settings.hall_address}
+              </span>
+              <h3 className="text-base sm:text-lg font-black">
+                {settings.mid_banner_title}
+              </h3>
+              <p className="text-xs text-slate-300">
+                {settings.mid_banner_subtitle}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleCtaTrigger("register")}
+              className="relative z-10 shrink-0 rounded-xl bg-[#E12626] hover:bg-red-700 text-white px-5 py-2.5 text-xs font-black text-center transition"
+            >
+              {settings.registration_open
+                ? "رزرو جلسه تعیین سطح"
+                : "تماس با آکادمی"}
+            </button>
+          </section>
+        )}
 
         {/* بخش کادر فنی با آواتار */}
         <section id="coaches" className="space-y-3">
@@ -606,16 +762,16 @@ export default function HomePage() {
               <MessageSquare className="h-5 w-5 text-[#E12626] shrink-0" />
               <div>
                 <div className="text-xs font-black text-white">ارسال پیام به مدیریت</div>
-                <div className="text-[11px] text-slate-400">انتقادات، پیشنهادات و هماهنگی</div>
+                <div className="text-[11px] text-slate-400">
+                  انتقادات، پیشنهادات و هماهنگی
+                  {settings.contact_phone ? ` • ${settings.contact_phone}` : ""}
+                </div>
               </div>
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                setRegDone(false);
-                setActiveModal("register");
-              }}
+              onClick={() => handleCtaTrigger("register")}
               className="rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 p-3.5 text-right flex items-center gap-3 transition"
             >
               <Phone className="h-5 w-5 text-emerald-400 shrink-0" />
@@ -632,7 +788,31 @@ export default function HomePage() {
               <span>{settings.hall_address} • {settings.academy_title}</span>
             </div>
             <div>
-              اینستاگرام: {settings.instagram_handle} • تلگرام: {settings.telegram_bot}
+              {settings.instagram_url ? (
+                <a
+                  href={settings.instagram_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-white underline-offset-4 hover:underline"
+                >
+                  اینستاگرام: {settings.instagram_handle}
+                </a>
+              ) : (
+                <span>اینستاگرام: {settings.instagram_handle}</span>
+              )}
+              {" • "}
+              {settings.telegram_url ? (
+                <a
+                  href={settings.telegram_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-white underline-offset-4 hover:underline"
+                >
+                  تلگرام: {settings.telegram_bot}
+                </a>
+              ) : (
+                <span>تلگرام: {settings.telegram_bot}</span>
+              )}
             </div>
           </div>
         </div>
@@ -827,6 +1007,11 @@ export default function HomePage() {
                   <strong className="text-[#E12626]">{settings.telegram_bot}</strong> یا اینستاگرام{" "}
                   <strong className="text-[#262B30]">{settings.instagram_handle}</strong> پیام ارسال کنید.
                 </p>
+                {settings.contact_phone && (
+                  <p className="text-xs font-bold text-slate-800">
+                    شماره تماس: <span dir="ltr">{settings.contact_phone}</span>
+                  </p>
+                )}
                 <p className="text-[11px] text-slate-500">
                   آدرس سالن: {settings.hall_address}
                 </p>
