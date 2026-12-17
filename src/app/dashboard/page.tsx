@@ -165,7 +165,6 @@ export default function DashboardPage() {
 
   return (
     <div dir="rtl" className="min-h-screen bg-[#F3F4F6] text-[#1F2429]">
-      {/* نوار بالای داشبورد */}
       <header className="sticky top-0 z-30 bg-[#262B30] text-white border-b-2 border-[#E12626] shadow-sm">
         <div className="mx-auto max-w-6xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -199,7 +198,6 @@ export default function DashboardPage() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-5 space-y-5">
-        {/* تب‌های مدیریت برای مدیر */}
         {isAdmin && (
           <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-2 border border-slate-200 shadow-sm">
             <button
@@ -230,12 +228,10 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* بخش تنظیمات سایت مخصوص مدیر */}
         {isAdmin && activeTab === "site_settings" ? (
           <AdminSiteAssetsManager />
         ) : (
           <>
-            {/* انتخابگر ورزشکار برای مدیر و مربی */}
             {isStaff && athletes.length > 0 && (
               <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
