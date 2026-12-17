@@ -1,6 +1,5 @@
 "use client";
 
-import AdminSiteAssetsManager from "@/components/AdminSiteAssetsManager";
 import AthleteMediaLibrary from "@/components/AthleteMediaLibrary";
 import AthleteExtrasPanel from "@/components/AthleteExtrasPanel";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -21,7 +20,7 @@ import {
 
 interface AthleteReportCardProps {
   athleteId: string;
-  athleteName: string;
+  athleteName?: string;
   isAthleteView?: boolean;
 }
 
@@ -108,7 +107,7 @@ function toEnglishDigits(str: string): string {
 
 export default function AthleteReportCard({
   athleteId,
-  athleteName,
+  athleteName = "ورزشکار",
   isAthleteView = false,
 }: AthleteReportCardProps) {
   const [loading, setLoading] = useState(true);
@@ -120,6 +119,9 @@ export default function AthleteReportCard({
   const [behaviorLogs, setBehaviorLogs] = useState<GenericRecordRow[]>([]);
   const [memberCode, setMemberCode] = useState<string>("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+
+  const safeName = (athleteName || "ورزشکار").trim() || "ورزشکار";
+  const safeInitial = safeName.charAt(0) || "ک";
 
   const [infoForm, setInfoForm] = useState({
     birth_date: "",
@@ -188,8 +190,15 @@ export default function AthleteReportCard({
           .limit(10),
       ]);
 
-      const [profSettled, attSettled, drlSettled, subSettled, measSettled, fitSettled, behSettled] =
-        results;
+      const [
+        profSettled,
+        attSettled,
+        drlSettled,
+        subSettled,
+        measSettled,
+        fitSettled,
+        behSettled,
+      ] = results;
 
       if (profSettled.status === "fulfilled") {
         const { data, error } = profSettled.value;
@@ -211,12 +220,14 @@ export default function AthleteReportCard({
       }
 
       if (attSettled.status === "fulfilled") {
-        if (attSettled.value.error) console.error("attendance error:", attSettled.value.error);
+        if (attSettled.value.error)
+          console.error("attendance error:", attSettled.value.error);
         setAttendance((attSettled.value.data as AttendanceRow[]) || []);
       }
 
       if (drlSettled.status === "fulfilled") {
-        if (drlSettled.value.error) console.error("home_drills error:", drlSettled.value.error);
+        if (drlSettled.value.error)
+          console.error("home_drills error:", drlSettled.value.error);
         setDrills((drlSettled.value.data as DrillRow[]) || []);
       }
 
@@ -360,7 +371,7 @@ export default function AthleteReportCard({
   if (loading) {
     return (
       <div className="rounded-2xl bg-white p-5 border border-slate-200 text-xs font-bold text-slate-500 text-center">
-        در حال بارگذاری کارنامه ۳۶۰ درجه {athleteName}...
+        در حال بارگذاری کارنامه ۳۶۰ درجه {safeName}...
       </div>
     );
   }
@@ -373,12 +384,12 @@ export default function AthleteReportCard({
             {avatarUrl ? (
               <img
                 src={avatarUrl}
-                alt={athleteName}
+                alt={safeName}
                 className="h-16 w-16 rounded-2xl object-cover border-2 border-amber-300 shadow"
               />
             ) : (
               <div className="h-16 w-16 rounded-2xl bg-white/10 border border-amber-300/50 flex items-center justify-center text-2xl font-black text-amber-300">
-                {athleteName.charAt(0)}
+                {safeInitial}
               </div>
             )}
             <div>
@@ -386,7 +397,7 @@ export default function AthleteReportCard({
                 <IdCard className="h-3.5 w-3.5" />
                 <span>کد عضویت: {memberCode}</span>
               </div>
-              <h3 className="mt-1 text-base font-black">{athleteName}</h3>
+              <h3 className="mt-1 text-base font-black">{safeName}</h3>
               <p className="text-[11px] text-slate-300">{currentRank.title}</p>
             </div>
           </div>
@@ -422,7 +433,7 @@ export default function AthleteReportCard({
 
       <AthleteExtrasPanel
         athleteId={athleteId}
-        athleteName={athleteName}
+        athleteName={safeName}
         memberCode={memberCode}
         avatarUrl={avatarUrl}
         levelTitle={currentRank.title}
