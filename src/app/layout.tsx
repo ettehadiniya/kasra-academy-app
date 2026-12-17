@@ -36,9 +36,9 @@ export const metadata: Metadata = {
   },
   manifest: "/manifest.json",
   icons: {
-    icon: "/kasra-icon.jpg?v=2",
-    shortcut: "/kasra-icon.jpg?v=2",
-    apple: "/kasra-icon.jpg?v=2",
+  icon: "/kasra-icon.jpeg?v=2",
+  shortcut: "/kasra-icon.jpeg?v=2",
+  apple: "/kasra-icon.jpeg?v=2",
   },
 };
 
