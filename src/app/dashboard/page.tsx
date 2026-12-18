@@ -1,5 +1,6 @@
 "use client";
 
+import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
 import AdminProfileModulesControl from "@/components/AdminProfileModulesControl";
 import AdminInsuranceAlert from "@/components/AdminInsuranceAlert";
 import TuitionDebtorsList from "@/components/TuitionDebtorsList";
@@ -183,6 +184,10 @@ function UserAvatar({
 
 export default function DashboardPage() {
   const router = useRouter();
+  const [selectedAthlete, setSelectedAthlete] = useState<{
+  id: string;
+  name: string;
+} | null>(null);
   const [user, setUser] = useState<UserSession | null>(null);
   const [classSummary, setClassSummary] = useState<ClassFinanceRow[]>([]);
   const [placements, setPlacements] = useState<PlacementRow[]>([]);
@@ -960,7 +965,7 @@ export default function DashboardPage() {
           </>
         )}
 
-        {/* نمای مربی سالن */}
+       {/* نمای مربی سالن */}
         {user.role === "coach" && (
           <div className="space-y-4">
             <Link
@@ -1041,20 +1046,44 @@ export default function DashboardPage() {
                             className="h-10 w-10 rounded-full object-cover border border-slate-200"
                           />
                           <div>
-                            <div className="text-sm font-bold text-slate-900">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelectedAthlete({
+                                  id: b.athlete_id,
+                                  name: b.full_name,
+                                })
+                              }
+                              className="text-right text-sm font-bold text-slate-900 hover:text-rose-800 hover:underline transition"
+                            >
                               {b.full_name}
-                            </div>
+                            </button>
                             <div className="text-[11px] text-slate-500">
                               کد {b.class_code} | امتیاز کل: {b.current_overall_rating}
                             </div>
                           </div>
                         </div>
-                        {b.readiness_status !== "optimal" && (
-                          <span className="flex items-center gap-1 rounded-lg bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-800">
-                            <AlertCircle className="h-3 w-3" />
-                            هشدار فشار تمرینی
-                          </span>
-                        )}
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedAthlete({
+                                id: b.athlete_id,
+                                name: b.full_name,
+                              })
+                            }
+                            className="rounded-lg bg-slate-100 hover:bg-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 transition"
+                          >
+                            پرونده
+                          </button>
+                          {b.readiness_status !== "optimal" && (
+                            <span className="flex items-center gap-1 rounded-lg bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-800">
+                              <AlertCircle className="h-3 w-3" />
+                              هشدار فشار تمرینی
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <div className="mt-2.5 grid grid-cols-3 gap-2">
                         <button
@@ -1081,6 +1110,31 @@ export default function DashboardPage() {
                 </div>
               )}
             </section>
+
+            {/* پنجره بازشونده پروفایل استاندارد بازیکن برای مربی */}
+            {selectedAthlete && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+                <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-slate-50 p-4 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                    <h3 className="text-sm sm:text-base font-black text-slate-900">
+                      پرونده استاندارد بازیکن: {selectedAthlete.name}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAthlete(null)}
+                      className="rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 px-3 py-1.5 text-xs font-bold transition"
+                    >
+                      بستن ✕
+                    </button>
+                  </div>
+
+                  <AthleteAdvancedProfile
+                    athleteId={selectedAthlete.id}
+                    viewerRole="coach"
+                  />
+                </div>
+              </div>
+            )}
           </div>
         )}
 
