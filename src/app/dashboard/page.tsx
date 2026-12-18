@@ -1,5 +1,6 @@
 "use client";
 
+import AdminInsuranceAlert from "@/components/AdminInsuranceAlert";
 import TuitionDebtorsList from "@/components/TuitionDebtorsList";
 import TuitionReminderButtons from "@/components/TuitionReminderButtons";
 import ChangePasswordCard from "@/components/ChangePasswordCard";
