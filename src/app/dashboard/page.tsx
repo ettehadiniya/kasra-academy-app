@@ -1172,6 +1172,7 @@ export default function DashboardPage() {
                   <AthleteReportCard
                     athleteId={child.athlete_id}
                     athleteName={child.athlete_name}
+                    viewerRole="parent"
                     isAthleteView={false}
                   />
                 </div>
@@ -1186,6 +1187,7 @@ export default function DashboardPage() {
             athleteId={user.id}
             athleteName={user.full_name}
             isAthleteView={true}
+            viewerRole="athlete"
           />
         )}
 
