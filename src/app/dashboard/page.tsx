@@ -19,6 +19,8 @@ interface UserProfile {
   full_name: string | null;
   role: string | null;
   member_code?: string | null;
+  username?: string | null;
+  phone?: string | null;
 }
 
 interface AthleteOption {
@@ -27,13 +29,28 @@ interface AthleteOption {
   member_code?: string | null;
 }
 
+function pickString(
+  obj: Record<string, unknown> | null,
+  keys: string[]
+): string | null {
+  if (!obj) return null;
+  for (const key of keys) {
+    const val = obj[key];
+    if (typeof val === "string" && val.trim()) return val.trim();
+    if (typeof val === "number") return String(val);
+  }
+  return null;
+}
+
 export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [athletes, setAthletes] = useState<AthleteOption[]>([]);
   const [selectedAthleteId, setSelectedAthleteId] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState("");
-  const [activeTab, setActiveTab] = useState<"report" | "site_settings">("report");
+  const [activeTab, setActiveTab] = useState<"report" | "site_settings">(
+    "report"
+  );
 
   useEffect(() => {
     let active = true;
@@ -41,35 +58,108 @@ export default function DashboardPage() {
     async function initDashboard() {
       setLoading(true);
       try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        // ۱. خواندن نشست کاربر از localStorage با پشتیبانی از تمام نام‌های فیلد RPC
+        let storedObj: Record<string, unknown> | null = null;
+        try {
+          const raw = localStorage.getItem("kasra_user");
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") {
+              storedObj = parsed as Record<string, unknown>;
+            }
+          }
+        } catch {
+          storedObj = null;
+        }
 
-        if (!user) {
+        let userId = pickString(storedObj, [
+          "id",
+          "user_id",
+          "profile_id",
+          "member_id",
+          "athlete_id",
+          "uid",
+        ]);
+        const storedUsername = pickString(storedObj, ["username", "user_name"]);
+        const storedPhone = pickString(storedObj, ["phone", "mobile"]);
+        const storedName = pickString(storedObj, ["full_name", "name"]);
+        const storedRole = pickString(storedObj, ["role", "user_role"]);
+        const storedMemberCode = pickString(storedObj, ["member_code"]);
+
+        // ۲. اگر id نبود ولی username یا phone داشت، از جدول profiles پیدا کن
+        let profile: UserProfile | null = null;
+        if (!userId && (storedUsername || storedPhone)) {
+          const filters: string[] = [];
+          if (storedUsername) filters.push(`username.eq.${storedUsername}`);
+          if (storedPhone) filters.push(`phone.eq.${storedPhone}`);
+
+          const { data } = await supabase
+            .from("profiles")
+            .select("id, full_name, role, member_code, username, phone")
+            .or(filters.join(","))
+            .maybeSingle();
+
+          if (data) {
+            profile = data as UserProfile;
+            userId = data.id;
+          }
+        }
+
+        // ۳. پشتیبان: بررسی نشست Supabase Auth
+        if (!userId) {
+          const {
+            data: { user },
+          } = await supabase.auth.getUser();
+          if (user) {
+            userId = user.id;
+          }
+        }
+
+        if (!userId) {
           if (active) setLoading(false);
           return;
         }
 
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("id, full_name, role, member_code")
-          .eq("id", user.id)
-          .maybeSingle();
+        // ۴. دریافت اطلاعات به‌روز پروفایل از دیتابیس (اگر در مرحله ۲ نگرفته باشیم)
+        if (!profile) {
+          const { data } = await supabase
+            .from("profiles")
+            .select("id, full_name, role, member_code, username, phone")
+            .eq("id", userId)
+            .maybeSingle();
+          if (data) profile = data as UserProfile;
+        }
 
-        const resolvedRole = profile?.role || "athlete";
+        const resolvedRole = (
+          profile?.role ||
+          storedRole ||
+          "athlete"
+        ).toLowerCase();
+
         const resolvedName =
-          profile?.full_name || user.email || "کاربر آکادمی";
+          profile?.full_name ||
+          storedName ||
+          profile?.username ||
+          storedUsername ||
+          "کاربر آکادمی";
 
         if (!active) return;
 
         setUserProfile({
-          id: user.id,
+          id: userId,
           full_name: resolvedName,
           role: resolvedRole,
-          member_code: profile?.member_code || null,
+          member_code: profile?.member_code || storedMemberCode || null,
+          username: profile?.username || storedUsername || null,
+          phone: profile?.phone || storedPhone || null,
         });
 
-        if (resolvedRole === "admin" || resolvedRole === "coach") {
+        const isStaffRole =
+          resolvedRole === "admin" ||
+          resolvedRole === "manager" ||
+          resolvedRole === "coach";
+
+        if (isStaffRole) {
           const { data: athleteRows } = await supabase
             .from("profiles")
             .select("id, full_name, member_code")
@@ -79,10 +169,10 @@ export default function DashboardPage() {
             setAthletes(athleteRows);
             setSelectedAthleteId(athleteRows[0].id);
           } else if (active) {
-            setSelectedAthleteId(user.id);
+            setSelectedAthleteId(userId);
           }
         } else {
-          setSelectedAthleteId(user.id);
+          setSelectedAthleteId(userId);
         }
       } catch (err) {
         console.error("Dashboard init error:", err);
@@ -98,7 +188,12 @@ export default function DashboardPage() {
   }, []);
 
   async function handleSignOut() {
-    await supabase.auth.signOut();
+    try {
+      localStorage.removeItem("kasra_user");
+    } catch {
+      // ignore storage errors
+    }
+    await supabase.auth.signOut().catch(() => {});
     window.location.href = "/login";
   }
 
@@ -145,7 +240,8 @@ export default function DashboardPage() {
     );
   }
 
-  const isAdmin = userProfile.role === "admin";
+  const isAdmin =
+    userProfile.role === "admin" || userProfile.role === "manager";
   const isStaff = isAdmin || userProfile.role === "coach";
 
   const filteredAthletes = athletes.filter((a) => {
@@ -158,7 +254,9 @@ export default function DashboardPage() {
   });
 
   const selectedAthlete = athletes.find((a) => a.id === selectedAthleteId);
-  const targetAthleteId = isStaff ? selectedAthleteId || userProfile.id : userProfile.id;
+  const targetAthleteId = isStaff
+    ? selectedAthleteId || userProfile.id
+    : userProfile.id;
   const targetAthleteName = isStaff
     ? selectedAthlete?.full_name || userProfile.full_name || "ورزشکار"
     : userProfile.full_name || "ورزشکار";
