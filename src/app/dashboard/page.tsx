@@ -1,5 +1,6 @@
 "use client";
 
+import AdminProfileModulesControl from "@/components/AdminProfileModulesControl";
 import AdminInsuranceAlert from "@/components/AdminInsuranceAlert";
 import TuitionDebtorsList from "@/components/TuitionDebtorsList";
 import TuitionReminderButtons from "@/components/TuitionReminderButtons";
@@ -35,6 +36,7 @@ import {
   CreditCard,
   ExternalLink,
   Image as ImageIcon,
+  Sliders,
 } from "lucide-react";
 
 type UserSession = {
@@ -192,6 +194,7 @@ export default function DashboardPage() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [uploadingSelfAvatar, setUploadingSelfAvatar] = useState(false);
   const [showSiteAssets, setShowSiteAssets] = useState(false);
+  const [showProfileModules, setShowProfileModules] = useState(false);
 
   useEffect(() => {
     try {
@@ -719,6 +722,27 @@ export default function DashboardPage() {
                 </button>
               </div>
               {showSiteAssets && <AdminSiteAssetsManager />}
+            </section>
+            {/* دکمه باز و بسته کردن کنترل ماژول‌های پروفایل استاندارد بازیکن */}
+            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Sliders className="h-4 w-4 text-rose-800" />
+                  <h2 className="text-sm font-extrabold text-slate-900">
+                    کنترل ماژول‌های پروفایل استاندارد (ورزشکار، والدین، مربی)
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowProfileModules((prev) => !prev)}
+                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition"
+                >
+                  {showProfileModules
+                    ? "بستن تنظیمات ماژول‌ها"
+                    : "باز کردن تنظیمات ماژول‌های پروفایل"}
+                </button>
+              </div>
+              {showProfileModules && <AdminProfileModulesControl />}
             </section>
 
             {/* لیست بدهکاران شهریه و ارسال سریع پیامک یادآوری */}
