@@ -722,6 +722,7 @@ export default function DashboardPage() {
             </section>
 
             {/* لیست بدهکاران شهریه و ارسال سریع پیامک یادآوری */}
+            <AdminInsuranceAlert />
             <TuitionDebtorsList />
 
             {/* رسیدها و پرداخت‌های شهریه در انتظار تأیید */}
