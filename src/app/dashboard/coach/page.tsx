@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import {
@@ -16,6 +16,7 @@ import {
   UserX,
   HeartPulse,
   Sparkles,
+  CalendarDays,
 } from "lucide-react";
 
 type ClassRow = {
@@ -43,6 +44,11 @@ type FitnessTest = {
   better_direction: "higher" | "lower";
 };
 
+interface OfficialSessionSchedule {
+  session_date_jalali: string;
+  topic_hint: string | null;
+}
+
 const BEHAVIOR_TAGS = [
   { type: "positive", label: "کار تیمی عالی" },
   { type: "positive", label: "تمرکز و نظم بالا" },
@@ -62,6 +68,7 @@ export default function CoachPanelPage() {
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [selectedClassId, setSelectedClassId] = useState<string>("");
   const [athletes, setAthletes] = useState<AthleteRow[]>([]);
+  const [loadingAthletes, setLoadingAthletes] = useState<boolean>(false);
   const [curriculumItems, setCurriculumItems] = useState<CurriculumItem[]>([]);
   const [fitnessTests, setFitnessTests] = useState<FitnessTest[]>([]);
 
@@ -72,6 +79,12 @@ export default function CoachPanelPage() {
   const [coachNote, setCoachNote] = useState<string>("");
   const [attendanceMap, setAttendanceMap] = useState<Record<string, "present" | "late" | "absent">>({});
   const [savingSession, setSavingSession] = useState(false);
+
+  // تقویم رسمی جلسه از class_session_schedules
+  const [officialSchedule, setOfficialSchedule] = useState<OfficialSessionSchedule | null>(null);
+  const [scheduleLoading, setScheduleLoading] = useState<boolean>(false);
+  const [isCustomDateOverride, setIsCustomDateOverride] = useState<boolean>(false);
+  const [sessionDateJalali, setSessionDateJalali] = useState<string>("");
 
   // --- استیت‌های تب ۲: ارزیابی فنی ۱ تا ۴ ---
   const [evalPeriod, setEvalPeriod] = useState<"baseline" | "midterm" | "final">("midterm");
@@ -87,9 +100,26 @@ export default function CoachPanelPage() {
   const [fitValue, setFitValue] = useState<string>("");
   const [savingFit, setSavingFit] = useState(false);
 
+  const selectedClass = useMemo(
+    () => classes.find((c) => c.id === selectedClassId) ?? null,
+    [classes, selectedClassId]
+  );
+  const selectedClassCode = selectedClass?.class_code ?? "";
+
   function showToast(type: "success" | "error", text: string) {
     setMessage({ type, text });
     setTimeout(() => setMessage(null), 4000);
+  }
+
+  function handleClassChange(nextClassId: string) {
+    setSelectedClassId(nextClassId);
+    setAthletes([]);
+    setAttendanceMap({});
+    setScoresMap({});
+    setSelectedCurriculumIds([]);
+    setCoachNote("");
+    setIsCustomDateOverride(false);
+    setOfficialSchedule(null);
   }
 
   // بارگذاری اولیه اطلاعات
@@ -105,8 +135,15 @@ export default function CoachPanelPage() {
     async function loadInitial() {
       const [clsRes, curRes, fitRes] = await Promise.all([
         supabase.from("classes").select("id, class_code, title").order("class_code"),
-        supabase.from("curriculum_items").select("id, level_id, category, title").eq("is_active", true).order("level_id"),
-        supabase.from("fitness_test_definitions").select("id, title, unit, better_direction").eq("is_active", true),
+        supabase
+          .from("curriculum_items")
+          .select("id, level_id, category, title")
+          .eq("is_active", true)
+          .order("level_id"),
+        supabase
+          .from("fitness_test_definitions")
+          .select("id, title, unit, better_direction")
+          .eq("is_active", true),
       ]);
 
       if (clsRes.data && clsRes.data.length > 0) {
@@ -123,20 +160,35 @@ export default function CoachPanelPage() {
     loadInitial();
   }, []);
 
-  // بارگذاری بازیکنان کلاس انتخاب‌شده
+  // بارگذاری بازیکنان کلاس انتخاب‌شده (بدون ماندن اسامی کلاس قبلی)
   useEffect(() => {
     if (!selectedClassId) return;
 
+    let cancelled = false;
+
     async function loadClassAthletes() {
+      setLoadingAthletes(true);
+      setAthletes([]);
+
       const { data } = await supabase
         .from("enrollments")
         .select("athlete_id, profiles:athlete_id (id, full_name)")
         .eq("class_id", selectedClassId);
 
+      if (cancelled) return;
+
       if (data) {
-        const list: AthleteRow[] = data
-          .map((row: any) => row.profiles)
-          .filter(Boolean);
+        const uniqueMap = new Map<string, AthleteRow>();
+        for (const row of data as any[]) {
+          const profile = row?.profiles;
+          if (profile?.id) {
+            uniqueMap.set(profile.id, {
+              id: profile.id,
+              full_name: profile.full_name || "ورزشکار",
+            });
+          }
+        }
+        const list = Array.from(uniqueMap.values());
         setAthletes(list);
         if (list.length > 0) {
           setEvalAthleteId(list[0].id);
@@ -146,10 +198,114 @@ export default function CoachPanelPage() {
           setFitAthleteId("");
         }
       }
+
+      setLoadingAthletes(false);
     }
 
-    loadClassAthletes();
+    void loadClassAthletes();
+
+    return () => {
+      cancelled = true;
+    };
   }, [selectedClassId]);
+
+  // بارگذاری وضعیت حضور و غیاب و یادداشت جلسه برای (class_id, session_number)
+  useEffect(() => {
+    if (!selectedClassId || !sessionNumber) return;
+
+    let cancelled = false;
+
+    async function loadSessionAndAttendance() {
+      setAttendanceMap({});
+
+      const [attRes, logRes] = await Promise.all([
+        supabase
+          .from("attendance")
+          .select("athlete_id, status")
+          .eq("class_id", selectedClassId)
+          .eq("session_number", sessionNumber),
+        supabase
+          .from("session_logs")
+          .select("coach_note")
+          .eq("class_id", selectedClassId)
+          .eq("session_number", sessionNumber)
+          .maybeSingle(),
+      ]);
+
+      if (cancelled) return;
+
+      const nextMap: Record<string, "present" | "late" | "absent"> = {};
+      for (const row of attRes.data || []) {
+        if (row.athlete_id && (row.status === "present" || row.status === "late" || row.status === "absent")) {
+          nextMap[row.athlete_id] = row.status;
+        }
+      }
+      setAttendanceMap(nextMap);
+      setCoachNote(logRes.data?.coach_note || "");
+    }
+
+    void loadSessionAndAttendance();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedClassId, sessionNumber]);
+
+  // خواندن تاریخ رسمی از class_session_schedules بر اساس class_code و session_number
+  useEffect(() => {
+    if (!selectedClassCode || !sessionNumber) {
+      setOfficialSchedule(null);
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadOfficialSchedule = async () => {
+      setScheduleLoading(true);
+      setOfficialSchedule(null);
+
+      try {
+        const { data, error } = await supabase
+          .from("class_session_schedules")
+          .select("session_date_jalali, topic_hint")
+          .eq("class_code", String(selectedClassCode).trim())
+          .eq("session_number", Number(sessionNumber))
+          .maybeSingle();
+
+        if (error) throw error;
+        if (cancelled) return;
+
+        if (data) {
+          setOfficialSchedule({
+            session_date_jalali: data.session_date_jalali,
+            topic_hint: data.topic_hint ?? null,
+          });
+          if (!isCustomDateOverride) {
+            setSessionDateJalali(data.session_date_jalali);
+          }
+        } else {
+          setOfficialSchedule(null);
+          if (!isCustomDateOverride) {
+            setSessionDateJalali("");
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          setOfficialSchedule(null);
+        }
+      } finally {
+        if (!cancelled) {
+          setScheduleLoading(false);
+        }
+      }
+    };
+
+    void loadOfficialSchedule();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedClassCode, sessionNumber, isCustomDateOverride]);
 
   // تغییر تیک سرفصل‌های جلسه
   function toggleCurriculumItem(id: string) {
@@ -163,6 +319,9 @@ export default function CoachPanelPage() {
     if (!selectedClassId) return;
     setSavingSession(true);
 
+    const effectiveDate =
+      sessionDateJalali.trim() || officialSchedule?.session_date_jalali || null;
+
     const { data: logData, error: logError } = await supabase
       .from("session_logs")
       .upsert(
@@ -171,6 +330,7 @@ export default function CoachPanelPage() {
           session_number: sessionNumber,
           coach_id: coachId,
           coach_note: coachNote.trim() || null,
+          session_date_jalali: effectiveDate,
         },
         { onConflict: "class_id,session_number" }
       )
@@ -182,7 +342,6 @@ export default function CoachPanelPage() {
       return showToast("error", "خطا در ثبت اطلاعات جلسه.");
     }
 
-    // پاکسازی و ثبت مجدد سرفصل‌های این جلسه
     await supabase.from("session_curriculum_items").delete().eq("session_log_id", logData.id);
 
     if (selectedCurriculumIds.length > 0) {
@@ -201,12 +360,16 @@ export default function CoachPanelPage() {
   // ثبت سریع حضور و غیاب یک بازیکن
   async function handleAttendance(athleteId: string, status: "present" | "late" | "absent") {
     setAttendanceMap((prev) => ({ ...prev, [athleteId]: status }));
+    const effectiveDate =
+      sessionDateJalali.trim() || officialSchedule?.session_date_jalali || null;
+
     const { error } = await supabase.from("attendance").upsert(
       {
         class_id: selectedClassId,
         athlete_id: athleteId,
         session_number: sessionNumber,
         status,
+        session_date_jalali: effectiveDate,
       },
       { onConflict: "class_id,athlete_id,session_number" }
     );
@@ -264,7 +427,10 @@ export default function CoachPanelPage() {
   }
 
   // ثبت تک‌کلیکی تگ رفتاری و سلامت
-  async function handleQuickBehavior(logType: "positive" | "attention" | "health_readiness", tag: string) {
+  async function handleQuickBehavior(
+    logType: "positive" | "attention" | "health_readiness",
+    tag: string
+  ) {
     if (!fitAthleteId) return;
     const { error } = await supabase.from("athlete_behavior_logs").insert({
       athlete_id: fitAthleteId,
@@ -307,7 +473,7 @@ export default function CoachPanelPage() {
           <span className="text-xs font-extrabold text-slate-700">کلاس فعال در سالن:</span>
           <select
             value={selectedClassId}
-            onChange={(e) => setSelectedClassId(e.target.value)}
+            onChange={(e) => handleClassChange(e.target.value)}
             className="flex-1 sm:max-w-sm rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-900 outline-none focus:border-rose-800"
           >
             {classes.map((c) => (
@@ -373,7 +539,6 @@ export default function CoachPanelPage() {
         {/* ================= تب ۱: جلسه تمرینی و حضورغیاب ================= */}
         {activeTab === "session" && (
           <div className="space-y-4">
-            {/* بخش انتخاب شماره جلسه و سرفصل‌های تدریس‌شده */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
@@ -383,7 +548,10 @@ export default function CoachPanelPage() {
                 <div className="flex items-center gap-2">
                   <select
                     value={sessionNumber}
-                    onChange={(e) => setSessionNumber(Number(e.target.value))}
+                    onChange={(e) => {
+                      setSessionNumber(Number(e.target.value));
+                      setIsCustomDateOverride(false);
+                    }}
                     className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold bg-slate-50"
                   >
                     {Array.from({ length: 24 }, (_, idx) => idx + 1).map((num) => (
@@ -402,6 +570,61 @@ export default function CoachPanelPage() {
                     <option value={3}>سطح ۳</option>
                     <option value={4}>سطح ۴</option>
                   </select>
+                </div>
+              </div>
+
+              {/* تاریخ رسمی جلسه از تقویم مدیر */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <CalendarDays className="h-4 w-4 text-rose-800" />
+                    تاریخ رسمی کلاس {selectedClassCode || "—"} — جلسه {sessionNumber}
+                  </span>
+                  {scheduleLoading ? (
+                    <span className="text-[11px] text-slate-500">در حال بررسی...</span>
+                  ) : officialSchedule ? (
+                    <span className="rounded-lg bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                      {officialSchedule.session_date_jalali}
+                    </span>
+                  ) : (
+                    <span className="rounded-lg bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                      در تقویم مدیر ثبت نشده
+                    </span>
+                  )}
+                </div>
+
+                {officialSchedule?.topic_hint && (
+                  <p className="text-[11px] text-slate-600">
+                    موضوع پیشنهادی تقویم: <strong>{officialSchedule.topic_hint}</strong>
+                  </p>
+                )}
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isCustomDateOverride}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setIsCustomDateOverride(checked);
+                        if (!checked && officialSchedule) {
+                          setSessionDateJalali(officialSchedule.session_date_jalali);
+                        }
+                      }}
+                      className="rounded border-slate-300"
+                    />
+                    تغییر دستی تاریخ این جلسه (استثنا / جابه‌جایی)
+                  </label>
+
+                  <input
+                    type="text"
+                    dir="ltr"
+                    disabled={!isCustomDateOverride && Boolean(officialSchedule)}
+                    value={sessionDateJalali}
+                    onChange={(e) => setSessionDateJalali(e.target.value)}
+                    placeholder="1405/10/01"
+                    className="w-full sm:w-36 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-center text-slate-900 disabled:bg-slate-100 disabled:text-slate-600"
+                  />
                 </div>
               </div>
 
@@ -453,9 +676,13 @@ export default function CoachPanelPage() {
             {/* لیست حضور و غیاب */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
               <h2 className="text-sm font-black text-slate-900">
-                حضور و غیاب سریع (جلسه {sessionNumber})
+                حضور و غیاب سریع (کلاس {selectedClassCode || "—"} • جلسه {sessionNumber})
               </h2>
-              {athletes.length === 0 ? (
+              {loadingAthletes ? (
+                <p className="text-xs text-slate-400 py-4 text-center">
+                  در حال بارگذاری لیست بازیکنان...
+                </p>
+              ) : athletes.length === 0 ? (
                 <p className="text-xs text-slate-400 py-4 text-center">
                   بازیکنی در این کلاس ثبت‌نام نشده است.
                 </p>
@@ -465,7 +692,7 @@ export default function CoachPanelPage() {
                     const st = attendanceMap[ath.id];
                     return (
                       <div
-                        key={ath.id}
+                        key={`${selectedClassId}-${ath.id}`}
                         className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5"
                       >
                         <span className="text-sm font-bold text-slate-800">{ath.full_name}</span>
@@ -612,7 +839,6 @@ export default function CoachPanelPage() {
         {/* ================= تب ۳: تست آمادگی جسمانی و تگ رفتاری ================= */}
         {activeTab === "fitness" && (
           <div className="space-y-4">
-            {/* انتخاب بازیکن */}
             <div className="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 flex items-center justify-between gap-3">
               <span className="text-xs font-extrabold text-slate-700">ورزشکار:</span>
               <select
@@ -628,7 +854,6 @@ export default function CoachPanelPage() {
               </select>
             </div>
 
-            {/* ثبت رکورد آمادگی جسمانی */}
             <form
               onSubmit={handleSaveFitness}
               className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3"
@@ -677,7 +902,6 @@ export default function CoachPanelPage() {
               </button>
             </form>
 
-            {/* تگ‌های تک‌کلیکی رفتاری و سلامت */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
               <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
                 <HeartPulse className="h-4 w-4 text-emerald-600" />
