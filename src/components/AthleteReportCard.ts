@@ -22,6 +22,7 @@ interface AthleteReportCardProps {
   athleteId: string;
   athleteName?: string;
   isAthleteView?: boolean;
+  viewerRole?: ViewerRole;
 }
 
 interface AttendanceRow {
@@ -109,6 +110,7 @@ export default function AthleteReportCard({
   athleteId,
   athleteName = "ورزشکار",
   isAthleteView = false,
+  viewerRole = "athlete",
 }: AthleteReportCardProps) {
   const [loading, setLoading] = useState(true);
   const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
@@ -746,6 +748,12 @@ export default function AthleteReportCard({
           </div>
         </section>
       )}
+
+      {/* پرونده جامع و استاندارد بازیکن (منوهای بازشونده بر اساس دسترسی نقش) */}
+      <AthleteAdvancedProfile
+        athleteId={athleteId}
+        viewerRole={viewerRole}
+      />
     </div>
   );
 }
