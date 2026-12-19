@@ -80,11 +80,9 @@ export default function CoachPanelPage() {
   const [attendanceMap, setAttendanceMap] = useState<Record<string, "present" | "late" | "absent">>({});
   const [savingSession, setSavingSession] = useState(false);
 
-  // تقویم رسمی جلسه از class_session_schedules
+  // تقویم رسمی جلسه از پنل مدیر (فقط نمایشی)
   const [officialSchedule, setOfficialSchedule] = useState<OfficialSessionSchedule | null>(null);
   const [scheduleLoading, setScheduleLoading] = useState<boolean>(false);
-  const [isCustomDateOverride, setIsCustomDateOverride] = useState<boolean>(false);
-  const [sessionDateJalali, setSessionDateJalali] = useState<string>("");
 
   // --- استیت‌های تب ۲: ارزیابی فنی ۱ تا ۴ ---
   const [evalPeriod, setEvalPeriod] = useState<"baseline" | "midterm" | "final">("midterm");
@@ -108,7 +106,7 @@ export default function CoachPanelPage() {
 
   function showToast(type: "success" | "error", text: string) {
     setMessage({ type, text });
-    setTimeout(() => setMessage(null), 4000);
+    setTimeout(() => setMessage(null), 5000);
   }
 
   function handleClassChange(nextClassId: string) {
@@ -118,7 +116,6 @@ export default function CoachPanelPage() {
     setScoresMap({});
     setSelectedCurriculumIds([]);
     setCoachNote("");
-    setIsCustomDateOverride(false);
     setOfficialSchedule(null);
   }
 
@@ -251,7 +248,7 @@ export default function CoachPanelPage() {
     };
   }, [selectedClassId, sessionNumber]);
 
-  // خواندن تاریخ رسمی از class_session_schedules بر اساس class_code و session_number
+  // خواندن تاریخ رسمی از Route Handler (بدون وابستگی به auth.uid و فقط نمایشی)
   useEffect(() => {
     if (!selectedClassCode || !sessionNumber) {
       setOfficialSchedule(null);
@@ -265,29 +262,24 @@ export default function CoachPanelPage() {
       setOfficialSchedule(null);
 
       try {
-        const { data, error } = await supabase
-          .from("class_session_schedules")
-          .select("session_date_jalali, topic_hint")
-          .eq("class_code", String(selectedClassCode).trim())
-          .eq("session_number", Number(sessionNumber))
-          .maybeSingle();
+        const res = await fetch(
+          `/api/admin/session-schedules?class_code=${encodeURIComponent(
+            String(selectedClassCode).trim()
+          )}&session_number=${encodeURIComponent(String(sessionNumber))}`
+        );
 
-        if (error) throw error;
+        if (!res.ok) throw new Error("Schedule fetch failed");
+        const data = await res.json();
+
         if (cancelled) return;
 
-        if (data) {
+        if (data?.schedule?.session_date_jalali) {
           setOfficialSchedule({
-            session_date_jalali: data.session_date_jalali,
-            topic_hint: data.topic_hint ?? null,
+            session_date_jalali: data.schedule.session_date_jalali,
+            topic_hint: data.schedule.topic_hint ?? null,
           });
-          if (!isCustomDateOverride) {
-            setSessionDateJalali(data.session_date_jalali);
-          }
         } else {
           setOfficialSchedule(null);
-          if (!isCustomDateOverride) {
-            setSessionDateJalali("");
-          }
         }
       } catch {
         if (!cancelled) {
@@ -305,7 +297,7 @@ export default function CoachPanelPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedClassCode, sessionNumber, isCustomDateOverride]);
+  }, [selectedClassCode, sessionNumber]);
 
   // تغییر تیک سرفصل‌های جلسه
   function toggleCurriculumItem(id: string) {
@@ -314,67 +306,79 @@ export default function CoachPanelPage() {
     );
   }
 
-  // ذخیره محتوای جلسه تمرینی
+  // ذخیره محتوای جلسه تمرینی از طریق Route Handler امن
   async function handleSaveSessionLog() {
     if (!selectedClassId) return;
+    if (!coachId) {
+      return showToast("error", "شناسه مربی یافت نشد. لطفاً یک‌بار خارج شده و دوباره وارد شوید.");
+    }
+
     setSavingSession(true);
-
-    const effectiveDate =
-      sessionDateJalali.trim() || officialSchedule?.session_date_jalali || null;
-
-    const { data: logData, error: logError } = await supabase
-      .from("session_logs")
-      .upsert(
-        {
+    try {
+      const res = await fetch("/api/coach/session-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "session_log",
+          actorProfileId: coachId,
           class_id: selectedClassId,
           session_number: sessionNumber,
-          coach_id: coachId,
           coach_note: coachNote.trim() || null,
-          session_date_jalali: effectiveDate,
-        },
-        { onConflict: "class_id,session_number" }
-      )
-      .select("id")
-      .single();
+          curriculum_item_ids: selectedCurriculumIds,
+        }),
+      });
 
-    if (logError || !logData) {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || `خطا در ثبت اطلاعات جلسه (کد ${res.status})`);
+      }
+
+      showToast("success", `محتوای جلسه ${sessionNumber} با موفقیت ذخیره شد.`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "خطا در ثبت اطلاعات جلسه.";
+      showToast("error", msg);
+    } finally {
       setSavingSession(false);
-      return showToast("error", "خطا در ثبت اطلاعات جلسه.");
     }
-
-    await supabase.from("session_curriculum_items").delete().eq("session_log_id", logData.id);
-
-    if (selectedCurriculumIds.length > 0) {
-      const rows = selectedCurriculumIds.map((cid) => ({
-        session_log_id: logData.id,
-        curriculum_item_id: cid,
-        delivery_stage: "practiced",
-      }));
-      await supabase.from("session_curriculum_items").insert(rows);
-    }
-
-    setSavingSession(false);
-    showToast("success", `محتوای جلسه ${sessionNumber} با موفقیت ذخیره شد.`);
   }
 
-  // ثبت سریع حضور و غیاب یک بازیکن
+  // ثبت سریع حضور و غیاب یک بازیکن از طریق Route Handler امن
   async function handleAttendance(athleteId: string, status: "present" | "late" | "absent") {
-    setAttendanceMap((prev) => ({ ...prev, [athleteId]: status }));
-    const effectiveDate =
-      sessionDateJalali.trim() || officialSchedule?.session_date_jalali || null;
+    if (!selectedClassId) return;
+    if (!coachId) {
+      return showToast("error", "شناسه مربی یافت نشد. لطفاً دوباره وارد شوید.");
+    }
 
-    const { error } = await supabase.from("attendance").upsert(
-      {
-        class_id: selectedClassId,
-        athlete_id: athleteId,
-        session_number: sessionNumber,
-        status,
-        session_date_jalali: effectiveDate,
-      },
-      { onConflict: "class_id,athlete_id,session_number" }
-    );
-    if (error) {
-      showToast("error", "خطا در ثبت حضور و غیاب (ساختار جدول attendance بررسی شود).");
+    const previousStatus = attendanceMap[athleteId];
+    setAttendanceMap((prev) => ({ ...prev, [athleteId]: status }));
+
+    try {
+      const res = await fetch("/api/coach/session-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "attendance",
+          actorProfileId: coachId,
+          class_id: selectedClassId,
+          athlete_id: athleteId,
+          session_number: sessionNumber,
+          status,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || `خطا در ثبت حضور و غیاب (کد ${res.status})`);
+      }
+    } catch (err: unknown) {
+      setAttendanceMap((prev) => {
+        const next = { ...prev };
+        if (previousStatus) next[athleteId] = previousStatus;
+        else delete next[athleteId];
+        return next;
+      });
+      const msg = err instanceof Error ? err.message : "خطا در ثبت حضور و غیاب.";
+      showToast("error", msg);
     }
   }
 
@@ -401,7 +405,7 @@ export default function CoachPanelPage() {
       .upsert(rows, { onConflict: "athlete_id,class_id,curriculum_item_id,eval_period" });
 
     setSavingEval(false);
-    if (error) return showToast("error", "خطا در ذخیره ارزیابی فنی.");
+    if (error) return showToast("error", `خطا در ذخیره ارزیابی فنی: ${error.message}`);
     showToast("success", "ارزیابی فنی بازیکن با موفقیت ثبت شد.");
   }
 
@@ -421,7 +425,7 @@ export default function CoachPanelPage() {
     });
 
     setSavingFit(false);
-    if (error) return showToast("error", "خطا در ثبت رکورد آمادگی جسمانی.");
+    if (error) return showToast("error", `خطا در ثبت رکورد آمادگی جسمانی: ${error.message}`);
     setFitValue("");
     showToast("success", "رکورد جدید با موفقیت در پرونده ورزشکار ثبت شد.");
   }
@@ -439,7 +443,7 @@ export default function CoachPanelPage() {
       log_type: logType,
       tag,
     });
-    if (error) return showToast("error", "خطا در ثبت گزارش رفتاری.");
+    if (error) return showToast("error", `خطا در ثبت گزارش رفتاری: ${error.message}`);
     showToast("success", `تگ «${tag}» در پرونده بازیکن ثبت شد.`);
   }
 
@@ -548,10 +552,7 @@ export default function CoachPanelPage() {
                 <div className="flex items-center gap-2">
                   <select
                     value={sessionNumber}
-                    onChange={(e) => {
-                      setSessionNumber(Number(e.target.value));
-                      setIsCustomDateOverride(false);
-                    }}
+                    onChange={(e) => setSessionNumber(Number(e.target.value))}
                     className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold bg-slate-50"
                   >
                     {Array.from({ length: 24 }, (_, idx) => idx + 1).map((num) => (
@@ -573,8 +574,8 @@ export default function CoachPanelPage() {
                 </div>
               </div>
 
-              {/* تاریخ رسمی جلسه از تقویم مدیر */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+              {/* تاریخ رسمی جلسه از تقویم مدیر (فقط نمایشی) */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <CalendarDays className="h-4 w-4 text-rose-800" />
@@ -598,34 +599,6 @@ export default function CoachPanelPage() {
                     موضوع پیشنهادی تقویم: <strong>{officialSchedule.topic_hint}</strong>
                   </p>
                 )}
-
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={isCustomDateOverride}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setIsCustomDateOverride(checked);
-                        if (!checked && officialSchedule) {
-                          setSessionDateJalali(officialSchedule.session_date_jalali);
-                        }
-                      }}
-                      className="rounded border-slate-300"
-                    />
-                    تغییر دستی تاریخ این جلسه (استثنا / جابه‌جایی)
-                  </label>
-
-                  <input
-                    type="text"
-                    dir="ltr"
-                    disabled={!isCustomDateOverride && Boolean(officialSchedule)}
-                    value={sessionDateJalali}
-                    onChange={(e) => setSessionDateJalali(e.target.value)}
-                    placeholder="1405/10/01"
-                    className="w-full sm:w-36 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-center text-slate-900 disabled:bg-slate-100 disabled:text-slate-600"
-                  />
-                </div>
               </div>
 
               {sessionLevelItems.length === 0 ? (
