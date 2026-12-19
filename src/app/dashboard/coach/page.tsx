@@ -382,69 +382,123 @@ export default function CoachPanelPage() {
     }
   }
 
-  // ذخیره ارزیابی فنی بازیکن
+  // ذخیره ارزیابی فنی بازیکن از طریق Route Handler امن
   async function handleSaveAssessment() {
     if (!evalAthleteId || !selectedClassId) return;
+    if (!coachId) {
+      return showToast("error", "شناسه مربی یافت نشد. لطفاً دوباره وارد شوید.");
+    }
+
     const entries = Object.entries(scoresMap);
     if (entries.length === 0) {
       return showToast("error", "حداقل برای یک سرفصل نمره انتخاب کنید.");
     }
 
     setSavingEval(true);
-    const rows = entries.map(([curriculum_item_id, mastery_score]) => ({
-      athlete_id: evalAthleteId,
-      class_id: selectedClassId,
-      curriculum_item_id,
-      coach_id: coachId,
-      eval_period: evalPeriod,
-      mastery_score,
-    }));
+    try {
+      const res = await fetch("/api/coach/session-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "assessment",
+          actorProfileId: coachId,
+          athlete_id: evalAthleteId,
+          class_id: selectedClassId,
+          eval_period: evalPeriod,
+          scores: entries.map(([curriculum_item_id, mastery_score]) => ({
+            curriculum_item_id,
+            mastery_score,
+          })),
+        }),
+      });
 
-    const { error } = await supabase
-      .from("athlete_curriculum_assessments")
-      .upsert(rows, { onConflict: "athlete_id,class_id,curriculum_item_id,eval_period" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || `خطا در ذخیره ارزیابی فنی (کد ${res.status})`);
+      }
 
-    setSavingEval(false);
-    if (error) return showToast("error", `خطا در ذخیره ارزیابی فنی: ${error.message}`);
-    showToast("success", "ارزیابی فنی بازیکن با موفقیت ثبت شد.");
+      showToast("success", "ارزیابی فنی بازیکن با موفقیت ثبت شد.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "خطا در ذخیره ارزیابی فنی.";
+      showToast("error", msg);
+    } finally {
+      setSavingEval(false);
+    }
   }
 
-  // ثبت رکورد آمادگی جسمانی
+  // ثبت رکورد آمادگی جسمانی از طریق Route Handler امن
   async function handleSaveFitness(e: React.FormEvent) {
     e.preventDefault();
     if (!fitAthleteId || !selectedTestId || !fitValue) return;
+    if (!coachId) {
+      return showToast("error", "شناسه مربی یافت نشد. لطفاً دوباره وارد شوید.");
+    }
+
     setSavingFit(true);
+    try {
+      const res = await fetch("/api/coach/session-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "fitness",
+          actorProfileId: coachId,
+          athlete_id: fitAthleteId,
+          class_id: selectedClassId || null,
+          test_id: selectedTestId,
+          eval_period: fitPeriod,
+          result_value: Number(fitValue),
+        }),
+      });
 
-    const { error } = await supabase.from("athlete_fitness_results").insert({
-      athlete_id: fitAthleteId,
-      class_id: selectedClassId || null,
-      test_id: selectedTestId,
-      coach_id: coachId,
-      eval_period: fitPeriod,
-      result_value: Number(fitValue),
-    });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || `خطا در ثبت رکورد جسمانی (کد ${res.status})`);
+      }
 
-    setSavingFit(false);
-    if (error) return showToast("error", `خطا در ثبت رکورد آمادگی جسمانی: ${error.message}`);
-    setFitValue("");
-    showToast("success", "رکورد جدید با موفقیت در پرونده ورزشکار ثبت شد.");
+      setFitValue("");
+      showToast("success", "رکورد جدید با موفقیت در پرونده ورزشکار ثبت شد.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "خطا در ثبت رکورد آمادگی جسمانی.";
+      showToast("error", msg);
+    } finally {
+      setSavingFit(false);
+    }
   }
 
-  // ثبت تک‌کلیکی تگ رفتاری و سلامت
+  // ثبت تک‌کلیکی تگ رفتاری و سلامت از طریق Route Handler امن
   async function handleQuickBehavior(
     logType: "positive" | "attention" | "health_readiness",
     tag: string
   ) {
     if (!fitAthleteId) return;
-    const { error } = await supabase.from("athlete_behavior_logs").insert({
-      athlete_id: fitAthleteId,
-      class_id: selectedClassId || null,
-      coach_id: coachId,
-      log_type: logType,
-      tag,
-    });
-    if (error) return showToast("error", `خطا در ثبت گزارش رفتاری: ${error.message}`);
-    showToast("success", `تگ «${tag}» در پرونده بازیکن ثبت شد.`);
+    if (!coachId) {
+      return showToast("error", "شناسه مربی یافت نشد. لطفاً دوباره وارد شوید.");
+    }
+
+    try {
+      const res = await fetch("/api/coach/session-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "behavior",
+          actorProfileId: coachId,
+          athlete_id: fitAthleteId,
+          class_id: selectedClassId || null,
+          log_type: logType,
+          tag,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || `خطا در ثبت گزارش رفتاری (کد ${res.status})`);
+      }
+
+      showToast("success", `تگ «${tag}» در پرونده بازیکن ثبت شد.`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "خطا در ثبت گزارش رفتاری.";
+      showToast("error", msg);
+    }
   }
 
   const sessionLevelItems = curriculumItems.filter((i) => i.level_id === sessionLevelFilter);
