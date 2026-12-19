@@ -27,6 +27,68 @@ function getServiceClient() {
   });
 }
 
+export async function GET(req: NextRequest) {
+  try {
+    const supabaseAdmin = getServiceClient();
+    if (!supabaseAdmin) {
+      return NextResponse.json(
+        { error: "تنظیمات SUPABASE_SERVICE_ROLE_KEY در سرور ناقص است." },
+        { status: 500 }
+      );
+    }
+
+    const { searchParams } = new URL(req.url);
+    const classCode = String(searchParams.get("class_code") ?? "").trim();
+    const sessionNumberParam = searchParams.get("session_number");
+
+    if (!classCode) {
+      return NextResponse.json(
+        { error: "پارامتر class_code الزامی است." },
+        { status: 400 }
+      );
+    }
+
+    if (sessionNumberParam !== null && sessionNumberParam.trim() !== "") {
+      const sessionNumber = Number(sessionNumberParam);
+      if (!Number.isInteger(sessionNumber) || sessionNumber < 1 || sessionNumber > 60) {
+        return NextResponse.json(
+          { error: "شماره جلسه نامعتبر است." },
+          { status: 400 }
+        );
+      }
+
+      const { data, error } = await supabaseAdmin
+        .from("class_session_schedules")
+        .select("session_number, session_date_jalali, topic_hint")
+        .eq("class_code", classCode)
+        .eq("session_number", sessionNumber)
+        .maybeSingle();
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ schedule: data ?? null });
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from("class_session_schedules")
+      .select("session_number, session_date_jalali, topic_hint")
+      .eq("class_code", classCode)
+      .order("session_number", { ascending: true });
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ schedules: data ?? [] });
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : "خطای غیرمنتظره در سرور";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
     const supabaseAdmin = getServiceClient();
