@@ -428,37 +428,72 @@ export default function AdminSessionScheduleManager({
   };
 
   const handleSave = async () => {
+    if (!selectedClass.trim()) {
+      setFeedback({ type: "error", text: "کد کلاس انتخاب نشده است." });
+      return;
+    }
+
+    const normalizedItems = rows
+      .map((r) => ({
+        class_code: selectedClass.trim(),
+        session_number: Number(r.session_number),
+        session_date_jalali: normalizeDigits(r.session_date_jalali),
+        topic_hint: r.topic_hint.trim() || null,
+      }))
+      .filter(
+        (item) =>
+          Number.isInteger(item.session_number) &&
+          item.session_number >= 1 &&
+          item.session_number <= 60 &&
+          item.session_date_jalali.length > 0
+      );
+
+    if (normalizedItems.length === 0) {
+      setFeedback({
+        type: "error",
+        text: "حداقل برای یک جلسه تاریخ شمسی وارد کنید.",
+      });
+      return;
+    }
+
+    let actorProfileId = "e64ccfe5-5145-4ba1-a441-888760198e84";
+    try {
+      const rawUser = localStorage.getItem("kasra_user");
+      if (rawUser) {
+        const parsed = JSON.parse(rawUser);
+        if (parsed?.id && typeof parsed.id === "string") {
+          actorProfileId = parsed.id;
+        }
+      }
+    } catch {
+      // در صورت نامعتبر بودن JSON در localStorage از شناسه مدیر پیش‌فرض استفاده می‌شود
+    }
+
     setSaving(true);
     setFeedback(null);
 
     try {
-      const payload = rows
-        .filter((r) => r.session_date_jalali.trim().length > 0)
-        .map((r) => ({
-          class_code: selectedClass,
-          session_number: r.session_number,
-          session_date_jalali: normalizeDigits(r.session_date_jalali),
-          topic_hint: r.topic_hint.trim() || null,
-          updated_at: new Date().toISOString(),
-        }));
+      const res = await fetch("/api/admin/session-schedules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId,
+          items: normalizedItems,
+        }),
+      });
 
-      if (payload.length === 0) {
-        setFeedback({
-          type: "error",
-          text: "حداقل برای یک جلسه تاریخ شمسی وارد کنید.",
-        });
-        return;
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        throw new Error(
+          data?.error || `خطا در ذخیره‌سازی تقویم (کد ${res.status})`
+        );
       }
 
-      const { error } = await supabase
-        .from("class_session_schedules")
-        .upsert(payload, { onConflict: "class_code,session_number" });
-
-      if (error) throw error;
-
+      const savedCount = Number(data?.savedCount ?? normalizedItems.length);
       setFeedback({
         type: "success",
-        text: `تقویم ${payload.length} جلسه (${TERM_LABELS[term]} — ${activePattern.label}) برای کلاس ${selectedClass} ذخیره شد.`,
+        text: `تقویم ${savedCount} جلسه (${TERM_LABELS[term]} — ${activePattern.label}) برای کلاس ${selectedClass} ذخیره شد.`,
       });
     } catch (err: unknown) {
       const message =
