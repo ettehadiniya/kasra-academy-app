@@ -10,12 +10,15 @@ import {
   CheckCircle2,
   Save,
   Loader2,
+  ExternalLink,
 } from "lucide-react";
 
 interface AthleteInsuranceCardProps {
   athleteId: string;
   title?: string;
 }
+
+const INSURANCE_PORTAL_URL = "https://athlete.ifsm.ir/login";
 
 // در صورت تفاوت مقادیر با AdminInsuranceAlert.tsx، فقط valueهای این لیست را تغییر دهید
 const INSURANCE_STATUS_OPTIONS = [
@@ -251,6 +254,14 @@ export default function AthleteInsuranceCard({
     (opt) => opt.value === status
   );
 
+  const needsAction =
+    !loading &&
+    (!status ||
+      status === "unknown" ||
+      status === "none" ||
+      status === "expired" ||
+      (daysLeft !== null && daysLeft <= 30));
+
   let badgeCls = "bg-slate-100 text-slate-700 border-slate-200";
   let badgeText = "ثبت نشده";
   let BadgeIcon = AlertCircle;
@@ -403,6 +414,36 @@ export default function AthleteInsuranceCard({
           </div>
         </form>
       )}
+
+      {/* لینک ورود به سامانه رسمی بیمه ورزشی */}
+      <div
+        className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+          needsAction
+            ? "bg-amber-50/70 border-amber-200"
+            : "bg-slate-50 border-slate-200"
+        }`}
+      >
+        <div className="space-y-0.5 text-right">
+          <div className="text-xs font-bold text-slate-800">
+            ورود به سامانه بیمه ورزشی (صدور، تمدید و استعلام کارت)
+          </div>
+          <div className="text-[11px] text-slate-500">
+            <span dir="ltr" className="inline-block font-mono">
+              athlete.ifsm.ir/login
+            </span>
+          </div>
+        </div>
+
+        <a
+          href={INSURANCE_PORTAL_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-800 hover:bg-rose-900 text-white px-3.5 py-2 text-xs font-bold transition shrink-0"
+        >
+          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+          <span>ورود به سایت بیمه ورزشی</span>
+        </a>
+      </div>
     </section>
   );
 }
