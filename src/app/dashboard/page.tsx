@@ -2,7 +2,6 @@
 
 import CoachCourtPanel, { CoachClassItem } from "@/components/CoachCourtPanel";
 import AthleteInsuranceCard from "@/components/AthleteInsuranceCard";
-import TuitionCardInfoBox from "@/components/TuitionCardInfoBox";
 import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
 import AthleteCurriculumView from "@/components/AthleteCurriculumView";
 import AdminProfileModulesControl from "@/components/AdminProfileModulesControl";
@@ -10,7 +9,6 @@ import AdminInsuranceAlert from "@/components/AdminInsuranceAlert";
 import AdminTermsManager from "@/components/AdminTermsManager";
 import TuitionDebtorsList from "@/components/TuitionDebtorsList";
 import TuitionReminderButtons from "@/components/TuitionReminderButtons";
-import TuitionCardInfoBox from "@/components/TuitionCardInfoBox";
 import ChangePasswordCard from "@/components/ChangePasswordCard";
 import AthleteReportCard from "@/components/AthleteReportCard";
 import AthleteReport360 from "@/components/AthleteReport360";
@@ -25,9 +23,7 @@ import { uploadProfileAvatar } from "@/lib/avatar";
 import {
   LogOut,
   Users,
-  AlertCircle,
   CheckCircle2,
-  ClipboardCheck,
   Wallet,
   Award,
   Layers,
@@ -193,7 +189,6 @@ function UserAvatar({
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [briefingSession, setBriefingSession] = useState<number>(1);
   const [selectedAthlete, setSelectedAthlete] = useState<{
     id: string;
     name: string;
@@ -214,7 +209,7 @@ export default function DashboardPage() {
     []
   );
   const [briefing, setBriefing] = useState<BriefingRow[]>([]);
-  const [coachClassTitles, setCoachClassTitles] = useState<string[]>([]);
+  const [coachClasses, setCoachClasses] = useState<CoachClassItem[]>([]);
   const [parentChildren, setParentChildren] = useState<ParentChildRow[]>([]);
   const [avatarsById, setAvatarsById] = useState<Record<string, string | null>>(
     {}
@@ -337,9 +332,9 @@ export default function DashboardPage() {
 
         const allowedClasses =
           !clsErr && myClasses
-            ? (myClasses as { id: string; class_code: string; title: string }[])
+            ? (myClasses as CoachClassItem[])
             : [];
-        setCoachClassTitles(allowedClasses.map((c) => c.title));
+        setCoachClasses(allowedClasses);
         const allowedIds = allowedClasses.map((c) => c.id);
 
         const [briefRes, profRes] = await Promise.all([
@@ -546,37 +541,6 @@ export default function DashboardPage() {
     }
     setUploadingSelfAvatar(false);
     e.target.value = "";
-  }
-
-  async function recordAttendance(
-    row: BriefingRow,
-    status: "present" | "absent" | "late"
-  ) {
-    setStatusMsg(null);
-    const { error } = await supabase.from("attendance").upsert(
-      {
-        class_id: row.class_id,
-        athlete_id: row.athlete_id,
-        session_number: briefingSession,
-        status,
-        recorded_by: user?.is_demo ? null : user?.id,
-      },
-      { onConflict: "class_id,athlete_id,session_number" }
-    );
-
-    if (error) {
-      setStatusMsg("خطا در ثبت حضور و غیاب: " + error.message);
-    } else {
-      const statusLabel =
-        status === "present"
-          ? "حاضر +15 XP"
-          : status === "late"
-          ? "تأخیر +5 XP"
-          : "غایب";
-      setStatusMsg(
-        "وضعیت " + row.full_name + " (" + statusLabel + ") در دیتابیس ثبت شد."
-      );
-    }
   }
 
   function handleLogout() {
@@ -887,7 +851,7 @@ export default function DashboardPage() {
               )}
             </section>
 
-            {/* لیست بدهکاران شهریه و ارسال سریع پیامک یادآوری */}
+            {/* هشدار بیمه ورزشی و لیست بدهکاران شهریه */}
             <AdminInsuranceAlert />
             <TuitionDebtorsList />
 
@@ -1142,170 +1106,13 @@ export default function DashboardPage() {
         {/* نمای مربی سالن */}
         {user.role === "coach" && (
           <div className="space-y-4">
-            <Link
-              href="/dashboard/coach"
-              className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-slate-950 via-slate-900 to-rose-950 p-4 text-white shadow-md hover:opacity-95 transition"
-            >
-              <div className="flex items-center gap-3">
-                <div className="rounded-xl bg-white/15 p-2.5">
-                  <Sparkles className="h-5 w-5 text-amber-300" />
-                </div>
-                <div>
-                  <div className="text-sm font-black">
-                    ورود به پنل هوشمند مربی سالن
-                  </div>
-                  <div className="text-[11px] text-slate-300 mt-0.5">
-                    ثبت محتوای جلسه (۱ تا ۲۴)، ارزیابی فنی سرفصل‌محور، رکورد
-                    جسمانی و تگ رفتاری
-                  </div>
-                </div>
-              </div>
-              <ChevronLeft className="h-5 w-5 text-amber-300 shrink-0" />
-            </Link>
-
-            <Link
-              href="/dashboard/analytics"
-              className="flex items-center justify-between rounded-2xl bg-white p-4 text-slate-900 shadow-sm border border-slate-200 hover:border-rose-300 transition"
-            >
-              <div className="flex items-center gap-3">
-                <div className="rounded-xl bg-rose-50 p-2.5">
-                  <BarChart3 className="h-5 w-5 text-rose-800" />
-                </div>
-                <div>
-                  <div className="text-sm font-extrabold">
-                    گزارش تحلیلی کلاس و تأیید تکالیف
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    نقاط ضعف کلاس، سرفصل‌های از دست‌رفته غایبین و لیست آماده
-                    ارتقا
-                  </div>
-                </div>
-              </div>
-              <ChevronLeft className="h-5 w-5 text-slate-400 shrink-0" />
-            </Link>
-
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                  <ClipboardCheck className="h-4 w-4 text-rose-800" />
-                  بریفینگ سریع کلاس‌های شما
-                </h2>
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={briefingSession}
-                    onChange={(e) => setBriefingSession(Number(e.target.value))}
-                    className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-800"
-                  >
-                    {Array.from({ length: 24 }, (_, i) => i + 1).map((n) => (
-                      <option key={n} value={n}>
-                        جلسه {n}
-                      </option>
-                    ))}
-                  </select>
-                  {coachClassTitles.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {coachClassTitles.map((title) => (
-                        <span
-                          key={title}
-                          className="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-amber-200"
-                        >
-                          {title}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {briefing.length === 0 ? (
-                <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
-                  هنوز ورزشکاری در کلاس‌های اختصاص‌یافته به شما ثبت نشده است.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {briefing.map((b) => (
-                    <div
-                      key={b.athlete_id}
-                      className="rounded-xl border border-slate-200 p-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-3">
-                          <img
-                            src={
-                              avatarsById[b.athlete_id] || "/kasra-logo.jpg"
-                            }
-                            alt={b.full_name}
-                            onError={(e) => {
-                              e.currentTarget.style.display = "none";
-                            }}
-                            className="h-10 w-10 rounded-full object-cover border border-slate-200"
-                          />
-                          <div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setSelectedAthlete({
-                                  id: b.athlete_id,
-                                  name: b.full_name,
-                                })
-                              }
-                              className="text-right text-sm font-bold text-slate-900 hover:text-rose-800 hover:underline transition"
-                            >
-                              {b.full_name}
-                            </button>
-                            <div className="text-[11px] text-slate-500">
-                              کد {b.class_code} | امتیاز کل:{" "}
-                              {b.current_overall_rating}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSelectedAthlete({
-                                id: b.athlete_id,
-                                name: b.full_name,
-                              })
-                            }
-                            className="rounded-lg bg-slate-100 hover:bg-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 transition"
-                          >
-                            پرونده
-                          </button>
-                          {b.readiness_status !== "optimal" && (
-                            <span className="flex items-center gap-1 rounded-lg bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-800">
-                              <AlertCircle className="h-3 w-3" />
-                              هشدار فشار تمرینی
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="mt-2.5 grid grid-cols-3 gap-2">
-                        <button
-                          onClick={() => recordAttendance(b, "present")}
-                          className="rounded-lg bg-emerald-600 py-1.5 text-xs font-bold text-white"
-                        >
-                          حاضر
-                        </button>
-                        <button
-                          onClick={() => recordAttendance(b, "late")}
-                          className="rounded-lg bg-amber-500 py-1.5 text-xs font-bold text-white"
-                        >
-                          تأخیر
-                        </button>
-                        <button
-                          onClick={() => recordAttendance(b, "absent")}
-                          className="rounded-lg bg-rose-600 py-1.5 text-xs font-bold text-white"
-                        >
-                          غایب
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+            <CoachCourtPanel
+              coachClasses={coachClasses}
+              briefing={briefing}
+              avatarsById={avatarsById}
+              recordedBy={user.is_demo ? null : user.id}
+              onOpenAthlete={(athlete) => setSelectedAthlete(athlete)}
+            />
 
             {/* پنجره بازشونده پروفایل استاندارد بازیکن و گزارش ۳۶۰ درجه برای مربی */}
             {selectedAthlete && (
@@ -1429,25 +1236,7 @@ export default function DashboardPage() {
                     </div>
                   </div>
 
-                  {/* نمایش شماره کارت جهت واریز شهریه */}
-                  <TuitionCardInfoBox />
-
-                  {/* پرداخت و ثبت رسید شهریه توسط والدین */}
-                  <ParentTuitionPaymentBox
-                    athleteId={child.athlete_id}
-                    parentId={user.id}
-                    remainingTuition={child.remaining_tuition}
-                    onSuccess={() => loadRoleData(user)}
-                  />
-                    athleteId={child.athlete_id}
-                    parentId={user.id}
-                    remainingTuition={child.remaining_tuition}
-                    onSuccess={() => loadRoleData(user)}
-                  />
-                  {/* نمایش شماره کارت جهت واریز شهریه */}
-                  <TuitionCardInfoBox />
-
-                  {/* پرداخت و ثبت رسید شهریه توسط والدین */}
+                  {/* شماره کارت و پرداخت/ثبت رسید شهریه توسط والدین */}
                   <ParentTuitionPaymentBox
                     athleteId={child.athlete_id}
                     parentId={user.id}
@@ -1459,14 +1248,6 @@ export default function DashboardPage() {
                   <AthleteInsuranceCard
                     athleteId={child.athlete_id}
                     title={`کارت بیمه ورزشی — ${child.athlete_name}`}
-                  />
-
-                  {/* کارنامه تحلیلی ۳۶۰ درجه فرزند */}
-                  <AthleteReportCard
-                    athleteId={child.athlete_id}
-                    athleteName={child.athlete_name}
-                    viewerRole="parent"
-                    isAthleteView={false}
                   />
 
                   {/* کارنامه تحلیلی ۳۶۰ درجه فرزند */}
@@ -1503,7 +1284,7 @@ export default function DashboardPage() {
             />
           </div>
         )}
-        
+
         {/* فرم تغییر رمز عبور برای همه کاربران */}
         {!user.is_demo && (
           <section className="pt-2">
