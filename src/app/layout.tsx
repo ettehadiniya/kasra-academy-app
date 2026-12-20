@@ -53,12 +53,19 @@ const sportsClubJsonLd = {
   sport: "Basketball",
   foundingDate: "2014",
   url: "https://kasrasport.ir",
+  logo: "https://kasrasport.ir/icon-192.png",
+  image: "https://kasrasport.ir/icon-192.png",
+  telephone: "+989150100935",
   address: {
     "@type": "PostalAddress",
     addressLocality: "نیشابور",
-    streetAddress: "سالن اختصاصی وکیلی ۹۹",
+    streetAddress: "سالن ورزشی وکیلی ۹۹",
     addressCountry: "IR",
   },
+  sameAs: [
+    "https://www.instagram.com/kasra_basketball",
+    "https://t.me/kasraclub1_bot",
+  ],
 };
 
 export default function RootLayout({
