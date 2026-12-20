@@ -14,8 +14,11 @@ const VALID_BEHAVIOR_TYPES = [
   "health_readiness",
 ] as const;
 const VALID_ATTENDANCE_STATUSES = ["present", "late", "absent"] as const;
+const ALLOWED_ACTOR_ROLES = ["coach", "admin", "manager"] as const;
 
 type AttendanceStatus = (typeof VALID_ATTENDANCE_STATUSES)[number];
+type ActorRole = (typeof ALLOWED_ACTOR_ROLES)[number];
+
 const MAX_SESSION_NUMBER = 24;
 const MAX_BULK_RECORDS = 200;
 
@@ -30,6 +33,223 @@ function getServiceClient() {
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+}
+
+type ServiceClient = NonNullable<ReturnType<typeof getServiceClient>>;
+
+async function authorizeActor(
+  supabaseAdmin: ServiceClient,
+  actorProfileId: string
+): Promise<{ ok: true; role: ActorRole } | { ok: false; response: NextResponse }> {
+  if (!UUID_REGEX.test(actorProfileId)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "شناسه مربی/مدیر نامعتبر است. لطفاً مجدداً وارد شوید." },
+        { status: 401 }
+      ),
+    };
+  }
+
+  const { data: profile, error: profileError } = await supabaseAdmin
+    .from("profiles")
+    .select("id, role, is_active")
+    .eq("id", actorProfileId)
+    .maybeSingle();
+
+  if (profileError || !profile) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "پروفایل کاربری یافت نشد." },
+        { status: 401 }
+      ),
+    };
+  }
+
+  const role = String(profile.role);
+  if (
+    profile.is_active === false ||
+    !ALLOWED_ACTOR_ROLES.includes(role as ActorRole)
+  ) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "فقط مربی یا مدیر فعال به این بخش دسترسی دارد." },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return { ok: true, role: role as ActorRole };
+}
+
+async function ensureClassAccess(
+  supabaseAdmin: ServiceClient,
+  classId: string,
+  actorProfileId: string,
+  role: ActorRole
+): Promise<NextResponse | null> {
+  const { data: cls, error: clsError } = await supabaseAdmin
+    .from("classes")
+    .select("id, coach_id, assistant_coach_id")
+    .eq("id", classId)
+    .maybeSingle();
+
+  if (clsError) {
+    return NextResponse.json(
+      { error: `خطا در بررسی کلاس: ${clsError.message}` },
+      { status: 500 }
+    );
+  }
+
+  if (!cls) {
+    return NextResponse.json(
+      { error: "کلاس مورد نظر یافت نشد." },
+      { status: 404 }
+    );
+  }
+
+  if (
+    role === "coach" &&
+    cls.coach_id !== actorProfileId &&
+    cls.assistant_coach_id !== actorProfileId
+  ) {
+    return NextResponse.json(
+      { error: "شما مجاز به دسترسی به اطلاعات این کلاس نیستید." },
+      { status: 403 }
+    );
+  }
+
+  return null;
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const supabaseAdmin = getServiceClient();
+    if (!supabaseAdmin) {
+      return NextResponse.json(
+        { error: "تنظیمات SUPABASE_SERVICE_ROLE_KEY در سرور ناقص است." },
+        { status: 500 }
+      );
+    }
+
+    const searchParams = req.nextUrl.searchParams;
+    const actorProfileId = String(searchParams.get("actorProfileId") ?? "").trim();
+    const classId = String(searchParams.get("class_id") ?? "").trim();
+    const sessionNumber = Number(searchParams.get("session_number"));
+    const includeLogParam = String(searchParams.get("include_log") ?? "")
+      .trim()
+      .toLowerCase();
+    const includeLog = includeLogParam === "1" || includeLogParam === "true";
+
+    const auth = await authorizeActor(supabaseAdmin, actorProfileId);
+    if (!auth.ok) return auth.response;
+
+    if (
+      !UUID_REGEX.test(classId) ||
+      !Number.isInteger(sessionNumber) ||
+      sessionNumber < 1 ||
+      sessionNumber > MAX_SESSION_NUMBER
+    ) {
+      return NextResponse.json(
+        { error: "شناسه کلاس یا شماره جلسه (۱ تا ۲۴) نامعتبر است." },
+        { status: 400 }
+      );
+    }
+
+    const accessError = await ensureClassAccess(
+      supabaseAdmin,
+      classId,
+      actorProfileId,
+      auth.role
+    );
+    if (accessError) return accessError;
+
+    const { data: attendanceRows, error: attendanceError } = await supabaseAdmin
+      .from("attendance")
+      .select("athlete_id, status")
+      .eq("class_id", classId)
+      .eq("session_number", sessionNumber);
+
+    if (attendanceError) {
+      return NextResponse.json(
+        { error: attendanceError.message || "خطا در دریافت حضور و غیاب." },
+        { status: 500 }
+      );
+    }
+
+    const attendance = (attendanceRows ?? [])
+      .filter(
+        (row) =>
+          typeof row.athlete_id === "string" &&
+          VALID_ATTENDANCE_STATUSES.includes(row.status as AttendanceStatus)
+      )
+      .map((row) => ({
+        athlete_id: row.athlete_id as string,
+        status: row.status as AttendanceStatus,
+      }));
+
+    if (!includeLog) {
+      return NextResponse.json(
+        { ok: true, attendance },
+        { headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const { data: logData, error: logError } = await supabaseAdmin
+      .from("session_logs")
+      .select("id, coach_note")
+      .eq("class_id", classId)
+      .eq("session_number", sessionNumber)
+      .maybeSingle();
+
+    if (logError) {
+      return NextResponse.json(
+        { error: logError.message || "خطا در دریافت اطلاعات جلسه." },
+        { status: 500 }
+      );
+    }
+
+    let curriculumItemIds: string[] = [];
+    if (logData?.id) {
+      const { data: taughtItems, error: itemsError } = await supabaseAdmin
+        .from("session_curriculum_items")
+        .select("curriculum_item_id")
+        .eq("session_log_id", logData.id);
+
+      if (itemsError) {
+        return NextResponse.json(
+          { error: itemsError.message || "خطا در دریافت سرفصل‌های جلسه." },
+          { status: 500 }
+        );
+      }
+
+      curriculumItemIds = (taughtItems ?? [])
+        .map((r: { curriculum_item_id: string | null }) =>
+          String(r.curriculum_item_id ?? "").trim()
+        )
+        .filter((id) => UUID_REGEX.test(id));
+    }
+
+    return NextResponse.json(
+      {
+        ok: true,
+        attendance,
+        session_log: {
+          id: logData?.id ?? null,
+          coach_note:
+            typeof logData?.coach_note === "string" ? logData.coach_note : "",
+          curriculum_item_ids: curriculumItemIds,
+        },
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : "خطای غیرمنتظره در سرور";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -62,74 +282,10 @@ export async function POST(req: NextRequest) {
     const action = String(body.action ?? "").trim();
     const actorProfileId = String(body.actorProfileId ?? "").trim();
 
-    if (!UUID_REGEX.test(actorProfileId)) {
-      return NextResponse.json(
-        { error: "شناسه مربی/مدیر نامعتبر است. لطفاً مجدداً وارد شوید." },
-        { status: 401 }
-      );
-    }
+    const auth = await authorizeActor(supabaseAdmin, actorProfileId);
+    if (!auth.ok) return auth.response;
 
-    const { data: profile, error: profileError } = await supabaseAdmin
-      .from("profiles")
-      .select("id, role, is_active")
-      .eq("id", actorProfileId)
-      .maybeSingle();
-
-    if (profileError || !profile) {
-      return NextResponse.json(
-        { error: "پروفایل کاربری یافت نشد." },
-        { status: 401 }
-      );
-    }
-
-    const role = String(profile.role);
-    if (
-      profile.is_active === false ||
-      !["coach", "admin", "manager"].includes(role)
-    ) {
-      return NextResponse.json(
-        { error: "فقط مربی یا مدیر فعال اجازه ثبت اطلاعات فنی و جلسه را دارد." },
-        { status: 403 }
-      );
-    }
-
-    // بررسی وجود کلاس و اینکه مربی فقط به کلاس‌های خودش دسترسی ثبت داشته باشد
-    async function ensureClassAccess(
-      classId: string
-    ): Promise<NextResponse | null> {
-      const { data: cls, error: clsError } = await supabaseAdmin!
-        .from("classes")
-        .select("id, coach_id, assistant_coach_id")
-        .eq("id", classId)
-        .maybeSingle();
-
-      if (clsError) {
-        return NextResponse.json(
-          { error: `خطا در بررسی کلاس: ${clsError.message}` },
-          { status: 500 }
-        );
-      }
-
-      if (!cls) {
-        return NextResponse.json(
-          { error: "کلاس مورد نظر یافت نشد." },
-          { status: 404 }
-        );
-      }
-
-      if (
-        role === "coach" &&
-        cls.coach_id !== actorProfileId &&
-        cls.assistant_coach_id !== actorProfileId
-      ) {
-        return NextResponse.json(
-          { error: "شما مجاز به ثبت اطلاعات برای این کلاس نیستید." },
-          { status: 403 }
-        );
-      }
-
-      return null;
-    }
+    const role = auth.role;
 
     // ۱. ذخیره محتوای جلسه تمرینی
     if (action === "session_log") {
@@ -161,7 +317,12 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const accessError = await ensureClassAccess(classId);
+      const accessError = await ensureClassAccess(
+        supabaseAdmin,
+        classId,
+        actorProfileId,
+        role
+      );
       if (accessError) return accessError;
 
       const { data: logData, error: logError } = await supabaseAdmin
@@ -244,7 +405,12 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const accessError = await ensureClassAccess(classId);
+      const accessError = await ensureClassAccess(
+        supabaseAdmin,
+        classId,
+        actorProfileId,
+        role
+      );
       if (accessError) return accessError;
 
       const { error: attError } = await supabaseAdmin
@@ -296,7 +462,12 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const accessError = await ensureClassAccess(classId);
+      const accessError = await ensureClassAccess(
+        supabaseAdmin,
+        classId,
+        actorProfileId,
+        role
+      );
       if (accessError) return accessError;
 
       const deduped = new Map<
@@ -373,7 +544,12 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const accessError = await ensureClassAccess(classId);
+      const accessError = await ensureClassAccess(
+        supabaseAdmin,
+        classId,
+        actorProfileId,
+        role
+      );
       if (accessError) return accessError;
 
       const dedupedScores = new Map<
@@ -460,7 +636,12 @@ export async function POST(req: NextRequest) {
       }
 
       if (hasValidClassId) {
-        const accessError = await ensureClassAccess(classIdRaw);
+        const accessError = await ensureClassAccess(
+          supabaseAdmin,
+          classIdRaw,
+          actorProfileId,
+          role
+        );
         if (accessError) return accessError;
       }
 
@@ -507,7 +688,12 @@ export async function POST(req: NextRequest) {
       }
 
       if (hasValidClassId) {
-        const accessError = await ensureClassAccess(classIdRaw);
+        const accessError = await ensureClassAccess(
+          supabaseAdmin,
+          classIdRaw,
+          actorProfileId,
+          role
+        );
         if (accessError) return accessError;
       }
 
