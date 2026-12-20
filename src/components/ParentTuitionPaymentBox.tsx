@@ -56,7 +56,7 @@ function getTodayJalaliParts() {
       day: day.padStart(2, "0"),
     };
   } catch {
-    return { year: "1405", month: "09", day: "01" };
+    return { year: "1405", month: "10", day: "01" };
   }
 }
 
@@ -72,9 +72,6 @@ export default function ParentTuitionPaymentBox({
     remainingTuition && remainingTuition > 0 ? String(remainingTuition) : ""
   );
   const [trackingCode, setTrackingCode] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<"card_receipt" | "online_gateway">(
-    "card_receipt"
-  );
   const [jalaliYear, setJalaliYear] = useState(today.year);
   const [jalaliMonth, setJalaliMonth] = useState(today.month);
   const [jalaliDay, setJalaliDay] = useState(today.day);
@@ -127,13 +124,25 @@ export default function ParentTuitionPaymentBox({
         receiptUrl = pubData.publicUrl;
       }
 
+      // پیدا کردن آخرین ثبت‌نام فعال ورزشکار برای اتصال دقیق پرداخت
+      const { data: activeEnrollment } = await supabase
+        .from("enrollments")
+        .select("id, class_id")
+        .eq("athlete_id", athleteId)
+        .in("enrollment_status", ["active", "pending_approval"])
+        .order("enrolled_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
       const paymentDateJalali = `${jalaliYear}/${jalaliMonth}/${jalaliDay}`;
 
       const { error: insertError } = await supabase.from("tuition_payments").insert({
+        enrollment_id: activeEnrollment?.id ?? null,
+        class_id: activeEnrollment?.class_id ?? null,
         athlete_id: athleteId,
         parent_id: parentId,
         amount: numericAmount,
-        payment_method: paymentMethod,
+        payment_method: "card_receipt",
         tracking_code: toEnglishDigits(trackingCode) || null,
         receipt_url: receiptUrl,
         payment_date_jalali: paymentDateJalali,
@@ -151,7 +160,9 @@ export default function ParentTuitionPaymentBox({
       setReceiptFile(null);
       if (onSuccess) onSuccess();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "خطای غیرمنتظره در ثبت رسید.");
+      setErrorMsg(
+        err instanceof Error ? err.message : "خطای غیرمنتظره در ثبت رسید."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -162,7 +173,7 @@ export default function ParentTuitionPaymentBox({
       <div className="flex items-center justify-between">
         <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
           <CreditCard className="h-4 w-4 text-rose-800" />
-          ثبت رسید پرداخت شهریه
+          ثبت رسید پرداخت شهریه (کارت‌به‌کارت)
         </h3>
         {remainingTuition !== null && remainingTuition !== undefined && (
           <span className="rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-800">
@@ -216,7 +227,6 @@ export default function ParentTuitionPaymentBox({
           </div>
         </div>
 
-        {/* انتخابگر تاریخ شمسی */}
         <div>
           <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 mb-1">
             <Calendar className="h-3.5 w-3.5 text-rose-800" />
@@ -261,36 +271,18 @@ export default function ParentTuitionPaymentBox({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              روش پرداخت
-            </label>
-            <select
-              value={paymentMethod}
-              onChange={(e) =>
-                setPaymentMethod(e.target.value as "card_receipt" | "online_gateway")
-              }
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold outline-none focus:border-rose-800"
-            >
-              <option value="card_receipt">کارت به کارت (ارسال رسید)</option>
-              <option value="online_gateway">درگاه آنلاین</option>
-            </select>
-          </div>
-
-          <label className="cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700 transition">
-            <Upload className="h-4 w-4 text-rose-800 shrink-0" />
-            <span className="truncate">
-              {receiptFile ? receiptFile.name : "انتخاب تصویر رسید (اختیاری)"}
-            </span>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
-              className="hidden"
-            />
-          </label>
-        </div>
+        <label className="cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 px-3 py-2.5 text-xs font-bold text-slate-700 transition">
+          <Upload className="h-4 w-4 text-rose-800 shrink-0" />
+          <span className="truncate">
+            {receiptFile ? receiptFile.name : "انتخاب تصویر رسید بانکی (اختیاری)"}
+          </span>
+          <input
+            type="file"
+            accept="image/*"
+            onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
+            className="hidden"
+          />
+        </label>
 
         <button
           type="submit"
