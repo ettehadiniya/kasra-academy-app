@@ -1,15 +1,21 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
-const SUPABASE_URL = "https://pcoaeqfvjahuaunoqkky.supabase.co";
-const SUPABASE_KEY =
-  (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim() ||
-  (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "").trim() ||
-  "sb_publishable_iKuDUBQO1r1ccEKjAQNy9w__-O9RLEZ";
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
-  auth: { persistSession: false },
-});
+function getLoginClient() {
+  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
+  const key =
+    (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim() ||
+    (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "").trim();
+
+  if (!url || !key) return null;
+
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
 
 function normalizeDigits(input: string): string {
   return input
@@ -20,6 +26,14 @@ function normalizeDigits(input: string): string {
 
 export async function POST(req: Request) {
   try {
+    const supabase = getLoginClient();
+    if (!supabase) {
+      return NextResponse.json(
+        { error: "تنظیمات اتصال به دیتابیس در سرور (Liara) کامل نیست." },
+        { status: 500 }
+      );
+    }
+
     const body = await req.json();
     const identifier = normalizeDigits(
       String(body.identifier || body.username || body.phone || "")
