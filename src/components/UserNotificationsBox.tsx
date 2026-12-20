@@ -28,6 +28,8 @@ export default function UserNotificationsBox({
   const [items, setItems] = useState<NotifRow[]>([]);
 
   useEffect(() => {
+    let active = true;
+
     async function load() {
       const myClassIds = new Set<string>();
       const myRelatedUserIds = new Set<string>([userId]);
@@ -80,9 +82,11 @@ export default function UserNotificationsBox({
         .order("created_at", { ascending: false })
         .limit(30);
 
+      if (!active) return;
+
       if (notifData) {
         const filtered = (notifData as NotifRow[]).filter((n) => {
-          // ۱. اعلان خصوصی (اولویت بررسی برای جلوگیری از نشت)
+          // ۱. اعلان خصوصی (اولویت اول برای جلوگیری از نشت)
           if (
             n.target_type === "individual" ||
             n.target_scope === "user" ||
@@ -99,7 +103,9 @@ export default function UserNotificationsBox({
             n.target_scope === "class" ||
             n.target_class_id
           ) {
-            return Boolean(n.target_class_id && myClassIds.has(n.target_class_id));
+            return Boolean(
+              n.target_class_id && myClassIds.has(n.target_class_id)
+            );
           }
 
           // ۳. اعلان بر اساس نقش
@@ -117,6 +123,9 @@ export default function UserNotificationsBox({
     }
 
     if (userId) void load();
+    return () => {
+      active = false;
+    };
   }, [userId, role]);
 
   if (items.length === 0) return null;
