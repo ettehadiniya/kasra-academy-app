@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { Check, Clock, X, Sparkles } from "lucide-react";
 
@@ -10,83 +10,196 @@ interface AthleteRow {
   class_code?: string | null;
 }
 
-const CLASS_CODES = ["۵۳۱", "۵۳۲", "۵۳۳", "۵۳۴", "۵۳۵", "۵۳۶"];
+type AttendanceStatus = "present" | "late" | "absent";
+type SkillKey = "dribble" | "shoot" | "footwork" | "defense";
+
+const CLASS_CODES = ["541", "542", "543", "544", "545", "546"] as const;
+const WINTER_1405_TERM_ID = "0a446fac-ab7e-47c0-b21e-38a62aab3226";
+
+const SKILLS: ReadonlyArray<{ key: SkillKey; label: string }> = [
+  { key: "dribble", label: "دریبل" },
+  { key: "shoot", label: "شوت" },
+  { key: "footwork", label: "پای‌کار" },
+  { key: "defense", label: "دفاع" },
+];
+
+function normalizeDigits(value?: string | null): string {
+  if (!value) return "";
+  return value
+    .trim()
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
+}
 
 export default function CoachQuickWorkspace() {
-  const [selectedClass, setSelectedClass] = useState<string>("۵۳۱");
+  const [selectedClass, setSelectedClass] = useState<string>("541");
   const [sessionNumber, setSessionNumber] = useState<number>(1);
   const [athletes, setAthletes] = useState<AthleteRow[]>([]);
   const [attendanceMap, setAttendanceMap] = useState<
-    Record<string, "present" | "late" | "absent">
+    Record<string, AttendanceStatus>
   >({});
   const [skillScores, setSkillScores] = useState<Record<string, number>>({});
-  const [savedToast, setSavedToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    text: string;
+    type: "ok" | "err";
+  } | null>(null);
+
+  function showToast(text: string, type: "ok" | "err" = "ok") {
+    setToast({ text, type });
+    window.setTimeout(() => {
+      setToast((prev) => (prev?.text === text ? null : prev));
+    }, 1800);
+  }
 
   useEffect(() => {
+    let active = true;
+
     async function loadAthletes() {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("profiles")
         .select("id, full_name, class_code")
         .eq("role", "athlete")
         .eq("is_active", true)
         .order("full_name", { ascending: true });
 
+      if (!active) return;
+      if (error) {
+        showToast("خطا در دریافت لیست بازیکنان", "err");
+        return;
+      }
       if (data) setAthletes(data as AthleteRow[]);
     }
+
     loadAthletes();
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
-    async function loadSessionAttendance() {
-      const { data } = await supabase
-        .from("attendance")
-        .select("athlete_id, status")
-        .eq("session_number", sessionNumber);
+    let active = true;
 
-      if (data) {
-        const map: Record<string, "present" | "late" | "absent"> = {};
-        for (const row of data as Array<{
+    async function loadSessionData() {
+      const [attRes, skillRes] = await Promise.all([
+        supabase
+          .from("attendance")
+          .select("athlete_id, status")
+          .eq("session_number", sessionNumber),
+        supabase
+          .from("athlete_curriculum_assessments")
+          .select("athlete_id, skill_key, score")
+          .eq("session_number", sessionNumber)
+          .eq("term_id", WINTER_1405_TERM_ID),
+      ]);
+
+      if (!active) return;
+
+      if (attRes.data) {
+        const nextAtt: Record<string, AttendanceStatus> = {};
+        for (const row of attRes.data as Array<{
           athlete_id: string;
-          status: "present" | "late" | "absent";
+          status: AttendanceStatus;
         }>) {
-          map[row.athlete_id] = row.status;
+          nextAtt[row.athlete_id] = row.status;
         }
-        setAttendanceMap(map);
+        setAttendanceMap(nextAtt);
+      }
+
+      if (skillRes.data) {
+        const nextSkills: Record<string, number> = {};
+        for (const row of skillRes.data as Array<{
+          athlete_id: string;
+          skill_key: string;
+          score: number;
+        }>) {
+          nextSkills[`${row.athlete_id}-${row.skill_key}`] = row.score;
+        }
+        setSkillScores(nextSkills);
       }
     }
-    loadSessionAttendance();
+
+    loadSessionData();
+    return () => {
+      active = false;
+    };
   }, [sessionNumber]);
 
-  async function markAttendance(
-    athleteId: string,
-    status: "present" | "late" | "absent"
-  ) {
+  async function markAttendance(athleteId: string, status: AttendanceStatus) {
+    const prevStatus = attendanceMap[athleteId];
     setAttendanceMap((prev) => ({ ...prev, [athleteId]: status }));
-    await supabase.from("attendance").upsert(
+
+    const { error } = await supabase.from("attendance").upsert(
       {
         athlete_id: athleteId,
         session_number: sessionNumber,
+        class_code: selectedClass,
         status,
       },
       { onConflict: "athlete_id,session_number" }
     );
-    setSavedToast("ثبت شد");
-    setTimeout(() => setSavedToast(null), 1200);
+
+    if (error) {
+      setAttendanceMap((prev) => {
+        const copy = { ...prev };
+        if (prevStatus) copy[athleteId] = prevStatus;
+        else delete copy[athleteId];
+        return copy;
+      });
+      showToast("خطا در ثبت حضور و غیاب", "err");
+      return;
+    }
+
+    showToast("ثبت شد", "ok");
   }
 
-  function setQuickSkill(athleteId: string, skillKey: string, val: number) {
-    setSkillScores((prev) => ({ ...prev, [`${athleteId}-${skillKey}`]: val }));
-    setSavedToast("نمره ثبت شد");
-    setTimeout(() => setSavedToast(null), 1000);
+  async function setQuickSkill(
+    athleteId: string,
+    skillKey: SkillKey,
+    nextVal: number
+  ) {
+    const compositeKey = `${athleteId}-${skillKey}`;
+    const prevVal = skillScores[compositeKey];
+
+    setSkillScores((prev) => ({ ...prev, [compositeKey]: nextVal }));
+
+    const { error } = await supabase
+      .from("athlete_curriculum_assessments")
+      .upsert(
+        {
+          athlete_id: athleteId,
+          class_code: selectedClass,
+          term_id: WINTER_1405_TERM_ID,
+          session_number: sessionNumber,
+          skill_key: skillKey,
+          score: nextVal,
+          max_score: 5,
+        },
+        { onConflict: "athlete_id,term_id,session_number,skill_key" }
+      );
+
+    if (error) {
+      setSkillScores((prev) => {
+        const copy = { ...prev };
+        if (typeof prevVal === "number") copy[compositeKey] = prevVal;
+        else delete copy[compositeKey];
+        return copy;
+      });
+      showToast("خطا در ذخیره نمره", "err");
+      return;
+    }
+
+    showToast("نمره ثبت شد", "ok");
   }
 
-  const visibleAthletes = athletes.filter(
-    (a) => !a.class_code || a.class_code === selectedClass
-  );
+  const visibleAthletes = useMemo(() => {
+    const targetCode = normalizeDigits(selectedClass);
+    return athletes.filter(
+      (a) => normalizeDigits(a.class_code) === targetCode
+    );
+  }, [athletes, selectedClass]);
 
   return (
     <div dir="rtl" className="space-y-4">
-      {/* نوار انتخاب سریع کلاس و جلسه بدون هیچ حاشیه‌ای */}
       <div className="rounded-2xl bg-[#262B30] text-white p-3.5 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#E12626]">
         <div className="flex flex-wrap items-center gap-1.5">
           {CLASS_CODES.map((code) => (
@@ -119,16 +232,19 @@ export default function CoachQuickWorkspace() {
             ))}
           </select>
 
-          {savedToast && (
-            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 text-white px-2.5 py-1 text-[11px] font-black">
+          {toast && (
+            <span
+              className={`inline-flex items-center gap-1 rounded-lg text-white px-2.5 py-1 text-[11px] font-black ${
+                toast.type === "ok" ? "bg-emerald-500" : "bg-rose-600"
+              }`}
+            >
               <Sparkles className="h-3 w-3" />
-              {savedToast}
+              {toast.text}
             </span>
           )}
         </div>
       </div>
 
-      {/* کارت‌های لمسی سریع بازیکنان */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {visibleAthletes.map((ath) => {
           const st = attendanceMap[ath.id];
@@ -142,7 +258,6 @@ export default function CoachQuickWorkspace() {
                   {ath.full_name}
                 </div>
 
-                {/* ۳ دکمه لمسی سریع حضور و غیاب */}
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -185,22 +300,15 @@ export default function CoachQuickWorkspace() {
                 </div>
               </div>
 
-              {/* نمره‌دهی تک‌کلیکی ۴ مهارت اصلی */}
               <div className="grid grid-cols-4 gap-1.5 pt-1 border-t border-slate-100">
-                {[
-                  { key: "dribble", label: "دریبل" },
-                  { key: "shoot", label: "شوت" },
-                  { key: "footwork", label: "پای‌کار" },
-                  { key: "defense", label: "دفاع" },
-                ].map((sk) => {
+                {SKILLS.map((sk) => {
                   const currentVal = skillScores[`${ath.id}-${sk.key}`] || 0;
+                  const nextVal = currentVal >= 5 ? 1 : currentVal + 1;
                   return (
                     <button
                       key={sk.key}
                       type="button"
-                      onClick={() =>
-                        setQuickSkill(ath.id, sk.key, currentVal >= 5 ? 1 : currentVal + 1)
-                      }
+                      onClick={() => setQuickSkill(ath.id, sk.key, nextVal)}
                       className="rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 py-1.5 px-2 text-center transition"
                     >
                       <div className="text-[10px] font-bold text-slate-500">
