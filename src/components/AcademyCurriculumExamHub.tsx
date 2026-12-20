@@ -14,6 +14,10 @@ import {
   UserPlus,
   Award,
   AlertTriangle,
+  CalendarDays,
+  Save,
+  Copy,
+  Check,
 } from "lucide-react";
 
 interface SkillItem {
@@ -49,10 +53,34 @@ interface ExamItem {
   max_score: number;
 }
 
+interface SessionPlanItem {
+  id: string;
+  term_code: string;
+  level_number: number;
+  session_number: number;
+  title: string;
+  skill_codes: string[];
+  warmup_plan: string | null;
+  main_drills: string | null;
+  game_application: string | null;
+  homework: string | null;
+  coach_notes: string | null;
+  updated_at?: string;
+}
+
 interface AthleteOption {
   id: string;
   full_name: string;
 }
+
+const DEFAULT_TERMS = [
+  "ترم زمستان ۱۴۰۵",
+  "ترم بهار ۱۴۰۶",
+  "ترم تابستان ۱۴۰۶",
+  "ترم پاییز ۱۴۰۶",
+];
+
+const SESSION_NUMBERS = Array.from({ length: 24 }, (_, idx) => idx + 1);
 
 const LEVEL_META: Record<
   number,
@@ -131,9 +159,9 @@ const DEFAULT_SKILLS_BY_LEVEL: Record<
 
 export default function AcademyCurriculumExamHub() {
   const [selectedLevel, setSelectedLevel] = useState<number>(1);
-  const [activeTab, setActiveTab] = useState<"curriculum" | "library" | "exams">(
-    "curriculum"
-  );
+  const [activeTab, setActiveTab] = useState<
+    "curriculum" | "library" | "exams" | "sessions"
+  >("curriculum");
   const [examType, setExamType] = useState<"midterm" | "final">("midterm");
 
   const [skills, setSkills] = useState<SkillItem[]>([]);
@@ -143,6 +171,27 @@ export default function AcademyCurriculumExamHub() {
   const [selectedAthleteId, setSelectedAthleteId] = useState<string>("");
   const [examScores, setExamScores] = useState<Record<string, number>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // وضعیت‌های تب چهارم: طراحی محتوای جلسات ۱ تا ۲۴ به تفکیک ترم و سطح
+  const [termOptions, setTermOptions] = useState<string[]>(DEFAULT_TERMS);
+  const [selectedTerm, setSelectedTerm] = useState<string>(DEFAULT_TERMS[0]);
+  const [customTermInput, setCustomTermInput] = useState<string>("");
+  const [copySourceTerm, setCopySourceTerm] = useState<string>(DEFAULT_TERMS[0]);
+  const [selectedSessionNumber, setSelectedSessionNumber] = useState<number>(1);
+  const [sessionPlans, setSessionPlans] = useState<SessionPlanItem[]>([]);
+  const [savingSession, setSavingSession] = useState<boolean>(false);
+  const [copyingTerm, setCopyingTerm] = useState<boolean>(false);
+
+  const [sessionForm, setSessionForm] = useState({
+    title: "",
+    skill_codes: [] as string[],
+    warmup_plan: "",
+    main_drills: "",
+    game_application: "",
+    homework: "",
+    coach_notes: "",
+  });
 
   // فرم افزودن مهارت به سرفصل
   const [newSkill, setNewSkill] = useState({
@@ -174,7 +223,7 @@ export default function AcademyCurriculumExamHub() {
   });
 
   async function loadAllData() {
-    const [skRes, mdRes, exRes, athRes] = await Promise.all([
+    const [skRes, mdRes, exRes, athRes, spRes, termsRes] = await Promise.all([
       supabase
         .from("level_curriculum_skills")
         .select("*")
@@ -193,6 +242,11 @@ export default function AcademyCurriculumExamHub() {
         .eq("role", "athlete")
         .eq("is_active", true)
         .order("full_name", { ascending: true }),
+      supabase
+        .from("term_level_session_plans")
+        .select("*")
+        .order("session_number", { ascending: true }),
+      supabase.from("terms").select("title").limit(20),
     ]);
 
     if (!skRes.error && skRes.data) setSkills(skRes.data as SkillItem[]);
@@ -204,6 +258,28 @@ export default function AcademyCurriculumExamHub() {
       if (list.length > 0 && !selectedAthleteId) {
         setSelectedAthleteId(list[0].id);
       }
+    }
+
+    const discoveredTerms = new Set<string>(DEFAULT_TERMS);
+    if (!termsRes.error && Array.isArray(termsRes.data)) {
+      for (const row of termsRes.data as { title?: string | null }[]) {
+        const label = (row.title || "").trim();
+        if (label) discoveredTerms.add(label);
+      }
+    }
+
+    if (!spRes.error && spRes.data) {
+      const plans = spRes.data as SessionPlanItem[];
+      setSessionPlans(plans);
+      for (const p of plans) {
+        if (p.term_code?.trim()) discoveredTerms.add(p.term_code.trim());
+      }
+    }
+
+    const mergedTerms = Array.from(discoveredTerms);
+    setTermOptions(mergedTerms);
+    if (mergedTerms.length > 0 && !mergedTerms.includes(selectedTerm)) {
+      setSelectedTerm(mergedTerms[0]);
     }
   }
 
@@ -252,6 +328,62 @@ export default function AcademyCurriculumExamHub() {
     [examItems, selectedLevel, examType]
   );
 
+  const currentTermLevelPlans = useMemo(
+    () =>
+      sessionPlans
+        .filter(
+          (p) =>
+            p.term_code === selectedTerm && p.level_number === selectedLevel
+        )
+        .sort((a, b) => a.session_number - b.session_number),
+    [sessionPlans, selectedTerm, selectedLevel]
+  );
+
+  const currentSessionPlanMap = useMemo(() => {
+    const map: Record<number, SessionPlanItem> = {};
+    for (const p of currentTermLevelPlans) {
+      map[p.session_number] = p;
+    }
+    return map;
+  }, [currentTermLevelPlans]);
+
+  useEffect(() => {
+    const existing = currentSessionPlanMap[selectedSessionNumber];
+    if (existing) {
+      setSessionForm({
+        title: existing.title || "",
+        skill_codes: Array.isArray(existing.skill_codes)
+          ? existing.skill_codes
+          : [],
+        warmup_plan: existing.warmup_plan || "",
+        main_drills: existing.main_drills || "",
+        game_application: existing.game_application || "",
+        homework: existing.homework || "",
+        coach_notes: existing.coach_notes || "",
+      });
+    } else {
+      setSessionForm({
+        title: "",
+        skill_codes: [],
+        warmup_plan: "",
+        main_drills: "",
+        game_application: "",
+        homework: "",
+        coach_notes: "",
+      });
+    }
+  }, [currentSessionPlanMap, selectedSessionNumber, selectedTerm, selectedLevel]);
+
+  function showSuccess(msg: string) {
+    setErrorMsg(null);
+    setFeedback(msg);
+  }
+
+  function showError(msg: string) {
+    setFeedback(null);
+    setErrorMsg(msg);
+  }
+
   async function handleSeedDefaultSkills() {
     const defaults = DEFAULT_SKILLS_BY_LEVEL[selectedLevel] || [];
     if (defaults.length === 0) return;
@@ -262,8 +394,12 @@ export default function AcademyCurriculumExamHub() {
       }))
     );
     if (!error) {
-      setFeedback(`سرفصل‌های پایه ${LEVEL_META[selectedLevel].title} بارگذاری شدند.`);
+      showSuccess(
+        `سرفصل‌های پایه ${LEVEL_META[selectedLevel].title} بارگذاری شدند.`
+      );
       await loadAllData();
+    } else {
+      showError("خطا در بارگذاری سرفصل‌های پایه: " + error.message);
     }
   }
 
@@ -288,8 +424,10 @@ export default function AcademyCurriculumExamHub() {
         title_en: "",
         execution_guide: "",
       });
-      setFeedback("مهارت جدید به سرفصل سطح اضافه شد.");
+      showSuccess("مهارت جدید به سرفصل سطح اضافه شد.");
       await loadAllData();
+    } else {
+      showError("خطا در افزودن مهارت: " + error.message);
     }
   }
 
@@ -300,8 +438,10 @@ export default function AcademyCurriculumExamHub() {
       .delete()
       .eq("id", id);
     if (!error) {
-      setFeedback("مهارت از سرفصل سطح حذف شد.");
+      showSuccess("مهارت از سرفصل سطح حذف شد.");
       await loadAllData();
+    } else {
+      showError("خطا در حذف مهارت: " + error.message);
     }
   }
 
@@ -329,16 +469,20 @@ export default function AcademyCurriculumExamHub() {
         media_url: "",
         cover_url: "",
       });
-      setFeedback("محتوای جدید به کتابخانه سطح اضافه شد.");
+      showSuccess("محتوای جدید به کتابخانه سطح اضافه شد.");
       await loadAllData();
+    } else {
+      showError("خطا در افزودن محتوا: " + error.message);
     }
   }
 
   async function handleDeleteMedia(id: string) {
     const { error } = await supabase.from("media_library").delete().eq("id", id);
     if (!error) {
-      setFeedback("آیتم از کتابخانه حذف شد.");
+      showSuccess("آیتم از کتابخانه حذف شد.");
       await loadAllData();
+    } else {
+      showError("خطا در حذف محتوا: " + error.message);
     }
   }
 
@@ -353,7 +497,9 @@ export default function AcademyCurriculumExamHub() {
       { onConflict: "athlete_id,media_id" }
     );
     if (!error) {
-      setFeedback("محتوا در پروفایل بازیکن انتخابی فعال شد.");
+      showSuccess("محتوا در پروفایل بازیکن انتخابی فعال شد.");
+    } else {
+      showError("خطا در فعال‌سازی محتوا: " + error.message);
     }
   }
 
@@ -378,16 +524,20 @@ export default function AcademyCurriculumExamHub() {
         rubric_guide: "۵=عالی، ۴=خوب، ۳=متوسط، ۲=ضعیف، ۱=نیاز به بازآموزی",
         max_score: 5,
       });
-      setFeedback("آیتم آزمون جدید اضافه شد.");
+      showSuccess("آیتم آزمون جدید اضافه شد.");
       await loadAllData();
+    } else {
+      showError("خطا در افزودن آیتم آزمون: " + error.message);
     }
   }
 
   async function handleDeleteExamItem(id: string) {
     const { error } = await supabase.from("level_exam_items").delete().eq("id", id);
     if (!error) {
-      setFeedback("آیتم آزمون حذف شد.");
+      showSuccess("آیتم آزمون حذف شد.");
       await loadAllData();
+    } else {
+      showError("خطا در حذف آیتم آزمون: " + error.message);
     }
   }
 
@@ -402,6 +552,154 @@ export default function AcademyCurriculumExamHub() {
       },
       { onConflict: "athlete_id,exam_item_id" }
     );
+  }
+
+  function handleAddCustomTerm() {
+    const cleaned = customTermInput.trim();
+    if (!cleaned) return;
+    if (!termOptions.includes(cleaned)) {
+      setTermOptions((prev) => [cleaned, ...prev]);
+    }
+    setSelectedTerm(cleaned);
+    setCustomTermInput("");
+    showSuccess(`ترم «${cleaned}» انتخاب شد.`);
+  }
+
+  function toggleSessionSkill(skillCode: string) {
+    setSessionForm((prev) => {
+      const exists = prev.skill_codes.includes(skillCode);
+      return {
+        ...prev,
+        skill_codes: exists
+          ? prev.skill_codes.filter((c) => c !== skillCode)
+          : [...prev.skill_codes, skillCode],
+      };
+    });
+  }
+
+  async function handleSaveSessionPlan(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedTerm.trim()) {
+      showError("لطفاً ابتدا ترم را انتخاب کنید.");
+      return;
+    }
+
+    setSavingSession(true);
+    const payload = {
+      term_code: selectedTerm.trim(),
+      level_number: selectedLevel,
+      session_number: selectedSessionNumber,
+      title:
+        sessionForm.title.trim() ||
+        `جلسه ${selectedSessionNumber} – ${LEVEL_META[selectedLevel].title}`,
+      skill_codes: sessionForm.skill_codes,
+      warmup_plan: sessionForm.warmup_plan.trim(),
+      main_drills: sessionForm.main_drills.trim(),
+      game_application: sessionForm.game_application.trim(),
+      homework: sessionForm.homework.trim(),
+      coach_notes: sessionForm.coach_notes.trim(),
+      updated_at: new Date().toISOString(),
+    };
+
+    const { error } = await supabase
+      .from("term_level_session_plans")
+      .upsert(payload, {
+        onConflict: "term_code,level_number,session_number",
+      });
+
+    setSavingSession(false);
+
+    if (error) {
+      showError(
+        "خطا در ذخیره طرح‌درس جلسه (مطمئن شوید اسکریپت SQL جدول term_level_session_plans اجرا شده است): " +
+          error.message
+      );
+      return;
+    }
+
+    showSuccess(
+      `محتوای جلسه ${selectedSessionNumber} (${LEVEL_META[selectedLevel].title} • ${selectedTerm}) با موفقیت ذخیره شد.`
+    );
+    await loadAllData();
+  }
+
+  async function handleDeleteSessionPlan(sessionNum: number) {
+    const existing = currentSessionPlanMap[sessionNum];
+    if (!existing) return;
+
+    const ok = window.confirm(
+      `آیا از حذف طرح‌درس جلسه ${sessionNum} در ${selectedTerm} مطمئن هستید؟`
+    );
+    if (!ok) return;
+
+    const { error } = await supabase
+      .from("term_level_session_plans")
+      .delete()
+      .eq("id", existing.id);
+
+    if (error) {
+      showError("خطا در حذف طرح‌درس جلسه: " + error.message);
+      return;
+    }
+
+    showSuccess(`طرح‌درس جلسه ${sessionNum} حذف شد.`);
+    await loadAllData();
+  }
+
+  async function handleCopyFromTerm() {
+    if (!copySourceTerm || copySourceTerm === selectedTerm) {
+      showError("ترم مبدأ و ترم مقصد نباید یکسان باشند.");
+      return;
+    }
+
+    const sourcePlans = sessionPlans.filter(
+      (p) => p.term_code === copySourceTerm && p.level_number === selectedLevel
+    );
+
+    if (sourcePlans.length === 0) {
+      showError(
+        `در «${copySourceTerm}» برای ${LEVEL_META[selectedLevel].title} هیچ طرح‌درسی ثبت نشده است.`
+      );
+      return;
+    }
+
+    const ok = window.confirm(
+      `آیا ${sourcePlans.length} جلسه طراحی‌شده از «${copySourceTerm}» به «${selectedTerm}» برای ${LEVEL_META[selectedLevel].title} کپی شود؟`
+    );
+    if (!ok) return;
+
+    setCopyingTerm(true);
+    const rowsToUpsert = sourcePlans.map((p) => ({
+      term_code: selectedTerm,
+      level_number: selectedLevel,
+      session_number: p.session_number,
+      title: p.title,
+      skill_codes: p.skill_codes || [],
+      warmup_plan: p.warmup_plan || "",
+      main_drills: p.main_drills || "",
+      game_application: p.game_application || "",
+      homework: p.homework || "",
+      coach_notes: p.coach_notes || "",
+      updated_at: new Date().toISOString(),
+    }));
+
+    const { error } = await supabase
+      .from("term_level_session_plans")
+      .upsert(rowsToUpsert, {
+        onConflict: "term_code,level_number,session_number",
+      });
+
+    setCopyingTerm(false);
+
+    if (error) {
+      showError("خطا در کپی طرح‌درس ترم: " + error.message);
+      return;
+    }
+
+    showSuccess(
+      `${sourcePlans.length} جلسه با موفقیت از «${copySourceTerm}» به «${selectedTerm}» کپی شد.`
+    );
+    await loadAllData();
   }
 
   const totalEarnedScore = useMemo(
@@ -432,7 +730,7 @@ export default function AcademyCurriculumExamHub() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <span className="rounded-full bg-amber-400/20 border border-amber-300/40 px-3 py-0.5 text-[11px] font-bold text-amber-200">
-              سیستم استاندارد سطوح، کتابخانه و آزمون‌های آکادمی کسری
+              سیستم استاندارد سطوح، طرح‌درس جلسات، کتابخانه و آزمون‌های آکادمی کسری
             </span>
             <h2 className="mt-1.5 text-lg font-black">
               {LEVEL_META[selectedLevel].title}
@@ -492,6 +790,19 @@ export default function AcademyCurriculumExamHub() {
 
           <button
             type="button"
+            onClick={() => setActiveTab("sessions")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+              activeTab === "sessions"
+                ? "bg-white text-slate-950"
+                : "bg-white/10 text-white hover:bg-white/20"
+            }`}
+          >
+            <CalendarDays className="h-4 w-4" />
+            <span>طراحی محتوای جلسات ۱ تا ۲۴</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab("library")}
             className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
               activeTab === "library"
@@ -525,7 +836,14 @@ export default function AcademyCurriculumExamHub() {
         </div>
       )}
 
-      {/* تب ۱: سرفصل مهارت‌های سطح با قابلیت افزودن و حذف */}
+      {errorMsg && (
+        <div className="flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 px-4 py-2.5 text-xs font-bold text-rose-800">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {/* تب ۱: سرفصل مهارت‌های سطح */}
       {activeTab === "curriculum" && (
         <section className="rounded-2xl bg-white p-5 shadow-sm border border-slate-200 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -633,7 +951,359 @@ export default function AcademyCurriculumExamHub() {
         </section>
       )}
 
-      {/* تب ۲: کتابخانه صوتی و تصویری منطبق با سطح + فعال‌سازی در پروفایل بازیکن */}
+      {/* تب ۴: طراحی محتوای جلسات ۱ تا ۲۴ به تفکیک ترم و سطح */}
+      {activeTab === "sessions" && (
+        <section className="rounded-2xl bg-white p-5 shadow-sm border border-slate-200 space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">
+                طراحی محتوای ۲۴ جلسه — {LEVEL_META[selectedLevel].title}
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                وضعیت تکمیل «{selectedTerm}»:{" "}
+                <strong className="text-emerald-700">
+                  {currentTermLevelPlans.length} از ۲۴ جلسه
+                </strong>{" "}
+                طراحی شده است.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={selectedTerm}
+                onChange={(e) => setSelectedTerm(e.target.value)}
+                className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-black text-slate-900"
+              >
+                {termOptions.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+
+              <div className="flex items-center gap-1">
+                <input
+                  type="text"
+                  placeholder="نام ترم جدید (مثلاً بهار ۱۴۰۶)"
+                  value={customTermInput}
+                  onChange={(e) => setCustomTermInput(e.target.value)}
+                  className="w-44 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomTerm}
+                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 text-xs font-bold transition"
+                >
+                  افزودن ترم
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-amber-50/70 border border-amber-200/80 p-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-950">
+              <Copy className="h-4 w-4 text-amber-700 shrink-0" />
+              <span>کپی کل جلسات این سطح از ترم دیگر به «{selectedTerm}»:</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={copySourceTerm}
+                onChange={(e) => setCopySourceTerm(e.target.value)}
+                className="rounded-xl border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800"
+              >
+                {termOptions.map((t) => (
+                  <option key={t} value={t}>
+                    مبدأ: {t}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={copyingTerm}
+                onClick={handleCopyFromTerm}
+                className="rounded-xl bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 text-xs font-bold transition disabled:opacity-60"
+              >
+                {copyingTerm ? "در حال کپی..." : "کپی طرح‌درس"}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-bold text-slate-700">
+              شماره جلسه را برای طراحی یا ویرایش انتخاب کنید:
+            </div>
+            <div className="grid grid-cols-6 sm:grid-cols-8 md:grid-cols-12 gap-1.5">
+              {SESSION_NUMBERS.map((num) => {
+                const isSelected = selectedSessionNumber === num;
+                const hasPlan = Boolean(currentSessionPlanMap[num]);
+                return (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => setSelectedSessionNumber(num)}
+                    className={`relative rounded-xl py-2 text-xs font-black transition border ${
+                      isSelected
+                        ? "bg-slate-900 text-amber-300 border-slate-900 shadow"
+                        : hasPlan
+                        ? "bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span>{num}</span>
+                    {hasPlan && (
+                      <span
+                        className={`block text-[9px] font-bold ${
+                          isSelected ? "text-emerald-300" : "text-emerald-700"
+                        }`}
+                      >
+                        تکمیل
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <form
+            onSubmit={handleSaveSessionPlan}
+            className="rounded-2xl bg-slate-50 p-4 sm:p-5 border border-slate-200 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2">
+                <span className="rounded-xl bg-rose-900 text-white px-3 py-1 text-xs font-black">
+                  جلسه {selectedSessionNumber}
+                </span>
+                <span className="text-xs font-bold text-slate-700">
+                  {selectedTerm} • {LEVEL_META[selectedLevel].title}
+                </span>
+              </div>
+
+              {currentSessionPlanMap[selectedSessionNumber] && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteSessionPlan(selectedSessionNumber)}
+                  className="inline-flex items-center gap-1 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 px-3 py-1.5 text-xs font-bold transition"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>حذف طرح‌درس این جلسه</span>
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700">
+                عنوان و محور اصلی جلسه {selectedSessionNumber}
+              </label>
+              <input
+                type="text"
+                placeholder="مثلاً: تثبیت حالت ورزشکاری، دریبل پایه و پاس سینه"
+                value={sessionForm.title}
+                onChange={(e) =>
+                  setSessionForm((f) => ({ ...f, title: e.target.value }))
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-slate-700">
+                مهارت‌های هدف این جلسه (از سرفصل {LEVEL_META[selectedLevel].title}):
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {currentLevelSkills.map((sk) => {
+                  const active = sessionForm.skill_codes.includes(sk.skill_code);
+                  return (
+                    <button
+                      key={sk.id}
+                      type="button"
+                      onClick={() => toggleSessionSkill(sk.skill_code)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold border transition ${
+                        active
+                          ? "bg-slate-900 text-amber-300 border-slate-900 shadow-sm"
+                          : "bg-white text-slate-700 border-slate-300 hover:border-rose-400"
+                      }`}
+                    >
+                      {active && <Check className="h-3.5 w-3.5 text-emerald-400" />}
+                      <span className="font-black">{sk.skill_code}</span>
+                      <span>— {sk.title_fa}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">
+                  ۱. گرم‌کردن و آماده‌سازی (۱۰ تا ۱۵ دقیقه)
+                </label>
+                <textarea
+                  rows={3}
+                  placeholder="مثلاً: نرم‌دوی، کشش پویا، بال‌هندلینگ بدون دریبل (Slap & Tap، دور کمر و زانو)"
+                  value={sessionForm.warmup_plan}
+                  onChange={(e) =>
+                    setSessionForm((f) => ({ ...f, warmup_plan: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs leading-5"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">
+                  ۲. تمرینات اصلی و ایستگاهی (۳۵ تا ۴۵ دقیقه)
+                </label>
+                <textarea
+                  rows={3}
+                  placeholder="شرح دریل‌ها، تعداد ست‌ها، نکات اصلاحی و ایستگاه‌های آموزشی..."
+                  value={sessionForm.main_drills}
+                  onChange={(e) =>
+                    setSessionForm((f) => ({ ...f, main_drills: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs leading-5"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">
+                  ۳. بازی کاربردی / مسابقه کوچک (۱۵ تا ۲۰ دقیقه)
+                </label>
+                <textarea
+                  rows={3}
+                  placeholder="مثلاً: بازی ۳ به ۳ بدون دریبل یا مسابقه لی‌آپ تیمی برای تثبیت مهارت جلسه"
+                  value={sessionForm.game_application}
+                  onChange={(e) =>
+                    setSessionForm((f) => ({
+                      ...f,
+                      game_application: e.target.value,
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs leading-5"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">
+                  ۴. تکلیف خانگی و یادداشت فنی برای مربی
+                </label>
+                <textarea
+                  rows={3}
+                  placeholder="تمرین خانگی برای ورزشکار (مثلاً ۵ دقیقه دریبل روزانه) و نکات کلیدی مربی"
+                  value={sessionForm.homework}
+                  onChange={(e) =>
+                    setSessionForm((f) => ({ ...f, homework: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs leading-5"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700">
+                یادداشت اختصاصی مدیریت برای مربی (اختیاری)
+              </label>
+              <input
+                type="text"
+                placeholder="مثلاً: در این جلسه ارزیابی سریع فرم شوت ثبت شود یا روی غایبین جلسه قبل مرور انجام شود."
+                value={sessionForm.coach_notes}
+                onChange={(e) =>
+                  setSessionForm((f) => ({ ...f, coach_notes: e.target.value }))
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={savingSession}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-900 hover:bg-rose-800 text-white px-5 py-2.5 text-xs font-black transition disabled:opacity-60"
+              >
+                <Save className="h-4 w-4" />
+                <span>
+                  {savingSession
+                    ? "در حال ذخیره..."
+                    : `ذخیره طرح‌درس جلسه ${selectedSessionNumber}`}
+                </span>
+              </button>
+
+              {selectedSessionNumber < 24 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedSessionNumber((prev) => Math.min(24, prev + 1))
+                  }
+                  className="rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 px-3.5 py-2 text-xs font-bold transition"
+                >
+                  رفتن به جلسه بعدی ({selectedSessionNumber + 1})
+                </button>
+              )}
+            </div>
+          </form>
+
+          <div className="space-y-2.5">
+            <h4 className="text-xs font-black text-slate-800">
+              فهرست جلسات طراحی‌شده ({selectedTerm} • {LEVEL_META[selectedLevel].title})
+            </h4>
+
+            {currentTermLevelPlans.length === 0 ? (
+              <p className="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
+                هنوز هیچ جلسه‌ای برای این ترم و سطح ذخیره نشده است. از فرم بالا جلسه ۱ را طراحی و ذخیره کنید.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {currentTermLevelPlans.map((plan) => (
+                  <div
+                    key={plan.id}
+                    onClick={() => setSelectedSessionNumber(plan.session_number)}
+                    className={`cursor-pointer rounded-xl border p-3 transition space-y-1.5 ${
+                      selectedSessionNumber === plan.session_number
+                        ? "border-rose-500 bg-rose-50/40"
+                        : "border-slate-200 bg-slate-50/60 hover:border-slate-300"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-md bg-slate-900 text-amber-300 px-2 py-0.5 text-[10px] font-black">
+                          جلسه {plan.session_number}
+                        </span>
+                        <span className="text-xs font-black text-slate-900">
+                          {plan.title}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-bold text-emerald-700">
+                        ویرایش
+                      </span>
+                    </div>
+
+                    {Array.isArray(plan.skill_codes) &&
+                      plan.skill_codes.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {plan.skill_codes.map((code) => (
+                            <span
+                              key={code}
+                              className="rounded bg-rose-100 text-rose-900 px-1.5 py-0.5 text-[10px] font-bold"
+                            >
+                              {code}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                    {plan.main_drills && (
+                      <p className="text-[11px] text-slate-600 line-clamp-2">
+                        {plan.main_drills}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* تب ۲: کتابخانه صوتی و تصویری سطح */}
       {activeTab === "library" && (
         <section className="rounded-2xl bg-white p-5 shadow-sm border border-slate-200 space-y-4">
           <h3 className="text-sm font-black text-slate-900">
@@ -796,7 +1466,7 @@ export default function AcademyCurriculumExamHub() {
         </section>
       )}
 
-      {/* تب ۳: آزمون‌های میان‌ترم (جلسه ۲۴) و پایان‌ترم (جلسه ۴۸) با افزودن/حذف آیتم و نمره‌دهی */}
+      {/* تب ۳: آزمون میان‌ترم و پایان‌ترم */}
       {activeTab === "exams" && (
         <section className="rounded-2xl bg-white p-5 shadow-sm border border-slate-200 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -846,7 +1516,6 @@ export default function AcademyCurriculumExamHub() {
             )}
           </div>
 
-          {/* فرم افزودن آیتم جدید به آزمون میان‌ترم یا پایان‌ترم */}
           <form
             onSubmit={handleAddExamItem}
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 rounded-2xl bg-slate-50 p-3.5 border border-slate-200"
