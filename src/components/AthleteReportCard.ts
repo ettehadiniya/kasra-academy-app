@@ -327,7 +327,7 @@ export default function AthleteReportCard({
     await supabase.from("athlete_drill_submissions").insert({
       athlete_id: athleteId,
       drill_id: drillId,
-      status: "completed",
+      status: "completed_by_athlete",
     });
     setSubmittingDrillId(null);
     await loadAll();
