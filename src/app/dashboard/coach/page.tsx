@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import {
@@ -18,6 +18,12 @@ import {
   Sparkles,
   CalendarDays,
   FileText,
+  ChevronLeft,
+  ChevronRight,
+  Minus,
+  Plus,
+  Loader2,
+  Check,
 } from "lucide-react";
 
 type ClassRow = {
@@ -47,6 +53,22 @@ type FitnessTest = {
   better_direction: "higher" | "lower";
 };
 
+type RawClassQueryRow = {
+  id: string;
+  class_code: string;
+  title: string;
+  level_id: number | null;
+  terms?: { title?: string | null } | { title?: string | null }[] | null;
+};
+
+type RawEnrollmentRow = {
+  athlete_id: string;
+  profiles?:
+    | { id?: string; full_name?: string | null; is_active?: boolean | null }
+    | { id?: string; full_name?: string | null; is_active?: boolean | null }[]
+    | null;
+};
+
 interface OfficialSessionSchedule {
   session_date_jalali: string;
   topic_hint: string | null;
@@ -66,6 +88,9 @@ interface ManagerSessionPlan {
   coach_notes: string | null;
 }
 
+type AttendanceStatus = "present" | "late" | "absent";
+type EvalPeriod = "baseline" | "midterm" | "final";
+
 const BEHAVIOR_TAGS = [
   { type: "positive", label: "کار تیمی عالی" },
   { type: "positive", label: "تمرکز و نظم بالا" },
@@ -76,12 +101,30 @@ const BEHAVIOR_TAGS = [
   { type: "health_readiness", label: "خستگی عضلانی / نیاز به استراحت" },
 ] as const;
 
+const SCORE_LEVELS = [
+  { value: 1, short: "نیاز به آموزش" },
+  { value: 2, short: "در حال یادگیری" },
+  { value: 3, short: "استاندارد" },
+  { value: 4, short: "تسلط در بازی" },
+] as const;
+
+function toEnglishDigits(str: string): string {
+  return str
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
+    .trim();
+}
+
 export default function CoachPanelPage() {
-  const [activeTab, setActiveTab] = useState<"session" | "assessment" | "fitness">("session");
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [activeTab, setActiveTab] = useState<"attendance" | "session" | "eval">("attendance");
+  const [evalSubTab, setEvalSubTab] = useState<"technical" | "fitness" | "behavior">("technical");
   const [coachId, setCoachId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // داده‌های پایه
+  const [loadingClasses, setLoadingClasses] = useState<boolean>(true);
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [selectedClassId, setSelectedClassId] = useState<string>("");
   const [athletes, setAthletes] = useState<AthleteRow[]>([]);
@@ -89,13 +132,17 @@ export default function CoachPanelPage() {
   const [curriculumItems, setCurriculumItems] = useState<CurriculumItem[]>([]);
   const [fitnessTests, setFitnessTests] = useState<FitnessTest[]>([]);
 
-  // --- استیت‌های تب ۱: جلسه و حضورغیاب ---
+  // استیت‌های جلسه و حضورغیاب
   const [sessionNumber, setSessionNumber] = useState<number>(1);
   const [sessionLevelFilter, setSessionLevelFilter] = useState<number>(1);
   const [selectedCurriculumIds, setSelectedCurriculumIds] = useState<string[]>([]);
   const [coachNote, setCoachNote] = useState<string>("");
-  const [attendanceMap, setAttendanceMap] = useState<Record<string, "present" | "late" | "absent">>({});
-  const [savingSession, setSavingSession] = useState(false);
+  const [attendanceMap, setAttendanceMap] = useState<Record<string, AttendanceStatus>>({});
+  const [attendanceLoading, setAttendanceLoading] = useState<boolean>(false);
+  const [savingAttendanceMap, setSavingAttendanceMap] = useState<Record<string, boolean>>({});
+  const [bulkSavingAttendance, setBulkSavingAttendance] = useState<boolean>(false);
+  const [showOnlyUnmarked, setShowOnlyUnmarked] = useState<boolean>(false);
+  const [savingSession, setSavingSession] = useState<boolean>(false);
 
   // تقویم رسمی جلسه از پنل مدیر + طرح‌درس ۲۴ جلسه‌ای مدیر
   const [officialSchedule, setOfficialSchedule] = useState<OfficialSessionSchedule | null>(null);
@@ -103,19 +150,18 @@ export default function CoachPanelPage() {
   const [managerPlan, setManagerPlan] = useState<ManagerSessionPlan | null>(null);
   const [planLoading, setPlanLoading] = useState<boolean>(false);
 
-  // --- استیت‌های تب ۲: ارزیابی فنی ۱ تا ۴ ---
-  const [evalPeriod, setEvalPeriod] = useState<"baseline" | "midterm" | "final">("midterm");
-  const [evalAthleteId, setEvalAthleteId] = useState<string>("");
+  // استیت‌های ارزیابی، جسمانی و رفتاری
+  const [selectedAthleteId, setSelectedAthleteId] = useState<string>("");
+  const [evalPeriod, setEvalPeriod] = useState<EvalPeriod>("midterm");
   const [evalLevelId, setEvalLevelId] = useState<number>(1);
   const [scoresMap, setScoresMap] = useState<Record<string, number>>({});
-  const [savingEval, setSavingEval] = useState(false);
+  const [savingEval, setSavingEval] = useState<boolean>(false);
 
-  // --- استیت‌های تب ۳: تست جسمانی و رفتاری ---
-  const [fitAthleteId, setFitAthleteId] = useState<string>("");
   const [selectedTestId, setSelectedTestId] = useState<string>("");
-  const [fitPeriod, setFitPeriod] = useState<"baseline" | "midterm" | "final">("midterm");
+  const [fitPeriod, setFitPeriod] = useState<EvalPeriod>("midterm");
   const [fitValue, setFitValue] = useState<string>("");
-  const [savingFit, setSavingFit] = useState(false);
+  const [savingFit, setSavingFit] = useState<boolean>(false);
+  const [savingBehaviorTag, setSavingBehaviorTag] = useState<string | null>(null);
 
   const selectedClass = useMemo(
     () => classes.find((c) => c.id === selectedClassId) ?? null,
@@ -123,40 +169,109 @@ export default function CoachPanelPage() {
   );
   const selectedClassCode = selectedClass?.class_code ?? "";
 
+  const visibleAthletes = useMemo(() => {
+    if (!showOnlyUnmarked) return athletes;
+    return athletes.filter((a) => !attendanceMap[a.id]);
+  }, [athletes, attendanceMap, showOnlyUnmarked]);
+
+  const attendanceStats = useMemo(() => {
+    let present = 0;
+    let late = 0;
+    let absent = 0;
+    for (const a of athletes) {
+      const st = attendanceMap[a.id];
+      if (st === "present") present += 1;
+      else if (st === "late") late += 1;
+      else if (st === "absent") absent += 1;
+    }
+    const unmarked = Math.max(0, athletes.length - (present + late + absent));
+    return { present, late, absent, unmarked };
+  }, [athletes, attendanceMap]);
+
+  const selectedAthleteIndex = useMemo(
+    () => athletes.findIndex((a) => a.id === selectedAthleteId),
+    [athletes, selectedAthleteId]
+  );
+
+  const selectedFitnessTest = useMemo(
+    () => fitnessTests.find((t) => t.id === selectedTestId) ?? null,
+    [fitnessTests, selectedTestId]
+  );
+
   function showToast(type: "success" | "error", text: string) {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setMessage({ type, text });
-    setTimeout(() => setMessage(null), 5000);
+    toastTimerRef.current = setTimeout(() => setMessage(null), 4500);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  function applyClassLevel(cls: ClassRow | undefined) {
+    if (cls?.level_id && cls.level_id >= 1 && cls.level_id <= 5) {
+      setSessionLevelFilter(cls.level_id);
+      setEvalLevelId(cls.level_id);
+    }
   }
 
   function handleClassChange(nextClassId: string) {
     setSelectedClassId(nextClassId);
     setAthletes([]);
+    setSelectedAthleteId("");
     setAttendanceMap({});
+    setSavingAttendanceMap({});
+    setShowOnlyUnmarked(false);
     setScoresMap({});
+    setFitValue("");
     setSelectedCurriculumIds([]);
     setCoachNote("");
     setOfficialSchedule(null);
     setManagerPlan(null);
+    setActiveTab("attendance");
 
     const nextCls = classes.find((c) => c.id === nextClassId);
-    if (nextCls?.level_id && nextCls.level_id >= 1 && nextCls.level_id <= 5) {
-      setSessionLevelFilter(nextCls.level_id);
-      setEvalLevelId(nextCls.level_id);
-    }
+    applyClassLevel(nextCls);
   }
 
-  // بارگذاری اولیه اطلاعات بر اساس نقش کاربر (مربی فقط کلاس‌های خودش، مدیر همه کلاس‌ها)
+  function stepAthlete(direction: -1 | 1) {
+    if (athletes.length === 0) return;
+    const baseIdx = selectedAthleteIndex >= 0 ? selectedAthleteIndex : 0;
+    const nextIdx = (baseIdx + direction + athletes.length) % athletes.length;
+    setSelectedAthleteId(athletes[nextIdx].id);
+    setScoresMap({});
+    setFitValue("");
+  }
+
+  // بارگذاری اولیه بر اساس نقش کاربر و خواندن پارامترهای URL (?classId=&session=)
   useEffect(() => {
     let parsedUser: { id?: string; role?: string } | null = null;
-    const rawUser = localStorage.getItem("kasra_user");
-    if (rawUser) {
-      try {
+    try {
+      const rawUser = localStorage.getItem("kasra_user");
+      if (rawUser) {
         parsedUser = JSON.parse(rawUser);
         if (parsedUser?.id) setCoachId(parsedUser.id);
-      } catch {}
+      }
+    } catch {
+      parsedUser = null;
     }
 
+    let urlClassId = "";
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      urlClassId = params.get("classId") || "";
+      const urlSession = Number(params.get("session"));
+      if (Number.isInteger(urlSession) && urlSession >= 1 && urlSession <= 24) {
+        setSessionNumber(urlSession);
+      }
+    }
+
+    let cancelled = false;
+
     async function loadInitial() {
+      setLoadingClasses(true);
       let clsQuery = supabase
         .from("classes")
         .select("id, class_code, title, level_id, terms(title)")
@@ -181,8 +296,10 @@ export default function CoachPanelPage() {
           .eq("is_active", true),
       ]);
 
+      if (cancelled) return;
+
       if (clsRes.data && clsRes.data.length > 0) {
-        const normalizedClasses: ClassRow[] = (clsRes.data as any[]).map((c) => {
+        const normalizedClasses: ClassRow[] = (clsRes.data as RawClassQueryRow[]).map((c) => {
           const t = Array.isArray(c.terms) ? c.terms[0] : c.terms;
           return {
             id: c.id,
@@ -193,27 +310,38 @@ export default function CoachPanelPage() {
           };
         });
         setClasses(normalizedClasses);
-        setSelectedClassId(normalizedClasses[0].id);
-        if (
-          normalizedClasses[0].level_id &&
-          normalizedClasses[0].level_id >= 1 &&
-          normalizedClasses[0].level_id <= 5
-        ) {
-          setSessionLevelFilter(normalizedClasses[0].level_id);
-          setEvalLevelId(normalizedClasses[0].level_id);
+
+        const matchedFromUrl = urlClassId
+          ? normalizedClasses.find((c) => c.id === urlClassId)
+          : undefined;
+
+        if (matchedFromUrl) {
+          setSelectedClassId(matchedFromUrl.id);
+          applyClassLevel(matchedFromUrl);
+        } else if (normalizedClasses.length === 1) {
+          setSelectedClassId(normalizedClasses[0].id);
+          applyClassLevel(normalizedClasses[0]);
         }
       }
-      if (curRes.data) setCurriculumItems(curRes.data);
+
+      if (curRes.data) setCurriculumItems(curRes.data as CurriculumItem[]);
       if (fitRes.data && fitRes.data.length > 0) {
-        setFitnessTests(fitRes.data);
-        setSelectedTestId(fitRes.data[0].id);
+        const tests = fitRes.data as FitnessTest[];
+        setFitnessTests(tests);
+        setSelectedTestId(tests[0].id);
       }
+
+      setLoadingClasses(false);
     }
 
-    loadInitial();
+    void loadInitial();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // بارگذاری فقط بازیکنان فعالِ کلاس انتخاب‌شده (بدون dropped / transferred)
+  // بارگذاری فقط بازیکنان فعال کلاس انتخاب‌شده
   useEffect(() => {
     if (!selectedClassId) return;
 
@@ -233,7 +361,7 @@ export default function CoachPanelPage() {
 
       if (data) {
         const uniqueMap = new Map<string, AthleteRow>();
-        for (const row of data as any[]) {
+        for (const row of data as RawEnrollmentRow[]) {
           const profile = Array.isArray(row?.profiles)
             ? row.profiles[0]
             : row?.profiles;
@@ -248,13 +376,7 @@ export default function CoachPanelPage() {
           a.full_name.localeCompare(b.full_name, "fa")
         );
         setAthletes(list);
-        if (list.length > 0) {
-          setEvalAthleteId(list[0].id);
-          setFitAthleteId(list[0].id);
-        } else {
-          setEvalAthleteId("");
-          setFitAthleteId("");
-        }
+        setSelectedAthleteId(list.length > 0 ? list[0].id : "");
       }
 
       setLoadingAthletes(false);
@@ -267,15 +389,17 @@ export default function CoachPanelPage() {
     };
   }, [selectedClassId]);
 
-  // بارگذاری حضور و غیاب، یادداشت جلسه و سرفصل‌های تدریس‌شده قبلی برای جلوگیری از پاک شدن
+  // بارگذاری حضوروغیاب، یادداشت و سرفصل‌های تدریس‌شده قبلی برای کلاس و جلسه انتخاب‌شده
   useEffect(() => {
     if (!selectedClassId || !sessionNumber) return;
 
     let cancelled = false;
 
     async function loadSessionAndAttendance() {
+      setAttendanceLoading(true);
       setAttendanceMap({});
       setSelectedCurriculumIds([]);
+      setShowOnlyUnmarked(false);
 
       const [attRes, logRes] = await Promise.all([
         supabase
@@ -293,19 +417,18 @@ export default function CoachPanelPage() {
 
       if (cancelled) return;
 
-      const nextMap: Record<string, "present" | "late" | "absent"> = {};
+      const nextMap: Record<string, AttendanceStatus> = {};
       for (const row of attRes.data || []) {
         if (
           row.athlete_id &&
-          (row.status === "present" ||
-            row.status === "late" ||
-            row.status === "absent")
+          (row.status === "present" || row.status === "late" || row.status === "absent")
         ) {
           nextMap[row.athlete_id] = row.status;
         }
       }
       setAttendanceMap(nextMap);
       setCoachNote(logRes.data?.coach_note || "");
+      setAttendanceLoading(false);
 
       if (logRes.data?.id) {
         const { data: taughtItems } = await supabase
@@ -330,8 +453,12 @@ export default function CoachPanelPage() {
     };
   }, [selectedClassId, sessionNumber]);
 
-  // خواندن طرح‌درس طراحی‌شده مدیر از term_level_session_plans برای سطح و شماره جلسه فعلی
+  // خواندن طرح‌درس مصوب مدیر از term_level_session_plans
   useEffect(() => {
+    if (!selectedClassId) {
+      setManagerPlan(null);
+      return;
+    }
     const levelToLoad = selectedClass?.level_id || sessionLevelFilter;
     if (!levelToLoad || !sessionNumber) {
       setManagerPlan(null);
@@ -354,9 +481,7 @@ export default function CoachPanelPage() {
       if (!error && Array.isArray(data) && data.length > 0) {
         const plans = data as ManagerSessionPlan[];
         const exactTermMatch = selectedClass?.term_title
-          ? plans.find(
-              (p) => p.term_code.trim() === selectedClass.term_title?.trim()
-            )
+          ? plans.find((p) => p.term_code.trim() === selectedClass.term_title?.trim())
           : undefined;
         setManagerPlan(exactTermMatch || plans[0]);
       } else {
@@ -370,9 +495,15 @@ export default function CoachPanelPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedClass?.level_id, selectedClass?.term_title, sessionLevelFilter, sessionNumber]);
+  }, [
+    selectedClassId,
+    selectedClass?.level_id,
+    selectedClass?.term_title,
+    sessionLevelFilter,
+    sessionNumber,
+  ]);
 
-  // خواندن تاریخ رسمی از Route Handler (فقط نمایشی)
+  // خواندن تاریخ رسمی از Route Handler
   useEffect(() => {
     if (!selectedClassCode || !sessionNumber) {
       setOfficialSchedule(null);
@@ -406,13 +537,9 @@ export default function CoachPanelPage() {
           setOfficialSchedule(null);
         }
       } catch {
-        if (!cancelled) {
-          setOfficialSchedule(null);
-        }
+        if (!cancelled) setOfficialSchedule(null);
       } finally {
-        if (!cancelled) {
-          setScheduleLoading(false);
-        }
+        if (!cancelled) setScheduleLoading(false);
       }
     };
 
@@ -455,7 +582,10 @@ export default function CoachPanelPage() {
         throw new Error(data?.error || `خطا در ثبت اطلاعات جلسه (کد ${res.status})`);
       }
 
-      showToast("success", `محتوای جلسه ${sessionNumber} با موفقیت ذخیره شد.`);
+      showToast(
+        "success",
+        `محتوای جلسه ${sessionNumber.toLocaleString("fa-IR")} با موفقیت ذخیره شد.`
+      );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "خطا در ثبت اطلاعات جلسه.";
       showToast("error", msg);
@@ -464,14 +594,15 @@ export default function CoachPanelPage() {
     }
   }
 
-  async function handleAttendance(athleteId: string, status: "present" | "late" | "absent") {
-    if (!selectedClassId) return;
+  async function handleAttendance(athleteId: string, status: AttendanceStatus) {
+    if (!selectedClassId || savingAttendanceMap[athleteId] || bulkSavingAttendance) return;
     if (!coachId) {
       return showToast("error", "شناسه مربی یافت نشد. لطفاً دوباره وارد شوید.");
     }
 
     const previousStatus = attendanceMap[athleteId];
     setAttendanceMap((prev) => ({ ...prev, [athleteId]: status }));
+    setSavingAttendanceMap((prev) => ({ ...prev, [athleteId]: true }));
 
     try {
       const res = await fetch("/api/coach/session-records", {
@@ -500,11 +631,84 @@ export default function CoachPanelPage() {
       });
       const msg = err instanceof Error ? err.message : "خطا در ثبت حضور و غیاب.";
       showToast("error", msg);
+    } finally {
+      setSavingAttendanceMap((prev) => ({ ...prev, [athleteId]: false }));
+    }
+  }
+
+  async function handleMarkUnmarkedPresent() {
+    if (!selectedClassId || bulkSavingAttendance) return;
+    if (!coachId) {
+      return showToast("error", "شناسه مربی یافت نشد. لطفاً دوباره وارد شوید.");
+    }
+
+    const unmarkedAthletes = athletes.filter((a) => !attendanceMap[a.id]);
+    if (unmarkedAthletes.length === 0) return;
+
+    const ok = window.confirm(
+      `آیا همهٔ ${unmarkedAthletes.length.toLocaleString("fa-IR")} بازیکن ثبت‌نشده در جلسه ${sessionNumber.toLocaleString("fa-IR")} به‌عنوان «حاضر» ثبت شوند؟`
+    );
+    if (!ok) return;
+
+    setBulkSavingAttendance(true);
+    let successCount = 0;
+    let failCount = 0;
+    const succeededIds: string[] = [];
+
+    const results = await Promise.allSettled(
+      unmarkedAthletes.map(async (ath) => {
+        const res = await fetch("/api/coach/session-records", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "attendance",
+            actorProfileId: coachId,
+            class_id: selectedClassId,
+            athlete_id: ath.id,
+            session_number: sessionNumber,
+            status: "present",
+          }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return ath.id;
+      })
+    );
+
+    for (const r of results) {
+      if (r.status === "fulfilled") {
+        successCount += 1;
+        succeededIds.push(r.value);
+      } else {
+        failCount += 1;
+      }
+    }
+
+    if (succeededIds.length > 0) {
+      setAttendanceMap((prev) => {
+        const next = { ...prev };
+        for (const id of succeededIds) next[id] = "present";
+        return next;
+      });
+    }
+
+    setBulkSavingAttendance(false);
+    setShowOnlyUnmarked(false);
+
+    if (failCount === 0) {
+      showToast(
+        "success",
+        `${successCount.toLocaleString("fa-IR")} بازیکن ثبت‌نشده با وضعیت «حاضر» ذخیره شدند.`
+      );
+    } else {
+      showToast(
+        "error",
+        `${successCount.toLocaleString("fa-IR")} نفر ثبت شدند و ${failCount.toLocaleString("fa-IR")} نفر ناموفق بود.`
+      );
     }
   }
 
   async function handleSaveAssessment() {
-    if (!evalAthleteId || !selectedClassId) return;
+    if (!selectedAthleteId || !selectedClassId) return;
     if (!coachId) {
       return showToast("error", "شناسه مربی یافت نشد. لطفاً دوباره وارد شوید.");
     }
@@ -522,7 +726,7 @@ export default function CoachPanelPage() {
         body: JSON.stringify({
           action: "assessment",
           actorProfileId: coachId,
-          athlete_id: evalAthleteId,
+          athlete_id: selectedAthleteId,
           class_id: selectedClassId,
           eval_period: evalPeriod,
           scores: entries.map(([curriculum_item_id, mastery_score]) => ({
@@ -548,9 +752,15 @@ export default function CoachPanelPage() {
 
   async function handleSaveFitness(e: React.FormEvent) {
     e.preventDefault();
-    if (!fitAthleteId || !selectedTestId || !fitValue) return;
+    if (!selectedAthleteId || !selectedTestId) return;
     if (!coachId) {
       return showToast("error", "شناسه مربی یافت نشد. لطفاً دوباره وارد شوید.");
+    }
+
+    const normalizedStr = toEnglishDigits(fitValue).replace(/[,،]/g, ".");
+    const numericValue = Number(normalizedStr);
+    if (!normalizedStr || !Number.isFinite(numericValue) || numericValue < 0) {
+      return showToast("error", "لطفاً عدد رکورد معتبر وارد کنید (مثلاً 4.25).");
     }
 
     setSavingFit(true);
@@ -561,11 +771,11 @@ export default function CoachPanelPage() {
         body: JSON.stringify({
           action: "fitness",
           actorProfileId: coachId,
-          athlete_id: fitAthleteId,
+          athlete_id: selectedAthleteId,
           class_id: selectedClassId || null,
           test_id: selectedTestId,
           eval_period: fitPeriod,
-          result_value: Number(fitValue),
+          result_value: numericValue,
         }),
       });
 
@@ -588,11 +798,12 @@ export default function CoachPanelPage() {
     logType: "positive" | "attention" | "health_readiness",
     tag: string
   ) {
-    if (!fitAthleteId) return;
+    if (!selectedAthleteId || savingBehaviorTag) return;
     if (!coachId) {
       return showToast("error", "شناسه مربی یافت نشد. لطفاً دوباره وارد شوید.");
     }
 
+    setSavingBehaviorTag(tag);
     try {
       const res = await fetch("/api/coach/session-records", {
         method: "POST",
@@ -600,7 +811,7 @@ export default function CoachPanelPage() {
         body: JSON.stringify({
           action: "behavior",
           actorProfileId: coachId,
-          athlete_id: fitAthleteId,
+          athlete_id: selectedAthleteId,
           class_id: selectedClassId || null,
           log_type: logType,
           tag,
@@ -616,26 +827,26 @@ export default function CoachPanelPage() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "خطا در ثبت گزارش رفتاری.";
       showToast("error", msg);
+    } finally {
+      setSavingBehaviorTag(null);
     }
   }
 
   const sessionLevelItems = curriculumItems.filter((i) => i.level_id === sessionLevelFilter);
   const evalLevelItems = curriculumItems.filter((i) => i.level_id === evalLevelId);
+  const scoredCount = Object.keys(scoresMap).length;
 
   return (
-    <main className="min-h-screen bg-slate-50 pb-20">
-      {/* هدر */}
-      <header className="bg-gradient-to-l from-slate-950 via-slate-900 to-rose-950 text-white px-4 py-5 shadow-md">
-        <div className="mx-auto max-w-4xl flex items-center justify-between">
-          <div>
-            <h1 className="text-lg sm:text-xl font-black">پنل هوشمند مربی سالن</h1>
-            <p className="text-xs text-slate-300 mt-0.5">
-              ثبت سریع محتوای جلسه، حضورغیاب، ارزیابی فنی و رکوردهای جسمانی
-            </p>
+    <main dir="rtl" className="min-h-screen bg-slate-50 pb-20">
+      {/* هدر فشرده برای آزاد ماندن فضای صفحه در موبایل */}
+      <header className="bg-gradient-to-l from-slate-950 via-slate-900 to-rose-950 text-white px-4 py-3.5 shadow-sm">
+        <div className="mx-auto max-w-3xl flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-lg font-black truncate">پنل مربی سالن</h1>
           </div>
           <Link
             href="/dashboard"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-bold transition"
+            className="min-h-[42px] shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 px-3.5 text-xs font-bold transition"
           >
             <ArrowRight className="h-4 w-4" />
             <span>داشبورد</span>
@@ -643,33 +854,11 @@ export default function CoachPanelPage() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-4xl px-4 mt-5 space-y-4">
-        {/* انتخاب کلاس فعال */}
-        <div className="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <span className="text-xs font-extrabold text-slate-700">کلاس فعال در سالن:</span>
-          {classes.length === 0 ? (
-            <span className="text-xs text-slate-500">
-              کلاسی برای شما اختصاص داده نشده است.
-            </span>
-          ) : (
-            <select
-              value={selectedClassId}
-              onChange={(e) => handleClassChange(e.target.value)}
-              className="flex-1 sm:max-w-sm rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-900 outline-none focus:border-rose-800"
-            >
-              {classes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  کد {c.class_code} — {c.title}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
+      <div className="mx-auto max-w-3xl px-3.5 sm:px-4 mt-4 space-y-3.5">
         {/* پیام وضعیت */}
         {message && (
           <div
-            className={`flex items-center gap-2 rounded-2xl p-3.5 text-xs font-bold border ${
+            className={`flex items-center gap-2 rounded-2xl p-3.5 text-xs font-bold border shadow-sm ${
               message.type === "success"
                 ? "bg-emerald-50 text-emerald-900 border-emerald-200"
                 : "bg-rose-50 text-rose-900 border-rose-200"
@@ -684,469 +873,838 @@ export default function CoachPanelPage() {
           </div>
         )}
 
-        {/* تب‌های اصلی */}
-        <div className="grid grid-cols-3 gap-2 rounded-2xl bg-white p-1.5 shadow-sm border border-slate-200">
-          <button
-            type="button"
-            onClick={() => setActiveTab("session")}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition ${
-              activeTab === "session" ? "bg-rose-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <CalendarCheck className="h-4 w-4" />
-            <span>جلسه و حضور</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("assessment")}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition ${
-              activeTab === "assessment" ? "bg-rose-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <ClipboardList className="h-4 w-4" />
-            <span>ارزیابی فنی</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("fitness")}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition ${
-              activeTab === "fitness" ? "bg-rose-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <Activity className="h-4 w-4" />
-            <span>جسمانی و رفتار</span>
-          </button>
-        </div>
+        {/* مرحله ۱: انتخاب کلاس (صفحه کاملاً خلوت تا قبل از انتخاب کلاس) */}
+        {loadingClasses ? (
+          <div className="rounded-2xl bg-white border border-slate-200 py-12 flex items-center justify-center gap-2 text-xs font-bold text-slate-500 shadow-sm">
+            <Loader2 className="h-5 w-5 animate-spin" />
+            <span>در حال دریافت لیست کلاس‌ها...</span>
+          </div>
+        ) : classes.length === 0 ? (
+          <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center text-xs font-bold text-slate-500 shadow-sm">
+            هنوز کلاسی به حساب کاربری شما اختصاص داده نشده است.
+          </div>
+        ) : !selectedClass ? (
+          <section className="rounded-2xl bg-white p-4 sm:p-5 shadow-sm border border-slate-200 space-y-3.5">
+            <div>
+              <h2 className="text-base font-black text-slate-900">
+                ابتدا کلاس را انتخاب کنید
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                کلاس مورد نظر را لمس کنید تا حضوروغیاب، طرح‌درس همان جلسه و ارزیابی با دکمه‌های بزرگ باز شود.
+              </p>
+            </div>
 
-        {/* ================= تب ۱: جلسه تمرینی و حضورغیاب ================= */}
-        {activeTab === "session" && (
-          <div className="space-y-4">
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
-                  <BookOpen className="h-4 w-4 text-rose-800" />
-                  محتوای آموزشی جلسه
-                </h2>
-                <div className="flex items-center gap-2">
-                  <select
-                    value={sessionNumber}
-                    onChange={(e) => setSessionNumber(Number(e.target.value))}
-                    className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold bg-slate-50"
-                  >
-                    {Array.from({ length: 24 }, (_, idx) => idx + 1).map((num) => (
-                      <option key={num} value={num}>
-                        جلسه {num}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={sessionLevelFilter}
-                    onChange={(e) => setSessionLevelFilter(Number(e.target.value))}
-                    className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold bg-slate-50"
-                  >
-                    <option value={1}>سطح ۱</option>
-                    <option value={2}>سطح ۲</option>
-                    <option value={3}>سطح ۳</option>
-                    <option value={4}>سطح ۴</option>
-                    <option value={5}>سطح ۵</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* تاریخ رسمی جلسه از تقویم مدیر */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <CalendarDays className="h-4 w-4 text-rose-800" />
-                    تاریخ رسمی کلاس {selectedClassCode || "—"} — جلسه {sessionNumber}
-                  </span>
-                  {scheduleLoading ? (
-                    <span className="text-[11px] text-slate-500">در حال بررسی...</span>
-                  ) : officialSchedule ? (
-                    <span className="rounded-lg bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                      {officialSchedule.session_date_jalali}
-                    </span>
-                  ) : (
-                    <span className="rounded-lg bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                      در تقویم مدیر ثبت نشده
-                    </span>
-                  )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {classes.map((cls) => (
+                <button
+                  key={cls.id}
+                  type="button"
+                  onClick={() => handleClassChange(cls.id)}
+                  className="min-h-[82px] rounded-2xl bg-slate-900 hover:bg-rose-900 active:scale-[0.99] text-white p-4 flex items-center justify-between gap-3 text-right shadow-sm transition"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="text-sm sm:text-base font-black truncate">
+                      {cls.title}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                      <span className="text-amber-300">کد {cls.class_code}</span>
+                      {cls.level_id && (
+                        <>
+                          <span className="text-white/30">•</span>
+                          <span className="text-slate-200">
+                            سطح {cls.level_id.toLocaleString("fa-IR")}
+                          </span>
+                        </>
+                      )}
+                      {cls.term_title && (
+                        <>
+                          <span className="text-white/30">•</span>
+                          <span className="text-slate-300 truncate">{cls.term_title}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <ChevronLeft className="h-6 w-6 shrink-0 text-amber-300" />
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : (
+          <>
+            {/* کارت فشرده کلاس فعال و انتخابگر بزرگ شماره جلسه */}
+            <section className="rounded-2xl bg-slate-900 text-white p-4 shadow-md space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold text-amber-300">
+                    <span>کد {selectedClass.class_code}</span>
+                    {selectedClass.level_id && (
+                      <span>• سطح {selectedClass.level_id.toLocaleString("fa-IR")}</span>
+                    )}
+                    {scheduleLoading ? (
+                      <span className="text-slate-300">• بررسی تاریخ...</span>
+                    ) : officialSchedule ? (
+                      <span className="text-emerald-300 inline-flex items-center gap-1">
+                        • <CalendarDays className="h-3 w-3" />
+                        {officialSchedule.session_date_jalali}
+                      </span>
+                    ) : null}
+                  </div>
+                  <h2 className="text-base sm:text-lg font-black truncate mt-0.5">
+                    {selectedClass.title}
+                  </h2>
                 </div>
 
-                {officialSchedule?.topic_hint && (
-                  <p className="text-[11px] text-slate-600">
-                    موضوع پیشنهادی تقویم: <strong>{officialSchedule.topic_hint}</strong>
-                  </p>
+                {classes.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedClassId("")}
+                    className="min-h-[44px] shrink-0 inline-flex items-center gap-1 rounded-xl bg-white/15 hover:bg-white/25 px-3 text-xs font-black transition"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                    <span>تغییر کلاس</span>
+                  </button>
                 )}
               </div>
 
-              {/* طرح‌درس طراحی‌شده مدیر برای این جلسه */}
-              {planLoading ? (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-500">
-                  در حال دریافت طرح‌درس مدیر...
-                </div>
-              ) : managerPlan ? (
-                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-black text-slate-900 flex items-center gap-1.5">
-                      <FileText className="h-4 w-4 text-rose-800" />
-                      طرح‌درس مصوب مدیر: {managerPlan.title}
-                    </span>
-                    <span className="rounded-md bg-slate-900 text-amber-300 px-2 py-0.5 text-[10px] font-bold">
-                      {managerPlan.term_code} • سطح {managerPlan.level_number}
-                    </span>
-                  </div>
-
-                  {Array.isArray(managerPlan.skill_codes) && managerPlan.skill_codes.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {managerPlan.skill_codes.map((code) => (
-                        <span
-                          key={code}
-                          className="rounded bg-rose-900 text-white px-2 py-0.5 text-[10px] font-bold"
-                        >
-                          {code}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-700 leading-5">
-                    {managerPlan.warmup_plan && (
-                      <div className="rounded-lg bg-white/80 p-2 border border-amber-200/60">
-                        <strong className="text-slate-900 block">گرم‌کردن:</strong>
-                        {managerPlan.warmup_plan}
-                      </div>
-                    )}
-                    {managerPlan.main_drills && (
-                      <div className="rounded-lg bg-white/80 p-2 border border-amber-200/60">
-                        <strong className="text-slate-900 block">تمرینات اصلی:</strong>
-                        {managerPlan.main_drills}
-                      </div>
-                    )}
-                    {managerPlan.game_application && (
-                      <div className="rounded-lg bg-white/80 p-2 border border-amber-200/60">
-                        <strong className="text-slate-900 block">بازی کاربردی:</strong>
-                        {managerPlan.game_application}
-                      </div>
-                    )}
-                    {managerPlan.homework && (
-                      <div className="rounded-lg bg-white/80 p-2 border border-amber-200/60">
-                        <strong className="text-slate-900 block">تکلیف خانگی:</strong>
-                        {managerPlan.homework}
-                      </div>
-                    )}
-                  </div>
-
-                  {managerPlan.coach_notes && (
-                    <p className="text-[11px] font-bold text-rose-900 pt-0.5">
-                      یادداشت مدیر: {managerPlan.coach_notes}
-                    </p>
-                  )}
-                </div>
-              ) : null}
-
-              {sessionLevelItems.length === 0 ? (
-                <p className="text-xs text-slate-400 py-3">
-                  برای این سطح هنوز سرفصلی ثبت نشده است (از صفحه تنظیمات متد اضافه کنید).
-                </p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {sessionLevelItems.map((item) => {
-                    const active = selectedCurriculumIds.includes(item.id);
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => toggleCurriculumItem(item.id)}
-                        className={`rounded-xl px-3 py-2 text-xs font-bold border transition ${
-                          active
-                            ? "bg-slate-900 text-amber-300 border-slate-900"
-                            : "bg-slate-50 text-slate-700 border-slate-200 hover:border-rose-300"
-                        }`}
-                      >
-                        {active ? "✓ " : "+ "}
-                        {item.title}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              <input
-                type="text"
-                placeholder="یادداشت کوتاه مربی درباره جلسه امروز (اختیاری)..."
-                value={coachNote}
-                onChange={(e) => setCoachNote(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-rose-800"
-              />
-
-              <button
-                type="button"
-                disabled={savingSession || !selectedClassId}
-                onClick={handleSaveSessionLog}
-                className="rounded-xl bg-rose-900 hover:bg-rose-800 px-5 py-2.5 text-xs font-bold text-white transition disabled:opacity-60"
-              >
-                {savingSession ? "در حال ذخیره..." : `ذخیره محتوای جلسه ${sessionNumber}`}
-              </button>
-            </section>
-
-            {/* لیست حضور و غیاب */}
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-              <h2 className="text-sm font-black text-slate-900">
-                حضور و غیاب سریع (کلاس {selectedClassCode || "—"} • جلسه {sessionNumber})
-              </h2>
-              {loadingAthletes ? (
-                <p className="text-xs text-slate-400 py-4 text-center">
-                  در حال بارگذاری لیست بازیکنان...
-                </p>
-              ) : athletes.length === 0 ? (
-                <p className="text-xs text-slate-400 py-4 text-center">
-                  بازیکن فعالی در این کلاس ثبت‌نام نشده است.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {athletes.map((ath) => {
-                    const st = attendanceMap[ath.id];
-                    return (
-                      <div
-                        key={`${selectedClassId}-${ath.id}`}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5"
-                      >
-                        <span className="text-sm font-bold text-slate-800">{ath.full_name}</span>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleAttendance(ath.id, "present")}
-                            className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                              st === "present"
-                                ? "bg-emerald-600 text-white shadow-sm"
-                                : "bg-white border border-slate-200 text-slate-600"
-                            }`}
-                          >
-                            <UserCheck className="h-3.5 w-3.5" />
-                            <span>حاضر</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleAttendance(ath.id, "late")}
-                            className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                              st === "late"
-                                ? "bg-amber-500 text-white shadow-sm"
-                                : "bg-white border border-slate-200 text-slate-600"
-                            }`}
-                          >
-                            <Clock className="h-3.5 w-3.5" />
-                            <span>تأخیر</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleAttendance(ath.id, "absent")}
-                            className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                              st === "absent"
-                                ? "bg-rose-600 text-white shadow-sm"
-                                : "bg-white border border-slate-200 text-slate-600"
-                            }`}
-                          >
-                            <UserX className="h-3.5 w-3.5" />
-                            <span>غایب</span>
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          </div>
-        )}
-
-        {/* ================= تب ۲: ارزیابی فنی سرفصل‌محور ================= */}
-        {activeTab === "assessment" && (
-          <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <select
-                value={evalAthleteId}
-                onChange={(e) => {
-                  setEvalAthleteId(e.target.value);
-                  setScoresMap({});
-                }}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
-              >
-                {athletes.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.full_name}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={evalPeriod}
-                onChange={(e) => setEvalPeriod(e.target.value as any)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
-              >
-                <option value="baseline">ارزیابی ابتدای ترم</option>
-                <option value="midterm">ارزیابی طول ترم</option>
-                <option value="final">ارزیابی پایان ترم</option>
-              </select>
-              <select
-                value={evalLevelId}
-                onChange={(e) => setEvalLevelId(Number(e.target.value))}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
-              >
-                <option value={1}>سرفصل‌های سطح ۱</option>
-                <option value={2}>سرفصل‌های سطح ۲</option>
-                <option value={3}>سرفصل‌های سطح ۳</option>
-                <option value={4}>سرفصل‌های سطح ۴</option>
-                <option value={5}>سرفصل‌های سطح ۵</option>
-              </select>
-            </div>
-
-            <div className="rounded-xl bg-slate-50 p-2.5 text-[11px] text-slate-600 flex flex-wrap gap-3">
-              <span><b>۱:</b> نیاز به آموزش</span>
-              <span><b>۲:</b> در حال یادگیری</span>
-              <span><b>۳:</b> اجرای استاندارد</span>
-              <span><b>۴:</b> تسلط در بازی</span>
-            </div>
-
-            {evalLevelItems.length === 0 ? (
-              <p className="text-xs text-slate-400 py-4 text-center">
-                سرفصلی برای این سطح تعریف نشده است.
-              </p>
-            ) : (
-              <div className="space-y-2.5">
-                {evalLevelItems.map((item) => {
-                  const val = scoresMap[item.id] || 0;
-                  return (
-                    <div
-                      key={item.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/60 p-3"
-                    >
-                      <span className="text-xs font-extrabold text-slate-800">{item.title}</span>
-                      <div className="grid grid-cols-4 gap-1.5">
-                        {[1, 2, 3, 4].map((num) => (
-                          <button
-                            key={num}
-                            type="button"
-                            onClick={() => setScoresMap((prev) => ({ ...prev, [item.id]: num }))}
-                            className={`rounded-lg px-3 py-1.5 text-xs font-black transition ${
-                              val === num
-                                ? "bg-rose-900 text-white shadow-sm"
-                                : "bg-white border border-slate-200 text-slate-600 hover:border-rose-300"
-                            }`}
-                          >
-                            {num}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            <button
-              type="button"
-              disabled={savingEval || !evalAthleteId}
-              onClick={handleSaveAssessment}
-              className="w-full sm:w-auto rounded-xl bg-slate-900 hover:bg-slate-800 px-6 py-2.5 text-xs font-bold text-white transition disabled:opacity-60"
-            >
-              {savingEval ? "در حال ذخیره..." : "ثبت نهایی ارزیابی فنی"}
-            </button>
-          </section>
-        )}
-
-        {/* ================= تب ۳: تست آمادگی جسمانی و تگ رفتاری ================= */}
-        {activeTab === "fitness" && (
-          <div className="space-y-4">
-            <div className="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 flex items-center justify-between gap-3">
-              <span className="text-xs font-extrabold text-slate-700">ورزشکار:</span>
-              <select
-                value={fitAthleteId}
-                onChange={(e) => setFitAthleteId(e.target.value)}
-                className="flex-1 sm:max-w-sm rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
-              >
-                {athletes.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.full_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <form
-              onSubmit={handleSaveFitness}
-              className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3"
-            >
-              <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
-                <Activity className="h-4 w-4 text-rose-800" />
-                ثبت رکورد آزمون آمادگی جسمانی
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <select
-                  value={selectedTestId}
-                  onChange={(e) => setSelectedTestId(e.target.value)}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold bg-white"
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-label="جلسه قبلی"
+                  disabled={sessionNumber <= 1}
+                  onClick={() => setSessionNumber((s) => Math.max(1, s - 1))}
+                  className="h-12 w-12 shrink-0 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-35 flex items-center justify-center transition"
                 >
-                  {fitnessTests.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.title} ({t.unit})
+                  <Minus className="h-5 w-5" />
+                </button>
+
+                <select
+                  value={sessionNumber}
+                  onChange={(e) => setSessionNumber(Number(e.target.value))}
+                  className="h-12 flex-1 rounded-xl bg-white text-slate-900 text-center text-sm sm:text-base font-black outline-none"
+                >
+                  {Array.from({ length: 24 }, (_, idx) => idx + 1).map((num) => (
+                    <option key={num} value={num}>
+                      جلسه {num.toLocaleString("fa-IR")} از ۲۴
                     </option>
                   ))}
                 </select>
-                <select
-                  value={fitPeriod}
-                  onChange={(e) => setFitPeriod(e.target.value as any)}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold bg-white"
-                >
-                  <option value="baseline">ابتدای ترم</option>
-                  <option value="midterm">طول ترم</option>
-                  <option value="final">پایان ترم</option>
-                </select>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  placeholder="عدد رکورد (مثلاً 4.25)"
-                  value={fitValue}
-                  onChange={(e) => setFitValue(e.target.value)}
-                  className="rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-rose-800"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={savingFit || !fitAthleteId}
-                className="rounded-xl bg-rose-900 hover:bg-rose-800 px-5 py-2.5 text-xs font-bold text-white transition disabled:opacity-60"
-              >
-                {savingFit ? "در حال ثبت..." : "ثبت رکورد جسمانی"}
-              </button>
-            </form>
 
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-              <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
-                <HeartPulse className="h-4 w-4 text-emerald-600" />
-                ثبت سریع وضعیت رفتاری، انضباطی و سلامت (تک‌کلیکی)
-              </h2>
-              <div className="flex flex-wrap gap-2">
-                {BEHAVIOR_TAGS.map((b) => (
-                  <button
-                    key={b.label}
-                    type="button"
-                    disabled={!fitAthleteId}
-                    onClick={() => handleQuickBehavior(b.type, b.label)}
-                    className={`inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-bold border transition ${
-                      b.type === "positive"
-                        ? "bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100"
-                        : b.type === "attention"
-                        ? "bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100"
-                        : "bg-sky-50 text-sky-900 border-sky-200 hover:bg-sky-100"
-                    }`}
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>{b.label}</span>
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  aria-label="جلسه بعدی"
+                  disabled={sessionNumber >= 24}
+                  onClick={() => setSessionNumber((s) => Math.min(24, s + 1))}
+                  className="h-12 w-12 shrink-0 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-35 flex items-center justify-center transition"
+                >
+                  <Plus className="h-5 w-5" />
+                </button>
               </div>
             </section>
-          </div>
+
+            {/* ۳ تب اصلی لمسی و بزرگ */}
+            <nav className="grid grid-cols-3 gap-2 rounded-2xl bg-white p-1.5 shadow-sm border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setActiveTab("attendance")}
+                className={`min-h-[52px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl px-1 text-[11px] sm:text-xs font-black transition ${
+                  activeTab === "attendance"
+                    ? "bg-rose-900 text-white shadow-sm"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                <CalendarCheck className="h-4 w-4 shrink-0" />
+                <span>حضور و غیاب</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab("session")}
+                className={`min-h-[52px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl px-1 text-[11px] sm:text-xs font-black transition ${
+                  activeTab === "session"
+                    ? "bg-rose-900 text-white shadow-sm"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                <BookOpen className="h-4 w-4 shrink-0" />
+                <span>
+                  طرح‌درس و محتوا
+                  {selectedCurriculumIds.length > 0
+                    ? ` (${selectedCurriculumIds.length.toLocaleString("fa-IR")})`
+                    : ""}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab("eval")}
+                className={`min-h-[52px] flex flex-col sm:flex-row items-center justify-center gap-1 rounded-xl px-1 text-[11px] sm:text-xs font-black transition ${
+                  activeTab === "eval"
+                    ? "bg-rose-900 text-white shadow-sm"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                <ClipboardList className="h-4 w-4 shrink-0" />
+                <span>ارزیابی و رفتار</span>
+              </button>
+            </nav>
+
+            {/* ================= تب ۱: حضور و غیاب سریع و خلوت ================= */}
+            {activeTab === "attendance" && (
+              <div className="space-y-3">
+                {/* خلاصه تک‌خطی طرح‌درس جلسه برای تمرکز بدون شلوغی */}
+                {!planLoading && managerPlan && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("session")}
+                    className="w-full min-h-[52px] rounded-2xl bg-amber-50 hover:bg-amber-100/80 border border-amber-200 px-3.5 py-2.5 flex items-center justify-between gap-2 text-right transition"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold text-amber-800">
+                        طرح‌درس این جلسه
+                      </div>
+                      <div className="text-xs sm:text-sm font-black text-slate-900 truncate">
+                        {managerPlan.title}
+                      </div>
+                    </div>
+                    <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-black text-rose-900">
+                      <span>جزئیات</span>
+                      <ChevronLeft className="h-4 w-4" />
+                    </span>
+                  </button>
+                )}
+
+                {/* آمار خلاصه + فیلتر سریع + ثبت دسته‌جمعی */}
+                <section className="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 space-y-3">
+                  <div className="grid grid-cols-4 gap-2 text-center">
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-100 py-2">
+                      <div className="text-base font-black text-emerald-700">
+                        {attendanceStats.present.toLocaleString("fa-IR")}
+                      </div>
+                      <div className="text-[10px] font-bold text-emerald-800">حاضر</div>
+                    </div>
+                    <div className="rounded-xl bg-amber-50 border border-amber-100 py-2">
+                      <div className="text-base font-black text-amber-700">
+                        {attendanceStats.late.toLocaleString("fa-IR")}
+                      </div>
+                      <div className="text-[10px] font-bold text-amber-800">تأخیر</div>
+                    </div>
+                    <div className="rounded-xl bg-rose-50 border border-rose-100 py-2">
+                      <div className="text-base font-black text-rose-700">
+                        {attendanceStats.absent.toLocaleString("fa-IR")}
+                      </div>
+                      <div className="text-[10px] font-bold text-rose-800">غایب</div>
+                    </div>
+                    <div className="rounded-xl bg-slate-100 border border-slate-200 py-2">
+                      <div className="text-base font-black text-slate-800">
+                        {attendanceStats.unmarked.toLocaleString("fa-IR")}
+                      </div>
+                      <div className="text-[10px] font-bold text-slate-600">مانده</div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowOnlyUnmarked(false)}
+                      className={`min-h-[44px] flex-1 rounded-xl text-xs font-black border transition ${
+                        !showOnlyUnmarked
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-slate-50 text-slate-700 border-slate-200"
+                      }`}
+                    >
+                      همه ({athletes.length.toLocaleString("fa-IR")})
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowOnlyUnmarked(true)}
+                      className={`min-h-[44px] flex-1 rounded-xl text-xs font-black border transition ${
+                        showOnlyUnmarked
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-slate-50 text-slate-700 border-slate-200"
+                      }`}
+                    >
+                      ثبت‌نشده ({attendanceStats.unmarked.toLocaleString("fa-IR")})
+                    </button>
+
+                    {attendanceStats.unmarked > 0 && (
+                      <button
+                        type="button"
+                        disabled={bulkSavingAttendance || attendanceLoading || loadingAthletes}
+                        onClick={handleMarkUnmarkedPresent}
+                        className="min-h-[46px] w-full sm:w-auto sm:px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 transition"
+                      >
+                        {bulkSavingAttendance ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Check className="h-4 w-4" />
+                        )}
+                        <span>ثبت «حاضر» برای همهٔ ثبت‌نشده‌ها</span>
+                      </button>
+                    )}
+                  </div>
+                </section>
+
+                {/* لیست بازیکنان با دکمه‌های بزرگ لمسی */}
+                {loadingAthletes || attendanceLoading ? (
+                  <div className="rounded-2xl bg-white border border-slate-200 py-10 flex items-center justify-center gap-2 text-xs font-bold text-slate-500">
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <span>در حال بارگذاری لیست حضوروغیاب...</span>
+                  </div>
+                ) : athletes.length === 0 ? (
+                  <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center text-xs font-bold text-slate-500">
+                    بازیکن فعالی در این کلاس ثبت‌نام نشده است.
+                  </div>
+                ) : visibleAthletes.length === 0 ? (
+                  <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-5 text-center space-y-2">
+                    <div className="text-sm font-black text-emerald-900">
+                      حضوروغیاب همهٔ بازیکنان این جلسه ثبت شده است.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowOnlyUnmarked(false)}
+                      className="text-xs font-bold text-emerald-800 underline"
+                    >
+                      نمایش دوبارهٔ همهٔ بازیکنان
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {visibleAthletes.map((ath) => {
+                      const st = attendanceMap[ath.id];
+                      const isSaving = Boolean(savingAttendanceMap[ath.id]);
+
+                      return (
+                        <div
+                          key={`${selectedClassId}-${ath.id}`}
+                          className={`rounded-2xl bg-white p-3.5 border shadow-sm space-y-2.5 transition ${
+                            st === "present"
+                              ? "border-emerald-300"
+                              : st === "late"
+                              ? "border-amber-300"
+                              : st === "absent"
+                              ? "border-rose-300"
+                              : "border-slate-200"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm sm:text-base font-black text-slate-900">
+                              {ath.full_name}
+                            </span>
+                            {isSaving && (
+                              <Loader2 className="h-4 w-4 animate-spin text-slate-400 shrink-0" />
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2">
+                            <button
+                              type="button"
+                              disabled={isSaving || bulkSavingAttendance}
+                              onClick={() => handleAttendance(ath.id, "present")}
+                              className={`min-h-[54px] rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 border transition active:scale-[0.98] disabled:opacity-60 ${
+                                st === "present"
+                                  ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                                  : "bg-emerald-50/70 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                              }`}
+                            >
+                              <UserCheck className="h-4 w-4 shrink-0" />
+                              <span>حاضر</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isSaving || bulkSavingAttendance}
+                              onClick={() => handleAttendance(ath.id, "late")}
+                              className={`min-h-[54px] rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 border transition active:scale-[0.98] disabled:opacity-60 ${
+                                st === "late"
+                                  ? "bg-amber-500 text-white border-amber-500 shadow-sm"
+                                  : "bg-amber-50/70 text-amber-800 border-amber-200 hover:bg-amber-100"
+                              }`}
+                            >
+                              <Clock className="h-4 w-4 shrink-0" />
+                              <span>تأخیر</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isSaving || bulkSavingAttendance}
+                              onClick={() => handleAttendance(ath.id, "absent")}
+                              className={`min-h-[54px] rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 border transition active:scale-[0.98] disabled:opacity-60 ${
+                                st === "absent"
+                                  ? "bg-rose-600 text-white border-rose-600 shadow-sm"
+                                  : "bg-rose-50/70 text-rose-800 border-rose-200 hover:bg-rose-100"
+                              }`}
+                            >
+                              <UserX className="h-4 w-4 shrink-0" />
+                              <span>غایب</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ================= تب ۲: طرح‌درس مدیر و ثبت محتوای جلسه ================= */}
+            {activeTab === "session" && (
+              <div className="space-y-3.5">
+                {/* نمایش موضوع تقویم رسمی فقط در صورت ثبت بودن */}
+                {officialSchedule?.topic_hint && (
+                  <div className="rounded-2xl bg-sky-50 border border-sky-200 px-4 py-3 text-xs text-sky-950 flex items-center gap-2">
+                    <CalendarDays className="h-4 w-4 text-sky-700 shrink-0" />
+                    <span>
+                      موضوع تقویم رسمی: <strong>{officialSchedule.topic_hint}</strong>
+                    </span>
+                  </div>
+                )}
+
+                {/* طرح‌درس مصوب مدیر */}
+                {planLoading ? (
+                  <div className="rounded-2xl bg-white border border-slate-200 py-8 flex items-center justify-center gap-2 text-xs font-bold text-slate-500">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>در حال دریافت طرح‌درس مدیر...</span>
+                  </div>
+                ) : managerPlan ? (
+                  <section className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-3 shadow-sm">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <h2 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-1.5">
+                        <FileText className="h-4 w-4 text-rose-800 shrink-0" />
+                        <span>{managerPlan.title}</span>
+                      </h2>
+                      <span className="rounded-lg bg-slate-900 text-amber-300 px-2.5 py-0.5 text-[10px] font-bold shrink-0">
+                        سطح {managerPlan.level_number.toLocaleString("fa-IR")} • جلسه{" "}
+                        {managerPlan.session_number.toLocaleString("fa-IR")}
+                      </span>
+                    </div>
+
+                    {Array.isArray(managerPlan.skill_codes) &&
+                      managerPlan.skill_codes.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {managerPlan.skill_codes.map((code) => (
+                            <span
+                              key={code}
+                              className="rounded-lg bg-rose-900 text-white px-2.5 py-1 text-[11px] font-bold"
+                            >
+                              {code}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-800 leading-6">
+                      {managerPlan.warmup_plan && (
+                        <div className="rounded-xl bg-white p-3 border border-amber-200/70">
+                          <strong className="text-slate-950 block mb-0.5">گرم‌کردن</strong>
+                          {managerPlan.warmup_plan}
+                        </div>
+                      )}
+                      {managerPlan.main_drills && (
+                        <div className="rounded-xl bg-white p-3 border border-amber-200/70">
+                          <strong className="text-slate-950 block mb-0.5">تمرینات اصلی</strong>
+                          {managerPlan.main_drills}
+                        </div>
+                      )}
+                      {managerPlan.game_application && (
+                        <div className="rounded-xl bg-white p-3 border border-amber-200/70">
+                          <strong className="text-slate-950 block mb-0.5">بازی کاربردی</strong>
+                          {managerPlan.game_application}
+                        </div>
+                      )}
+                      {managerPlan.homework && (
+                        <div className="rounded-xl bg-white p-3 border border-amber-200/70">
+                          <strong className="text-slate-950 block mb-0.5">تکلیف خانگی</strong>
+                          {managerPlan.homework}
+                        </div>
+                      )}
+                    </div>
+
+                    {managerPlan.coach_notes && (
+                      <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-bold text-rose-900">
+                        نکته مدیر: {managerPlan.coach_notes}
+                      </div>
+                    )}
+                  </section>
+                ) : (
+                  <div className="rounded-2xl bg-white border border-slate-200 p-4 text-xs text-slate-500 text-center">
+                    برای این سطح و شماره جلسه هنوز طرح‌درسی در پنل مدیر ثبت نشده است.
+                  </div>
+                )}
+
+                {/* ثبت سرفصل‌های تدریس‌شده و یادداشت مربی */}
+                <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                      <BookOpen className="h-4 w-4 text-rose-800" />
+                      <span>ثبت سرفصل‌های اجرا‌شده</span>
+                    </h3>
+                    <select
+                      value={sessionLevelFilter}
+                      onChange={(e) => setSessionLevelFilter(Number(e.target.value))}
+                      className="min-h-[40px] rounded-xl border border-slate-200 px-3 text-xs font-bold bg-slate-50"
+                    >
+                      <option value={1}>سطح ۱</option>
+                      <option value={2}>سطح ۲</option>
+                      <option value={3}>سطح ۳</option>
+                      <option value={4}>سطح ۴</option>
+                      <option value={5}>سطح ۵</option>
+                    </select>
+                  </div>
+
+                  {sessionLevelItems.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-3 text-center">
+                      برای این سطح هنوز سرفصلی ثبت نشده است.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {sessionLevelItems.map((item) => {
+                        const active = selectedCurriculumIds.includes(item.id);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => toggleCurriculumItem(item.id)}
+                            className={`min-h-[48px] rounded-xl px-3.5 py-2 text-xs sm:text-sm font-bold border transition active:scale-[0.98] ${
+                              active
+                                ? "bg-slate-900 text-amber-300 border-slate-900 shadow-sm"
+                                : "bg-slate-50 text-slate-700 border-slate-200 hover:border-rose-300"
+                            }`}
+                          >
+                            {active ? "✓ " : "+ "}
+                            {item.title}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <input
+                    type="text"
+                    placeholder="یادداشت کوتاه درباره جلسه امروز (اختیاری)..."
+                    value={coachNote}
+                    onChange={(e) => setCoachNote(e.target.value)}
+                    className="min-h-[48px] w-full rounded-xl border border-slate-300 px-3.5 text-sm outline-none focus:border-rose-800"
+                  />
+
+                  <button
+                    type="button"
+                    disabled={savingSession || !selectedClassId}
+                    onClick={handleSaveSessionLog}
+                    className="min-h-[54px] w-full rounded-xl bg-rose-900 hover:bg-rose-800 text-sm font-black text-white transition disabled:opacity-60 inline-flex items-center justify-center gap-2"
+                  >
+                    {savingSession && <Loader2 className="h-4 w-4 animate-spin" />}
+                    <span>
+                      {savingSession
+                        ? "در حال ذخیره..."
+                        : `ذخیره محتوای جلسه ${sessionNumber.toLocaleString("fa-IR")}`}
+                    </span>
+                  </button>
+                </section>
+              </div>
+            )}
+
+            {/* ================= تب ۳: ارزیابی فنی، جسمانی و رفتاری ================= */}
+            {activeTab === "eval" && (
+              <div className="space-y-3.5">
+                {/* انتخابگر مشترک بازیکن با دکمه قبلی / بعدی */}
+                <section className="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 space-y-2.5">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+                    <span>انتخاب بازیکن</span>
+                    {athletes.length > 0 && selectedAthleteIndex >= 0 && (
+                      <span>
+                        {(selectedAthleteIndex + 1).toLocaleString("fa-IR")} از{" "}
+                        {athletes.length.toLocaleString("fa-IR")}
+                      </span>
+                    )}
+                  </div>
+
+                  {loadingAthletes ? (
+                    <div className="py-3 text-center text-xs text-slate-400">
+                      در حال بارگذاری بازیکنان...
+                    </div>
+                  ) : athletes.length === 0 ? (
+                    <div className="py-3 text-center text-xs text-slate-400">
+                      بازیکن فعالی در این کلاس نیست.
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        aria-label="بازیکن قبلی"
+                        disabled={athletes.length <= 1}
+                        onClick={() => stepAthlete(-1)}
+                        className="h-12 w-12 shrink-0 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 flex items-center justify-center text-slate-800 transition"
+                      >
+                        <ChevronRight className="h-5 w-5" />
+                      </button>
+
+                      <select
+                        value={selectedAthleteId}
+                        onChange={(e) => {
+                          setSelectedAthleteId(e.target.value);
+                          setScoresMap({});
+                          setFitValue("");
+                        }}
+                        className="h-12 flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm font-black text-slate-900 outline-none focus:border-rose-800"
+                      >
+                        {athletes.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.full_name}
+                          </option>
+                        ))}
+                      </select>
+
+                      <button
+                        type="button"
+                        aria-label="بازیکن بعدی"
+                        disabled={athletes.length <= 1}
+                        onClick={() => stepAthlete(1)}
+                        className="h-12 w-12 shrink-0 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 flex items-center justify-center text-slate-800 transition"
+                      >
+                        <ChevronLeft className="h-5 w-5" />
+                      </button>
+                    </div>
+                  )}
+                </section>
+
+                {/* زیرتب‌های خلوت ارزیابی */}
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEvalSubTab("technical")}
+                    className={`min-h-[46px] rounded-xl text-xs font-black border transition ${
+                      evalSubTab === "technical"
+                        ? "bg-slate-900 text-amber-300 border-slate-900"
+                        : "bg-white text-slate-700 border-slate-200"
+                    }`}
+                  >
+                    ارزیابی فنی
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEvalSubTab("fitness")}
+                    className={`min-h-[46px] rounded-xl text-xs font-black border transition ${
+                      evalSubTab === "fitness"
+                        ? "bg-slate-900 text-amber-300 border-slate-900"
+                        : "bg-white text-slate-700 border-slate-200"
+                    }`}
+                  >
+                    رکورد جسمانی
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEvalSubTab("behavior")}
+                    className={`min-h-[46px] rounded-xl text-xs font-black border transition ${
+                      evalSubTab === "behavior"
+                        ? "bg-slate-900 text-amber-300 border-slate-900"
+                        : "bg-white text-slate-700 border-slate-200"
+                    }`}
+                  >
+                    تگ رفتاری
+                  </button>
+                </div>
+
+                {/* زیرتب ۱: ارزیابی فنی ۱ تا ۴ */}
+                {evalSubTab === "technical" && (
+                  <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3.5">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <select
+                        value={evalPeriod}
+                        onChange={(e) => {
+                          setEvalPeriod(e.target.value as EvalPeriod);
+                          setScoresMap({});
+                        }}
+                        className="min-h-[46px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold"
+                      >
+                        <option value="baseline">ابتدای ترم</option>
+                        <option value="midterm">طول ترم</option>
+                        <option value="final">پایان ترم</option>
+                      </select>
+                      <select
+                        value={evalLevelId}
+                        onChange={(e) => setEvalLevelId(Number(e.target.value))}
+                        className="min-h-[46px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold"
+                      >
+                        <option value={1}>سطح ۱</option>
+                        <option value={2}>سطح ۲</option>
+                        <option value={3}>سطح ۳</option>
+                        <option value={4}>سطح ۴</option>
+                        <option value={5}>سطح ۵</option>
+                      </select>
+                    </div>
+
+                    {evalLevelItems.length === 0 ? (
+                      <p className="text-xs text-slate-400 py-5 text-center">
+                        سرفصلی برای این سطح تعریف نشده است.
+                      </p>
+                    ) : (
+                      <div className="space-y-3">
+                        {evalLevelItems.map((item) => {
+                          const val = scoresMap[item.id] || 0;
+                          return (
+                            <div
+                              key={item.id}
+                              className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2"
+                            >
+                              <div className="text-sm font-black text-slate-900">
+                                {item.title}
+                              </div>
+                              <div className="grid grid-cols-4 gap-1.5">
+                                {SCORE_LEVELS.map((lvl) => (
+                                  <button
+                                    key={lvl.value}
+                                    type="button"
+                                    onClick={() =>
+                                      setScoresMap((prev) => ({
+                                        ...prev,
+                                        [item.id]: lvl.value,
+                                      }))
+                                    }
+                                    className={`min-h-[54px] rounded-xl px-1 py-1.5 flex flex-col items-center justify-center border transition active:scale-[0.98] ${
+                                      val === lvl.value
+                                        ? "bg-rose-900 text-white border-rose-900 shadow-sm"
+                                        : "bg-white border-slate-200 text-slate-700 hover:border-rose-300"
+                                    }`}
+                                  >
+                                    <span className="text-base font-black leading-none">
+                                      {lvl.value.toLocaleString("fa-IR")}
+                                    </span>
+                                    <span
+                                      className={`text-[9px] font-bold mt-1 leading-tight text-center ${
+                                        val === lvl.value ? "text-amber-200" : "text-slate-500"
+                                      }`}
+                                    >
+                                      {lvl.short}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={savingEval || !selectedAthleteId || scoredCount === 0}
+                      onClick={handleSaveAssessment}
+                      className="min-h-[54px] w-full rounded-xl bg-slate-900 hover:bg-rose-900 text-sm font-black text-white transition disabled:opacity-50 inline-flex items-center justify-center gap-2"
+                    >
+                      {savingEval && <Loader2 className="h-4 w-4 animate-spin" />}
+                      <span>
+                        {savingEval
+                          ? "در حال ذخیره..."
+                          : scoredCount > 0
+                          ? `ثبت ارزیابی فنی (${scoredCount.toLocaleString("fa-IR")} سرفصل)`
+                          : "ثبت ارزیابی فنی"}
+                      </span>
+                    </button>
+                  </section>
+                )}
+
+                {/* زیرتب ۲: ثبت رکورد آمادگی جسمانی */}
+                {evalSubTab === "fitness" && (
+                  <form
+                    onSubmit={handleSaveFitness}
+                    className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3.5"
+                  >
+                    <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                      <Activity className="h-4 w-4 text-rose-800" />
+                      <span>ثبت رکورد آزمون جسمانی</span>
+                    </h3>
+
+                    <select
+                      value={selectedTestId}
+                      onChange={(e) => setSelectedTestId(e.target.value)}
+                      className="min-h-[48px] w-full rounded-xl border border-slate-300 px-3 text-sm font-bold bg-white"
+                    >
+                      {fitnessTests.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.title} ({t.unit})
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <select
+                        value={fitPeriod}
+                        onChange={(e) => setFitPeriod(e.target.value as EvalPeriod)}
+                        className="min-h-[48px] rounded-xl border border-slate-300 px-3 text-sm font-bold bg-white"
+                      >
+                        <option value="baseline">ابتدای ترم</option>
+                        <option value="midterm">طول ترم</option>
+                        <option value="final">پایان ترم</option>
+                      </select>
+
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        dir="ltr"
+                        required
+                        placeholder={
+                          selectedFitnessTest
+                            ? `مثلاً 4.25 (${selectedFitnessTest.unit})`
+                            : "عدد رکورد"
+                        }
+                        value={fitValue}
+                        onChange={(e) => setFitValue(e.target.value)}
+                        className="min-h-[48px] rounded-xl border border-slate-300 px-3 text-sm font-mono font-bold text-center outline-none focus:border-rose-800"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={savingFit || !selectedAthleteId || !selectedTestId}
+                      className="min-h-[54px] w-full rounded-xl bg-rose-900 hover:bg-rose-800 text-sm font-black text-white transition disabled:opacity-50 inline-flex items-center justify-center gap-2"
+                    >
+                      {savingFit && <Loader2 className="h-4 w-4 animate-spin" />}
+                      <span>{savingFit ? "در حال ثبت..." : "ثبت رکورد جسمانی"}</span>
+                    </button>
+                  </form>
+                )}
+
+                {/* زیرتب ۳: ثبت سریع تگ رفتاری و سلامت */}
+                {evalSubTab === "behavior" && (
+                  <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3.5">
+                    <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                      <HeartPulse className="h-4 w-4 text-emerald-600" />
+                      <span>ثبت تک‌لمسی وضعیت رفتاری و سلامت</span>
+                    </h3>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {BEHAVIOR_TAGS.map((b) => {
+                        const isBusy = savingBehaviorTag === b.label;
+                        return (
+                          <button
+                            key={b.label}
+                            type="button"
+                            disabled={!selectedAthleteId || Boolean(savingBehaviorTag)}
+                            onClick={() => handleQuickBehavior(b.type, b.label)}
+                            className={`min-h-[52px] inline-flex items-center justify-center gap-2 rounded-xl px-4 text-xs sm:text-sm font-black border transition active:scale-[0.98] disabled:opacity-60 ${
+                              b.type === "positive"
+                                ? "bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100"
+                                : b.type === "attention"
+                                ? "bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100"
+                                : "bg-sky-50 text-sky-900 border-sky-200 hover:bg-sky-100"
+                            }`}
+                          >
+                            {isBusy ? (
+                              <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                            ) : (
+                              <Sparkles className="h-4 w-4 shrink-0" />
+                            )}
+                            <span>{b.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
     </main>
