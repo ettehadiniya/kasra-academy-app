@@ -181,11 +181,12 @@ function UserAvatar({
     >
       {name.trim().charAt(0) || "ک"}
     </div>
-  );
+);
 }
 
 export default function DashboardPage() {
   const router = useRouter();
+  const [briefingSession, setBriefingSession] = useState<number>(1);
   const [selectedAthlete, setSelectedAthlete] = useState<{
     id: string;
     name: string;
