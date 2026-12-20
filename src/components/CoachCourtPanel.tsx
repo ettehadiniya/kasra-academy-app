@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import {
@@ -89,11 +89,13 @@ export default function CoachCourtPanel({
     Record<string, AttendanceStatus>
   >({});
   const [attendanceLoading, setAttendanceLoading] = useState(false);
-  const [savingId, setSavingId] = useState<string | null>(null);
+  const [savingMap, setSavingMap] = useState<Record<string, boolean>>({});
   const [bulkSaving, setBulkSaving] = useState(false);
   const [showOnlyUnmarked, setShowOnlyUnmarked] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  const contextKeyRef = useRef<string>("");
 
   // اگر مربی فقط یک کلاس دارد، مستقیم وارد همان کلاس می‌شود
   useEffect(() => {
@@ -112,16 +114,34 @@ export default function CoachCourtPanel({
     [coachClasses, selectedClassId]
   );
 
+  // ردیابی کلاس و جلسه فعال برای جلوگیری از اعمال پاسخ درخواست‌های قدیمی
+  useEffect(() => {
+    const currentKey = selectedClassId
+      ? `${selectedClassId}::${sessionNumber}`
+      : "";
+    contextKeyRef.current = currentKey;
+    return () => {
+      if (contextKeyRef.current === currentKey) {
+        contextKeyRef.current = "";
+      }
+    };
+  }, [selectedClassId, sessionNumber]);
+
   // بارگذاری حضوروغیاب ثبت‌شدهٔ قبلی برای کلاس و جلسهٔ انتخاب‌شده
   useEffect(() => {
     if (!selectedClassId) {
       setAttendanceMap({});
+      setSavingMap({});
+      setBulkSaving(false);
       return;
     }
 
     let mounted = true;
     async function loadSessionAttendance() {
       setAttendanceLoading(true);
+      setAttendanceMap({});
+      setSavingMap({});
+      setBulkSaving(false);
       setErrorMsg(null);
       setInfoMsg(null);
       setShowOnlyUnmarked(false);
@@ -151,7 +171,7 @@ export default function CoachCourtPanel({
       setAttendanceLoading(false);
     }
 
-    loadSessionAttendance();
+    void loadSessionAttendance();
     return () => {
       mounted = false;
     };
@@ -179,7 +199,7 @@ export default function CoachCourtPanel({
       else if (st === "late") late += 1;
       else if (st === "absent") absent += 1;
     }
-    const unmarked = classAthletes.length - (present + late + absent);
+    const unmarked = Math.max(0, classAthletes.length - (present + late + absent));
     return { present, late, absent, unmarked };
   }, [classAthletes, attendanceMap]);
 
@@ -187,37 +207,86 @@ export default function CoachCourtPanel({
     row: CoachBriefingRow,
     status: AttendanceStatus
   ) {
-    if (!selectedClassId || savingId || bulkSaving) return;
-    setErrorMsg(null);
-    setInfoMsg(null);
-    setSavingId(row.athlete_id);
+    if (!selectedClassId || savingMap[row.athlete_id] || bulkSaving) return;
 
-    const { error } = await supabase.from("attendance").upsert(
-      {
-        class_id: selectedClassId,
-        athlete_id: row.athlete_id,
-        session_number: sessionNumber,
-        status,
-        recorded_by: recordedBy,
-      },
-      { onConflict: "class_id,athlete_id,session_number" }
-    );
-
-    setSavingId(null);
-
-    if (error) {
-      setErrorMsg(`خطا در ثبت وضعیت ${row.full_name}: ${error.message}`);
+    if (!recordedBy) {
+      setErrorMsg(
+        "شناسه مربی یافت نشد یا در حالت دمو هستید. لطفاً با حساب واقعی مربی وارد شوید."
+      );
       return;
     }
 
+    const previousStatus = attendanceMap[row.athlete_id];
+    if (previousStatus === status) return;
+
+    const requestKey = `${selectedClassId}::${sessionNumber}`;
+    setErrorMsg(null);
+    setInfoMsg(null);
     setAttendanceMap((prev) => ({
       ...prev,
       [row.athlete_id]: status,
     }));
+    setSavingMap((prev) => ({
+      ...prev,
+      [row.athlete_id]: true,
+    }));
+
+    try {
+      const res = await fetch("/api/coach/session-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "attendance",
+          actorProfileId: recordedBy,
+          class_id: selectedClassId,
+          athlete_id: row.athlete_id,
+          session_number: sessionNumber,
+          status,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+          data?.error ||
+            `خطا در ثبت وضعیت ${row.full_name} (کد ${res.status})`
+        );
+      }
+    } catch (err: unknown) {
+      if (contextKeyRef.current === requestKey) {
+        setAttendanceMap((prev) => {
+          const next = { ...prev };
+          if (previousStatus) next[row.athlete_id] = previousStatus;
+          else delete next[row.athlete_id];
+          return next;
+        });
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : `خطا در ثبت وضعیت ${row.full_name}.`
+        );
+      }
+    } finally {
+      if (contextKeyRef.current === requestKey) {
+        setSavingMap((prev) => {
+          const next = { ...prev };
+          delete next[row.athlete_id];
+          return next;
+        });
+      }
+    }
   }
 
   async function handleMarkUnmarkedPresent() {
-    if (!selectedClassId || bulkSaving) return;
+    if (!selectedClassId || bulkSaving || attendanceLoading) return;
+
+    if (!recordedBy) {
+      setErrorMsg(
+        "شناسه مربی یافت نشد یا در حالت دمو هستید. لطفاً با حساب واقعی مربی وارد شوید."
+      );
+      return;
+    }
+
     const unmarkedRows = classAthletes.filter(
       (a) => !attendanceMap[a.athlete_id]
     );
@@ -228,46 +297,68 @@ export default function CoachCourtPanel({
     );
     if (!ok) return;
 
+    const requestKey = `${selectedClassId}::${sessionNumber}`;
     setErrorMsg(null);
     setInfoMsg(null);
     setBulkSaving(true);
 
-    const payload = unmarkedRows.map((a) => ({
-      class_id: selectedClassId,
-      athlete_id: a.athlete_id,
-      session_number: sessionNumber,
-      status: "present" as const,
-      recorded_by: recordedBy,
-    }));
+    try {
+      const res = await fetch("/api/coach/session-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "attendance_bulk",
+          actorProfileId: recordedBy,
+          class_id: selectedClassId,
+          session_number: sessionNumber,
+          records: unmarkedRows.map((a) => ({
+            athlete_id: a.athlete_id,
+            status: "present",
+          })),
+        }),
+      });
 
-    const { error } = await supabase
-      .from("attendance")
-      .upsert(payload, { onConflict: "class_id,athlete_id,session_number" });
-
-    setBulkSaving(false);
-
-    if (error) {
-      setErrorMsg("خطا در ثبت دسته‌جمعی حضور: " + error.message);
-      return;
-    }
-
-    setAttendanceMap((prev) => {
-      const next = { ...prev };
-      for (const a of unmarkedRows) {
-        next[a.athlete_id] = "present";
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+          data?.error || `خطا در ثبت دسته‌جمعی حضور (کد ${res.status})`
+        );
       }
-      return next;
-    });
-    setShowOnlyUnmarked(false);
-    setInfoMsg(
-      `${unmarkedRows.length.toLocaleString("fa-IR")} بازیکن ثبت‌نشده با وضعیت «حاضر» ذخیره شدند.`
-    );
+
+      if (contextKeyRef.current !== requestKey) return;
+
+      const savedIds: string[] = Array.isArray(data?.savedAthleteIds)
+        ? data.savedAthleteIds
+        : unmarkedRows.map((a) => a.athlete_id);
+
+      setAttendanceMap((prev) => {
+        const next = { ...prev };
+        for (const id of savedIds) {
+          next[id] = "present";
+        }
+        return next;
+      });
+      setShowOnlyUnmarked(false);
+      setInfoMsg(
+        `${savedIds.length.toLocaleString("fa-IR")} بازیکن ثبت‌نشده با وضعیت «حاضر» ذخیره شدند.`
+      );
+    } catch (err: unknown) {
+      if (contextKeyRef.current === requestKey) {
+        setErrorMsg(
+          err instanceof Error ? err.message : "خطا در ثبت دسته‌جمعی حضور."
+        );
+      }
+    } finally {
+      if (contextKeyRef.current === requestKey) {
+        setBulkSaving(false);
+      }
+    }
   }
 
   // مرحله ۱: انتخاب کلاس (وقتی هنوز کلاسی انتخاب نشده)
   if (!selectedClass) {
     return (
-      <div className="space-y-4">
+      <div dir="rtl" className="space-y-4">
         <section className="rounded-2xl bg-white p-4 sm:p-5 shadow-sm border border-slate-200 space-y-3.5">
           <div>
             <h2 className="text-base font-black text-slate-900">
@@ -347,7 +438,7 @@ export default function CoachCourtPanel({
 
   // مرحله ۲: محیط خلوت و لمسی سر کلاس برای کلاس انتخاب‌شده
   return (
-    <div className="space-y-3.5">
+    <div dir="rtl" className="space-y-3.5">
       {/* نوار بالای کنترل کلاس و شماره جلسه */}
       <section className="rounded-2xl bg-slate-900 text-white p-4 shadow-md space-y-3.5">
         <div className="flex items-center justify-between gap-2">
@@ -423,6 +514,15 @@ export default function CoachCourtPanel({
           <ChevronLeft className="h-5 w-5 shrink-0" />
         </Link>
       </section>
+
+      {!recordedBy && (
+        <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs font-bold text-amber-900 flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>
+            در حالت دمو یا بدون شناسه کاربری، امکان ثبت حضوروغیاب وجود ندارد.
+          </span>
+        </div>
+      )}
 
       {/* آمار خلاصه + فیلتر سریع + ثبت حاضر دسته‌جمعی */}
       <section className="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 space-y-3">
@@ -537,7 +637,7 @@ export default function CoachCourtPanel({
         <div className="space-y-3">
           {visibleAthletes.map((row) => {
             const currentStatus = attendanceMap[row.athlete_id];
-            const isSaving = savingId === row.athlete_id;
+            const isSaving = Boolean(savingMap[row.athlete_id]);
 
             return (
               <div
@@ -580,19 +680,24 @@ export default function CoachCourtPanel({
                     </div>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenAthlete({
-                        id: row.athlete_id,
-                        name: row.full_name,
-                      })
-                    }
-                    className="min-h-[42px] shrink-0 inline-flex items-center gap-1 rounded-xl bg-slate-100 hover:bg-slate-200 px-3 text-xs font-bold text-slate-700 transition"
-                  >
-                    <User className="h-3.5 w-3.5" />
-                    <span>پرونده</span>
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isSaving && (
+                      <Loader2 className="h-4 w-4 animate-spin text-slate-400 shrink-0" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenAthlete({
+                          id: row.athlete_id,
+                          name: row.full_name,
+                        })
+                      }
+                      className="min-h-[42px] inline-flex items-center gap-1 rounded-xl bg-slate-100 hover:bg-slate-200 px-3 text-xs font-bold text-slate-700 transition"
+                    >
+                      <User className="h-3.5 w-3.5" />
+                      <span>پرونده</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* سه دکمه لمسی بزرگ حضوروغیاب */}
@@ -607,11 +712,7 @@ export default function CoachCourtPanel({
                         : "bg-emerald-50/70 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
                     }`}
                   >
-                    {isSaving && currentStatus !== "present" ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Check className="h-4 w-4 shrink-0" />
-                    )}
+                    <Check className="h-4 w-4 shrink-0" />
                     <span>حاضر</span>
                   </button>
 
