@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { supabase } from "@/lib/supabase";
 import {
   ChevronLeft,
   ChevronRight,
@@ -114,10 +113,10 @@ export default function CoachCourtPanel({
     [coachClasses, selectedClassId]
   );
 
-  // ردیابی کلاس و جلسه فعال برای جلوگیری از اعمال پاسخ درخواست‌های قدیمی
+  // ردیابی کلاس، جلسه و کاربر فعال برای جلوگیری از اعمال پاسخ درخواست‌های قدیمی
   useEffect(() => {
     const currentKey = selectedClassId
-      ? `${selectedClassId}::${sessionNumber}`
+      ? `${selectedClassId}::${sessionNumber}::${recordedBy ?? ""}`
       : "";
     contextKeyRef.current = currentKey;
     return () => {
@@ -125,18 +124,25 @@ export default function CoachCourtPanel({
         contextKeyRef.current = "";
       }
     };
-  }, [selectedClassId, sessionNumber]);
+  }, [selectedClassId, sessionNumber, recordedBy]);
 
-  // بارگذاری حضوروغیاب ثبت‌شدهٔ قبلی برای کلاس و جلسهٔ انتخاب‌شده
+  // بارگذاری حضوروغیاب ثبت‌شدهٔ قبلی از طریق API سرور
   useEffect(() => {
-    if (!selectedClassId) {
+    const actorId = recordedBy;
+    if (!selectedClassId || !actorId) {
       setAttendanceMap({});
       setSavingMap({});
       setBulkSaving(false);
+      setAttendanceLoading(false);
+      setErrorMsg(null);
+      setInfoMsg(null);
+      setShowOnlyUnmarked(false);
       return;
     }
 
     let mounted = true;
+    const controller = new AbortController();
+
     async function loadSessionAttendance() {
       setAttendanceLoading(true);
       setAttendanceMap({});
@@ -146,36 +152,61 @@ export default function CoachCourtPanel({
       setInfoMsg(null);
       setShowOnlyUnmarked(false);
 
-      const { data, error } = await supabase
-        .from("attendance")
-        .select("athlete_id, status")
-        .eq("class_id", selectedClassId)
-        .eq("session_number", sessionNumber);
+      try {
+        const res = await fetch(
+          `/api/coach/session-records?actorProfileId=${encodeURIComponent(
+            actorId
+          )}&class_id=${encodeURIComponent(
+            selectedClassId
+          )}&session_number=${encodeURIComponent(String(sessionNumber))}`,
+          {
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        );
 
-      if (!mounted) return;
-      if (error) {
-        setErrorMsg("خطا در دریافت حضوروغیاب قبلی: " + error.message);
-      } else if (data) {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(
+            data?.error || `خطا در دریافت حضوروغیاب قبلی (کد ${res.status})`
+          );
+        }
+
+        if (!mounted || controller.signal.aborted) return;
+
         const nextMap: Record<string, AttendanceStatus> = {};
-        for (const row of data as { athlete_id: string; status: string }[]) {
+        const rows = Array.isArray(data?.attendance) ? data.attendance : [];
+        for (const row of rows as { athlete_id?: string; status?: string }[]) {
           if (
-            row.status === "present" ||
-            row.status === "late" ||
-            row.status === "absent"
+            row.athlete_id &&
+            (row.status === "present" ||
+              row.status === "late" ||
+              row.status === "absent")
           ) {
             nextMap[row.athlete_id] = row.status;
           }
         }
         setAttendanceMap(nextMap);
+      } catch (err: unknown) {
+        if (!mounted || controller.signal.aborted) return;
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : "خطا در دریافت حضوروغیاب قبلی."
+        );
+      } finally {
+        if (mounted && !controller.signal.aborted) {
+          setAttendanceLoading(false);
+        }
       }
-      setAttendanceLoading(false);
     }
 
     void loadSessionAttendance();
     return () => {
       mounted = false;
+      controller.abort();
     };
-  }, [selectedClassId, sessionNumber]);
+  }, [selectedClassId, sessionNumber, recordedBy]);
 
   const classAthletes = useMemo(() => {
     if (!selectedClassId) return [];
@@ -209,7 +240,8 @@ export default function CoachCourtPanel({
   ) {
     if (!selectedClassId || savingMap[row.athlete_id] || bulkSaving) return;
 
-    if (!recordedBy) {
+    const actorId = recordedBy;
+    if (!actorId) {
       setErrorMsg(
         "شناسه مربی یافت نشد یا در حالت دمو هستید. لطفاً با حساب واقعی مربی وارد شوید."
       );
@@ -219,7 +251,7 @@ export default function CoachCourtPanel({
     const previousStatus = attendanceMap[row.athlete_id];
     if (previousStatus === status) return;
 
-    const requestKey = `${selectedClassId}::${sessionNumber}`;
+    const requestKey = `${selectedClassId}::${sessionNumber}::${actorId}`;
     setErrorMsg(null);
     setInfoMsg(null);
     setAttendanceMap((prev) => ({
@@ -237,7 +269,7 @@ export default function CoachCourtPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "attendance",
-          actorProfileId: recordedBy,
+          actorProfileId: actorId,
           class_id: selectedClassId,
           athlete_id: row.athlete_id,
           session_number: sessionNumber,
@@ -280,7 +312,8 @@ export default function CoachCourtPanel({
   async function handleMarkUnmarkedPresent() {
     if (!selectedClassId || bulkSaving || attendanceLoading) return;
 
-    if (!recordedBy) {
+    const actorId = recordedBy;
+    if (!actorId) {
       setErrorMsg(
         "شناسه مربی یافت نشد یا در حالت دمو هستید. لطفاً با حساب واقعی مربی وارد شوید."
       );
@@ -297,7 +330,7 @@ export default function CoachCourtPanel({
     );
     if (!ok) return;
 
-    const requestKey = `${selectedClassId}::${sessionNumber}`;
+    const requestKey = `${selectedClassId}::${sessionNumber}::${actorId}`;
     setErrorMsg(null);
     setInfoMsg(null);
     setBulkSaving(true);
@@ -308,7 +341,7 @@ export default function CoachCourtPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "attendance_bulk",
-          actorProfileId: recordedBy,
+          actorProfileId: actorId,
           class_id: selectedClassId,
           session_number: sessionNumber,
           records: unmarkedRows.map((a) => ({
