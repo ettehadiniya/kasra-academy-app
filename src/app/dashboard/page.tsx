@@ -4,8 +4,10 @@ import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
 import AthleteCurriculumView from "@/components/AthleteCurriculumView";
 import AdminProfileModulesControl from "@/components/AdminProfileModulesControl";
 import AdminInsuranceAlert from "@/components/AdminInsuranceAlert";
+import AdminTermsManager from "@/components/AdminTermsManager";
 import TuitionDebtorsList from "@/components/TuitionDebtorsList";
 import TuitionReminderButtons from "@/components/TuitionReminderButtons";
+import TuitionCardInfoBox from "@/components/TuitionCardInfoBox";
 import ChangePasswordCard from "@/components/ChangePasswordCard";
 import AthleteReportCard from "@/components/AthleteReportCard";
 import AthleteReport360 from "@/components/AthleteReport360";
@@ -41,6 +43,7 @@ import {
   Image as ImageIcon,
   Sliders,
   FileText,
+  CalendarDays,
 } from "lucide-react";
 
 type UserSession = {
@@ -217,6 +220,7 @@ export default function DashboardPage() {
   const [uploadingSelfAvatar, setUploadingSelfAvatar] = useState(false);
   const [showSiteAssets, setShowSiteAssets] = useState(false);
   const [showProfileModules, setShowProfileModules] = useState(false);
+  const [showTermsManager, setShowTermsManager] = useState(false);
 
   useEffect(() => {
     try {
@@ -765,6 +769,28 @@ export default function DashboardPage() {
                 </div>
                 <ChevronLeft className="h-5 w-5 text-amber-100 shrink-0" />
               </Link>
+            </section>
+
+            {/* دکمه باز و بسته کردن مدیریت فعال و غیرفعال کردن ترم‌ها */}
+            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <CalendarDays className="h-4 w-4 text-rose-800" />
+                  <h2 className="text-sm font-extrabold text-slate-900">
+                    مدیریت فعال و غیرفعال کردن ترم‌ها
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowTermsManager((prev) => !prev)}
+                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition"
+                >
+                  {showTermsManager
+                    ? "بستن مدیریت ترم‌ها"
+                    : "باز کردن مدیریت ترم‌ها"}
+                </button>
+              </div>
+              {showTermsManager && <AdminTermsManager />}
             </section>
 
             {/* دکمه باز و بسته کردن مدیریت تصاویر و تنظیمات صفحه اصلی */}
@@ -1399,6 +1425,9 @@ export default function DashboardPage() {
                       </div>
                     </div>
                   </div>
+
+                  {/* نمایش شماره کارت جهت واریز شهریه */}
+                  <TuitionCardInfoBox />
 
                   {/* پرداخت و ثبت رسید شهریه توسط والدین */}
                   <ParentTuitionPaymentBox
