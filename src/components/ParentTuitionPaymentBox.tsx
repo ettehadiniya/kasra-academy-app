@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import {
   CreditCard,
@@ -8,6 +8,10 @@ import {
   CheckCircle2,
   AlertCircle,
   Calendar,
+  Copy,
+  Check,
+  Loader2,
+  ChevronDown,
 } from "lucide-react";
 
 interface ParentTuitionPaymentBoxProps {
@@ -15,6 +19,12 @@ interface ParentTuitionPaymentBoxProps {
   parentId: string;
   remainingTuition?: number | null;
   onSuccess?: () => void;
+}
+
+interface TuitionCardSettings {
+  number: string;
+  holder: string;
+  bank: string;
 }
 
 const JALALI_MONTHS = [
@@ -39,21 +49,30 @@ function toEnglishDigits(str: string): string {
     .trim();
 }
 
+function formatCardNumber(raw: string): string {
+  const digits = toEnglishDigits(raw).replace(/\D/g, "");
+  return digits.length === 16 ? digits.replace(/(\d{4})(?=\d)/g, "$1-") : raw;
+}
+
 function getTodayJalaliParts() {
   try {
     const parts = new Intl.DateTimeFormat("en-US-u-ca-persian", {
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
+      timeZone: "Asia/Tehran",
     }).formatToParts(new Date());
 
-    const year = parts.find((p) => p.type === "year")?.value || "1405";
-    const month = parts.find((p) => p.type === "month")?.value || "01";
-    const day = parts.find((p) => p.type === "day")?.value || "01";
+    const read = (type: string, fallback: string) =>
+      toEnglishDigits(parts.find((p) => p.type === type)?.value || "").replace(
+        /[^0-9]/g,
+        ""
+      ) || fallback;
+
     return {
-      year: year.replace(/[^0-9]/g, ""),
-      month: month.padStart(2, "0"),
-      day: day.padStart(2, "0"),
+      year: read("year", "1405"),
+      month: read("month", "01").padStart(2, "0"),
+      day: read("day", "01").padStart(2, "0"),
     };
   } catch {
     return { year: "1405", month: "10", day: "01" };
@@ -67,6 +86,18 @@ export default function ParentTuitionPaymentBox({
   onSuccess,
 }: ParentTuitionPaymentBoxProps) {
   const today = useMemo(() => getTodayJalaliParts(), []);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [cardInfo, setCardInfo] = useState<TuitionCardSettings>({
+    number: "",
+    holder: "",
+    bank: "",
+  });
+  const [cardLoading, setCardLoading] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(false);
+  const [showCardWhenSettled, setShowCardWhenSettled] = useState(false);
 
   const [amount, setAmount] = useState(
     remainingTuition && remainingTuition > 0 ? String(remainingTuition) : ""
@@ -81,6 +112,40 @@ export default function ParentTuitionPaymentBox({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
+  const isSettled =
+    remainingTuition !== null &&
+    remainingTuition !== undefined &&
+    Number(remainingTuition) <= 0;
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadCardInfo() {
+      setCardLoading(true);
+      const { data, error } = await supabase
+        .from("site_settings")
+        .select("tuition_card_number, tuition_card_holder, tuition_bank_name")
+        .eq("id", 1)
+        .maybeSingle();
+
+      if (!mounted) return;
+      if (!error && data) {
+        setCardInfo({
+          number: String(data.tuition_card_number || "").trim(),
+          holder: String(data.tuition_card_holder || "").trim(),
+          bank: String(data.tuition_bank_name || "").trim(),
+        });
+      }
+      setCardLoading(false);
+    }
+
+    loadCardInfo();
+    return () => {
+      mounted = false;
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   const years = useMemo(() => {
     const current = Number(today.year) || 1405;
     return [String(current - 1), String(current), String(current + 1)];
@@ -90,6 +155,51 @@ export default function ParentTuitionPaymentBox({
     () => Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, "0")),
     []
   );
+
+  const cleanCardDigits = toEnglishDigits(cardInfo.number).replace(/\D/g, "");
+  const cardTextToCopy = cleanCardDigits || cardInfo.number;
+
+  async function handleCopyCard() {
+    if (!cardTextToCopy) return;
+    setCopyError(false);
+
+    let ok = false;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(cardTextToCopy);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    }
+
+    if (!ok && typeof document !== "undefined") {
+      try {
+        const textarea = document.createElement("textarea");
+        textarea.value = cardTextToCopy;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.top = "-9999px";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        ok = document.execCommand("copy");
+        document.body.removeChild(textarea);
+      } catch {
+        ok = false;
+      }
+    }
+
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+
+    if (ok) {
+      setCopied(true);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
+    } else {
+      setCopyError(true);
+      copyTimerRef.current = setTimeout(() => setCopyError(false), 3000);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -136,18 +246,20 @@ export default function ParentTuitionPaymentBox({
 
       const paymentDateJalali = `${jalaliYear}/${jalaliMonth}/${jalaliDay}`;
 
-      const { error: insertError } = await supabase.from("tuition_payments").insert({
-        enrollment_id: activeEnrollment?.id ?? null,
-        class_id: activeEnrollment?.class_id ?? null,
-        athlete_id: athleteId,
-        parent_id: parentId,
-        amount: numericAmount,
-        payment_method: "card_receipt",
-        tracking_code: toEnglishDigits(trackingCode) || null,
-        receipt_url: receiptUrl,
-        payment_date_jalali: paymentDateJalali,
-        status: "pending",
-      });
+      const { error: insertError } = await supabase
+        .from("tuition_payments")
+        .insert({
+          enrollment_id: activeEnrollment?.id ?? null,
+          class_id: activeEnrollment?.class_id ?? null,
+          athlete_id: athleteId,
+          parent_id: parentId,
+          amount: numericAmount,
+          payment_method: "card_receipt",
+          tracking_code: toEnglishDigits(trackingCode) || null,
+          receipt_url: receiptUrl,
+          payment_date_jalali: paymentDateJalali,
+          status: "pending",
+        });
 
       if (insertError) {
         throw new Error("خطا در ثبت پرداخت: " + insertError.message);
@@ -158,6 +270,7 @@ export default function ParentTuitionPaymentBox({
       );
       setTrackingCode("");
       setReceiptFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
       if (onSuccess) onSuccess();
     } catch (err) {
       setErrorMsg(
@@ -169,18 +282,117 @@ export default function ParentTuitionPaymentBox({
   }
 
   return (
-    <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-      <div className="flex items-center justify-between">
+    <section
+      dir="rtl"
+      className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
           <CreditCard className="h-4 w-4 text-rose-800" />
           ثبت رسید پرداخت شهریه (کارت‌به‌کارت)
         </h3>
         {remainingTuition !== null && remainingTuition !== undefined && (
-          <span className="rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-800">
-            مانده: {Number(remainingTuition).toLocaleString("fa-IR")} تومان
+          <span
+            className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+              isSettled
+                ? "bg-emerald-50 text-emerald-800"
+                : "bg-rose-50 text-rose-800"
+            }`}
+          >
+            {isSettled
+              ? "تسویه کامل"
+              : `مانده: ${Number(remainingTuition).toLocaleString("fa-IR")} تومان`}
           </span>
         )}
       </div>
+
+      {/* بخش شماره کارت واریز شهریه */}
+      {isSettled && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-50/70 border border-emerald-200 px-3 py-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-bold text-emerald-900">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>شهریه این دوره تسویه شده است.</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowCardWhenSettled((prev) => !prev)}
+            className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 hover:text-rose-800 transition"
+          >
+            <span>
+              {showCardWhenSettled
+                ? "بستن شماره کارت"
+                : "مشاهده شماره کارت (پیش‌پرداخت / سایر)"}
+            </span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform ${
+                showCardWhenSettled ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+        </div>
+      )}
+
+      {(!isSettled || showCardWhenSettled) &&
+        (cardLoading ? (
+          <div className="flex items-center justify-center gap-2 rounded-xl bg-slate-50 border border-slate-200 py-4 text-xs text-slate-500">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>در حال دریافت شماره کارت شهریه...</span>
+          </div>
+        ) : cardInfo.number ? (
+          <div className="rounded-2xl bg-gradient-to-l from-slate-900 to-rose-950 p-4 text-white shadow-sm border border-rose-800/40 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-black text-amber-300">
+                <CreditCard className="h-4 w-4 shrink-0" />
+                <span>
+                  شماره کارت جهت واریز شهریه
+                  {cardInfo.bank ? ` (${cardInfo.bank})` : ""}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyCard}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1 text-[11px] font-bold text-white transition"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-300" />
+                    <span>کپی شد</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>کپی شماره</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div
+              dir="ltr"
+              className="select-all text-center font-mono text-base sm:text-lg font-black tracking-wider bg-black/25 rounded-xl py-2.5 border border-white/10"
+            >
+              {formatCardNumber(cardInfo.number)}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-200 text-center">
+              {cardInfo.holder && (
+                <span>
+                  به نام: <strong className="text-white">{cardInfo.holder}</strong>
+                </span>
+              )}
+              {copyError && (
+                <span className="text-amber-300 font-bold">
+                  کپی خودکار انجام نشد؛ روی شماره کارت نگه دارید و کپی کنید.
+                </span>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 text-[11px] font-bold text-amber-900">
+            شماره کارت واریز شهریه هنوز در تنظیمات آکادمی ثبت نشده است. لطفاً پیش
+            از واریز با مدیریت هماهنگ کنید.
+          </div>
+        ))}
 
       {errorMsg && (
         <div className="flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-xs font-bold text-rose-800">
@@ -277,6 +489,7 @@ export default function ParentTuitionPaymentBox({
             {receiptFile ? receiptFile.name : "انتخاب تصویر رسید بانکی (اختیاری)"}
           </span>
           <input
+            ref={fileInputRef}
             type="file"
             accept="image/*"
             onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
