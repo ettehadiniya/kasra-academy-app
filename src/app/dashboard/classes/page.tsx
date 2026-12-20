@@ -534,19 +534,33 @@ export default function ClassesManagementPage() {
   }
 
   async function handlePaymentStatusChange(enrollmentId: string, status: PaymentStatus) {
-    const { error } = await supabase
-      .from("enrollments")
-      .update({ payment_status: status })
-      .eq("id", enrollmentId);
+  const target = enrollments.find((e) => e.id === enrollmentId);
+  const netFee = target
+    ? Math.max(0, Number(target.tuition_amount || 0) - Number(target.discount_amount || 0))
+    : 0;
 
-    if (error) {
-      setMessage({ type: "error", text: "خطا در تغییر وضعیت شهریه: " + error.message });
-      return;
-    }
-    setEnrollments((prev) =>
-      prev.map((e) => (e.id === enrollmentId ? { ...e, payment_status: status } : e))
-    );
+  const updatePayload: { payment_status: PaymentStatus; paid_amount?: number } = {
+    payment_status: status,
+  };
+  if (status === "paid" && target) {
+    updatePayload.paid_amount = netFee;
+  } else if (status === "pending" || status === "refunded") {
+    updatePayload.paid_amount = 0;
   }
+
+  const { error } = await supabase
+    .from("enrollments")
+    .update(updatePayload)
+    .eq("id", enrollmentId);
+
+  if (error) {
+    setMessage({ type: "error", text: "خطا در تغییر وضعیت شهریه: " + error.message });
+    return;
+  }
+  setEnrollments((prev) =>
+    prev.map((e) => (e.id === enrollmentId ? { ...e, ...updatePayload } : e))
+  );
+}
 
   function openNewClassModal() {
     setEditingClassId(null);
