@@ -202,15 +202,25 @@ export default function AdminCommunicationsPage() {
     if (!nTitle.trim() || !nMessage.trim()) return;
     setSavingNotif(true);
 
-    const payload: any = {
-      title: nTitle.trim(),
-      message: nMessage.trim(),
-      target_type: nTargetType,
-      target_role: nTargetType === "role" ? nTargetRole : null,
-      target_class_id: nTargetType === "class" ? nTargetClassId : null,
-      target_user_id: nTargetType === "individual" ? nTargetUserId : null,
-      sender_id: adminId,
-    };
+    const payload = {
+  title: nTitle.trim(),
+  message: nMessage.trim(),
+  category: "general",
+  target_type: nTargetType,
+  target_scope:
+    nTargetType === "individual"
+      ? "user"
+      : nTargetType === "class"
+      ? "class"
+      : nTargetType === "role"
+      ? "role"
+      : "all",
+  target_role: nTargetType === "role" ? nTargetRole : null,
+  target_class_id: nTargetType === "class" ? nTargetClassId : null,
+  target_user_id: nTargetType === "individual" ? nTargetUserId : null,
+  sender_id: adminId,
+  is_active: true,
+};
 
     const { error } = await supabase.from("notifications").insert(payload);
     setSavingNotif(false);
