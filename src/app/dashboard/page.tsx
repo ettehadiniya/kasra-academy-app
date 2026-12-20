@@ -1,5 +1,6 @@
 "use client";
 
+import AthleteInsuranceCard from "@/components/AthleteInsuranceCard";
 import TuitionCardInfoBox from "@/components/TuitionCardInfoBox";
 import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
 import AthleteCurriculumView from "@/components/AthleteCurriculumView";
@@ -1465,6 +1466,8 @@ export default function DashboardPage() {
         {/* نمای ورزشکار */}
         {user.role === "athlete" && (
           <div className="space-y-5">
+            <AthleteInsuranceCard athleteId={user.id} />
+
             <AthleteCurriculumView athleteId={user.id} />
 
             <AthleteReportCard
@@ -1475,7 +1478,7 @@ export default function DashboardPage() {
             />
           </div>
         )}
-
+        
         {/* فرم تغییر رمز عبور برای همه کاربران */}
         {!user.is_demo && (
           <section className="pt-2">
