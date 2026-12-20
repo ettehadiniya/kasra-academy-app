@@ -1,0 +1,665 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { supabase } from "@/lib/supabase";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Minus,
+  Plus,
+  Check,
+  Clock,
+  X,
+  AlertCircle,
+  Loader2,
+  BookOpen,
+  BarChart3,
+  UserCheck,
+  User,
+} from "lucide-react";
+
+export interface CoachClassItem {
+  id: string;
+  class_code: string;
+  title: string;
+}
+
+export interface CoachBriefingRow {
+  athlete_id: string;
+  full_name: string;
+  class_id: string;
+  class_code: string;
+  current_overall_rating: number;
+  readiness_status: string;
+  recent_absences_14d: number;
+}
+
+type AttendanceStatus = "present" | "late" | "absent";
+
+interface CoachCourtPanelProps {
+  coachClasses: CoachClassItem[];
+  briefing: CoachBriefingRow[];
+  avatarsById: Record<string, string | null>;
+  recordedBy: string | null;
+  onOpenAthlete: (athlete: { id: string; name: string }) => void;
+}
+
+function PlayerAvatar({
+  name,
+  avatarUrl,
+}: {
+  name: string;
+  avatarUrl?: string | null;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [avatarUrl]);
+
+  if (avatarUrl && !failed) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={name}
+        onError={() => setFailed(true)}
+        className="h-11 w-11 shrink-0 rounded-full object-cover object-top border border-slate-200 bg-slate-100"
+      />
+    );
+  }
+
+  return (
+    <div className="h-11 w-11 shrink-0 rounded-full bg-slate-900 text-amber-300 text-sm font-black flex items-center justify-center">
+      {name.trim().charAt(0) || "ب"}
+    </div>
+  );
+}
+
+export default function CoachCourtPanel({
+  coachClasses,
+  briefing,
+  avatarsById,
+  recordedBy,
+  onOpenAthlete,
+}: CoachCourtPanelProps) {
+  const [selectedClassId, setSelectedClassId] = useState<string>("");
+  const [sessionNumber, setSessionNumber] = useState<number>(1);
+  const [attendanceMap, setAttendanceMap] = useState<
+    Record<string, AttendanceStatus>
+  >({});
+  const [attendanceLoading, setAttendanceLoading] = useState(false);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [showOnlyUnmarked, setShowOnlyUnmarked] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  // اگر مربی فقط یک کلاس دارد، مستقیم وارد همان کلاس می‌شود
+  useEffect(() => {
+    if (coachClasses.length === 1 && !selectedClassId) {
+      setSelectedClassId(coachClasses[0].id);
+    } else if (
+      selectedClassId &&
+      !coachClasses.some((c) => c.id === selectedClassId)
+    ) {
+      setSelectedClassId("");
+    }
+  }, [coachClasses, selectedClassId]);
+
+  const selectedClass = useMemo(
+    () => coachClasses.find((c) => c.id === selectedClassId) || null,
+    [coachClasses, selectedClassId]
+  );
+
+  // بارگذاری حضوروغیاب ثبت‌شدهٔ قبلی برای کلاس و جلسهٔ انتخاب‌شده
+  useEffect(() => {
+    if (!selectedClassId) {
+      setAttendanceMap({});
+      return;
+    }
+
+    let mounted = true;
+    async function loadSessionAttendance() {
+      setAttendanceLoading(true);
+      setErrorMsg(null);
+      setInfoMsg(null);
+      setShowOnlyUnmarked(false);
+
+      const { data, error } = await supabase
+        .from("attendance")
+        .select("athlete_id, status")
+        .eq("class_id", selectedClassId)
+        .eq("session_number", sessionNumber);
+
+      if (!mounted) return;
+      if (error) {
+        setErrorMsg("خطا در دریافت حضوروغیاب قبلی: " + error.message);
+      } else if (data) {
+        const nextMap: Record<string, AttendanceStatus> = {};
+        for (const row of data as { athlete_id: string; status: string }[]) {
+          if (
+            row.status === "present" ||
+            row.status === "late" ||
+            row.status === "absent"
+          ) {
+            nextMap[row.athlete_id] = row.status;
+          }
+        }
+        setAttendanceMap(nextMap);
+      }
+      setAttendanceLoading(false);
+    }
+
+    loadSessionAttendance();
+    return () => {
+      mounted = false;
+    };
+  }, [selectedClassId, sessionNumber]);
+
+  const classAthletes = useMemo(() => {
+    if (!selectedClassId) return [];
+    return briefing
+      .filter((row) => row.class_id === selectedClassId)
+      .sort((a, b) => a.full_name.localeCompare(b.full_name, "fa"));
+  }, [briefing, selectedClassId]);
+
+  const visibleAthletes = useMemo(() => {
+    if (!showOnlyUnmarked) return classAthletes;
+    return classAthletes.filter((a) => !attendanceMap[a.athlete_id]);
+  }, [classAthletes, attendanceMap, showOnlyUnmarked]);
+
+  const stats = useMemo(() => {
+    let present = 0;
+    let late = 0;
+    let absent = 0;
+    for (const a of classAthletes) {
+      const st = attendanceMap[a.athlete_id];
+      if (st === "present") present += 1;
+      else if (st === "late") late += 1;
+      else if (st === "absent") absent += 1;
+    }
+    const unmarked = classAthletes.length - (present + late + absent);
+    return { present, late, absent, unmarked };
+  }, [classAthletes, attendanceMap]);
+
+  async function handleSetAttendance(
+    row: CoachBriefingRow,
+    status: AttendanceStatus
+  ) {
+    if (!selectedClassId || savingId || bulkSaving) return;
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setSavingId(row.athlete_id);
+
+    const { error } = await supabase.from("attendance").upsert(
+      {
+        class_id: selectedClassId,
+        athlete_id: row.athlete_id,
+        session_number: sessionNumber,
+        status,
+        recorded_by: recordedBy,
+      },
+      { onConflict: "class_id,athlete_id,session_number" }
+    );
+
+    setSavingId(null);
+
+    if (error) {
+      setErrorMsg(`خطا در ثبت وضعیت ${row.full_name}: ${error.message}`);
+      return;
+    }
+
+    setAttendanceMap((prev) => ({
+      ...prev,
+      [row.athlete_id]: status,
+    }));
+  }
+
+  async function handleMarkUnmarkedPresent() {
+    if (!selectedClassId || bulkSaving) return;
+    const unmarkedRows = classAthletes.filter(
+      (a) => !attendanceMap[a.athlete_id]
+    );
+    if (unmarkedRows.length === 0) return;
+
+    const ok = window.confirm(
+      `آیا همهٔ ${unmarkedRows.length.toLocaleString("fa-IR")} بازیکن ثبت‌نشده در جلسه ${sessionNumber.toLocaleString("fa-IR")} به‌عنوان «حاضر» ثبت شوند؟`
+    );
+    if (!ok) return;
+
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setBulkSaving(true);
+
+    const payload = unmarkedRows.map((a) => ({
+      class_id: selectedClassId,
+      athlete_id: a.athlete_id,
+      session_number: sessionNumber,
+      status: "present" as const,
+      recorded_by: recordedBy,
+    }));
+
+    const { error } = await supabase
+      .from("attendance")
+      .upsert(payload, { onConflict: "class_id,athlete_id,session_number" });
+
+    setBulkSaving(false);
+
+    if (error) {
+      setErrorMsg("خطا در ثبت دسته‌جمعی حضور: " + error.message);
+      return;
+    }
+
+    setAttendanceMap((prev) => {
+      const next = { ...prev };
+      for (const a of unmarkedRows) {
+        next[a.athlete_id] = "present";
+      }
+      return next;
+    });
+    setShowOnlyUnmarked(false);
+    setInfoMsg(
+      `${unmarkedRows.length.toLocaleString("fa-IR")} بازیکن ثبت‌نشده با وضعیت «حاضر» ذخیره شدند.`
+    );
+  }
+
+  // مرحله ۱: انتخاب کلاس (وقتی هنوز کلاسی انتخاب نشده)
+  if (!selectedClass) {
+    return (
+      <div className="space-y-4">
+        <section className="rounded-2xl bg-white p-4 sm:p-5 shadow-sm border border-slate-200 space-y-3.5">
+          <div>
+            <h2 className="text-base font-black text-slate-900">
+              انتخاب کلاس برای شروع جلسه
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              ابتدا کلاس مورد نظر را لمس کنید تا فقط بازیکنان همان کلاس با دکمه‌های بزرگ نمایش داده شوند.
+            </p>
+          </div>
+
+          {coachClasses.length === 0 ? (
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs text-slate-600 text-center">
+              هنوز کلاسی به حساب مربیگری شما اختصاص داده نشده است.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {coachClasses.map((cls) => {
+                const count = briefing.filter((b) => b.class_id === cls.id).length;
+                return (
+                  <button
+                    key={cls.id}
+                    type="button"
+                    onClick={() => setSelectedClassId(cls.id)}
+                    className="min-h-[82px] rounded-2xl bg-slate-900 hover:bg-rose-900 active:scale-[0.99] text-white p-4 flex items-center justify-between gap-3 text-right shadow-sm transition"
+                  >
+                    <div className="space-y-1">
+                      <div className="text-sm sm:text-base font-black">
+                        {cls.title}
+                      </div>
+                      <div className="flex items-center gap-2 text-xs text-amber-300 font-bold">
+                        <span>کد {cls.class_code}</span>
+                        <span className="text-white/40">•</span>
+                        <span className="text-slate-200">
+                          {count.toLocaleString("fa-IR")} بازیکن
+                        </span>
+                      </div>
+                    </div>
+                    <ChevronLeft className="h-6 w-6 shrink-0 text-amber-300" />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* دسترسی‌های ثانویه به شکل جمع‌وجور و دور از شلوغی اصلی */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <Link
+            href="/dashboard/coach"
+            className="min-h-[56px] rounded-2xl bg-white hover:border-rose-300 border border-slate-200 px-4 py-3 flex items-center justify-between gap-2 text-slate-900 shadow-sm transition"
+          >
+            <div className="flex items-center gap-2.5">
+              <BookOpen className="h-5 w-5 text-rose-800 shrink-0" />
+              <span className="text-xs sm:text-sm font-extrabold">
+                ثبت محتوای جلسه و ارزیابی فنی
+              </span>
+            </div>
+            <ChevronLeft className="h-4 w-4 text-slate-400 shrink-0" />
+          </Link>
+
+          <Link
+            href="/dashboard/analytics"
+            className="min-h-[56px] rounded-2xl bg-white hover:border-rose-300 border border-slate-200 px-4 py-3 flex items-center justify-between gap-2 text-slate-900 shadow-sm transition"
+          >
+            <div className="flex items-center gap-2.5">
+              <BarChart3 className="h-5 w-5 text-slate-700 shrink-0" />
+              <span className="text-xs sm:text-sm font-extrabold">
+                تحلیل کلاس و تأیید تکالیف
+              </span>
+            </div>
+            <ChevronLeft className="h-4 w-4 text-slate-400 shrink-0" />
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // مرحله ۲: محیط خلوت و لمسی سر کلاس برای کلاس انتخاب‌شده
+  return (
+    <div className="space-y-3.5">
+      {/* نوار بالای کنترل کلاس و شماره جلسه */}
+      <section className="rounded-2xl bg-slate-900 text-white p-4 shadow-md space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-amber-300">
+              کد کلاس {selectedClass.class_code} •{" "}
+              {classAthletes.length.toLocaleString("fa-IR")} بازیکن
+            </div>
+            <h2 className="text-base sm:text-lg font-black truncate">
+              {selectedClass.title}
+            </h2>
+          </div>
+
+          {coachClasses.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setSelectedClassId("")}
+              className="min-h-[44px] shrink-0 inline-flex items-center gap-1 rounded-xl bg-white/15 hover:bg-white/25 px-3.5 text-xs font-black text-white transition"
+            >
+              <ChevronRight className="h-4 w-4" />
+              <span>تغییر کلاس</span>
+            </button>
+          )}
+        </div>
+
+        {/* انتخابگر بزرگ شماره جلسه (۱ تا ۲۴) */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-label="جلسه قبلی"
+            disabled={sessionNumber <= 1}
+            onClick={() => setSessionNumber((s) => Math.max(1, s - 1))}
+            className="h-12 w-12 shrink-0 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-35 flex items-center justify-center transition"
+          >
+            <Minus className="h-5 w-5" />
+          </button>
+
+          <select
+            value={sessionNumber}
+            onChange={(e) => setSessionNumber(Number(e.target.value))}
+            className="h-12 flex-1 rounded-xl bg-white text-slate-900 text-center text-sm sm:text-base font-black outline-none"
+          >
+            {Array.from({ length: 24 }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>
+                جلسه {n.toLocaleString("fa-IR")} از ۲۴
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            aria-label="جلسه بعدی"
+            disabled={sessionNumber >= 24}
+            onClick={() => setSessionNumber((s) => Math.min(24, s + 1))}
+            className="h-12 w-12 shrink-0 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-35 flex items-center justify-center transition"
+          >
+            <Plus className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* دکمه مستقیم رفتن به صفحه ثبت سرفصل و ارزیابی همین کلاس و جلسه */}
+        <Link
+          href={`/dashboard/coach?classId=${selectedClass.id}&session=${sessionNumber}`}
+          className="min-h-[48px] w-full rounded-xl bg-rose-700 hover:bg-rose-600 text-white px-4 flex items-center justify-between gap-2 text-xs sm:text-sm font-black transition"
+        >
+          <span className="inline-flex items-center gap-2">
+            <BookOpen className="h-4 w-4 shrink-0 text-amber-300" />
+            <span>
+              ثبت محتوای جلسه {sessionNumber.toLocaleString("fa-IR")} و ارزیابی
+              فنی
+            </span>
+          </span>
+          <ChevronLeft className="h-5 w-5 shrink-0" />
+        </Link>
+      </section>
+
+      {/* آمار خلاصه + فیلتر سریع + ثبت حاضر دسته‌جمعی */}
+      <section className="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 space-y-3">
+        <div className="grid grid-cols-4 gap-2 text-center">
+          <div className="rounded-xl bg-emerald-50 border border-emerald-100 py-2">
+            <div className="text-base font-black text-emerald-700">
+              {stats.present.toLocaleString("fa-IR")}
+            </div>
+            <div className="text-[10px] font-bold text-emerald-800">حاضر</div>
+          </div>
+          <div className="rounded-xl bg-amber-50 border border-amber-100 py-2">
+            <div className="text-base font-black text-amber-700">
+              {stats.late.toLocaleString("fa-IR")}
+            </div>
+            <div className="text-[10px] font-bold text-amber-800">تأخیر</div>
+          </div>
+          <div className="rounded-xl bg-rose-50 border border-rose-100 py-2">
+            <div className="text-base font-black text-rose-700">
+              {stats.absent.toLocaleString("fa-IR")}
+            </div>
+            <div className="text-[10px] font-bold text-rose-800">غایب</div>
+          </div>
+          <div className="rounded-xl bg-slate-100 border border-slate-200 py-2">
+            <div className="text-base font-black text-slate-800">
+              {stats.unmarked.toLocaleString("fa-IR")}
+            </div>
+            <div className="text-[10px] font-bold text-slate-600">مانده</div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowOnlyUnmarked(false)}
+            className={`min-h-[44px] flex-1 rounded-xl text-xs font-black border transition ${
+              !showOnlyUnmarked
+                ? "bg-slate-900 text-white border-slate-900"
+                : "bg-slate-50 text-slate-700 border-slate-200"
+            }`}
+          >
+            همه ({classAthletes.length.toLocaleString("fa-IR")})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowOnlyUnmarked(true)}
+            className={`min-h-[44px] flex-1 rounded-xl text-xs font-black border transition ${
+              showOnlyUnmarked
+                ? "bg-slate-900 text-white border-slate-900"
+                : "bg-slate-50 text-slate-700 border-slate-200"
+            }`}
+          >
+            ثبت‌نشده ({stats.unmarked.toLocaleString("fa-IR")})
+          </button>
+
+          {stats.unmarked > 0 && (
+            <button
+              type="button"
+              disabled={bulkSaving || attendanceLoading}
+              onClick={handleMarkUnmarkedPresent}
+              className="min-h-[44px] w-full sm:w-auto sm:px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 transition"
+            >
+              {bulkSaving ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <UserCheck className="h-4 w-4" />
+              )}
+              <span>ثبت «حاضر» برای همهٔ ثبت‌نشده‌ها</span>
+            </button>
+          )}
+        </div>
+      </section>
+
+      {errorMsg && (
+        <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs font-bold text-rose-800 flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {infoMsg && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs font-bold text-emerald-800 flex items-center gap-2">
+          <Check className="h-4 w-4 shrink-0" />
+          <span>{infoMsg}</span>
+        </div>
+      )}
+
+      {/* لیست خلوت بازیکنان با دکمه‌های لمسی بزرگ */}
+      {attendanceLoading ? (
+        <div className="rounded-2xl bg-white border border-slate-200 py-10 flex items-center justify-center gap-2 text-xs font-bold text-slate-500">
+          <Loader2 className="h-5 w-5 animate-spin" />
+          <span>در حال بارگذاری لیست حضوروغیاب جلسه...</span>
+        </div>
+      ) : classAthletes.length === 0 ? (
+        <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center text-xs font-bold text-slate-500">
+          هنوز ورزشکاری در این کلاس ثبت نشده است.
+        </div>
+      ) : visibleAthletes.length === 0 ? (
+        <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-5 text-center space-y-2">
+          <div className="text-sm font-black text-emerald-900">
+            حضوروغیاب همهٔ بازیکنان این جلسه ثبت شده است.
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowOnlyUnmarked(false)}
+            className="text-xs font-bold text-emerald-800 underline"
+          >
+            نمایش دوبارهٔ همهٔ بازیکنان
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {visibleAthletes.map((row) => {
+            const currentStatus = attendanceMap[row.athlete_id];
+            const isSaving = savingId === row.athlete_id;
+
+            return (
+              <div
+                key={row.athlete_id}
+                className={`rounded-2xl bg-white p-3.5 border shadow-sm space-y-3 transition ${
+                  currentStatus === "present"
+                    ? "border-emerald-300"
+                    : currentStatus === "late"
+                    ? "border-amber-300"
+                    : currentStatus === "absent"
+                    ? "border-rose-300"
+                    : "border-slate-200"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenAthlete({
+                        id: row.athlete_id,
+                        name: row.full_name,
+                      })
+                    }
+                    className="flex items-center gap-3 min-w-0 text-right"
+                  >
+                    <PlayerAvatar
+                      name={row.full_name}
+                      avatarUrl={avatarsById[row.athlete_id]}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-sm sm:text-base font-black text-slate-900 truncate">
+                        {row.full_name}
+                      </div>
+                      {row.readiness_status !== "optimal" && (
+                        <span className="mt-0.5 inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                          <AlertCircle className="h-3 w-3 shrink-0" />
+                          <span>احتیاط فشار تمرینی</span>
+                        </span>
+                      )}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenAthlete({
+                        id: row.athlete_id,
+                        name: row.full_name,
+                      })
+                    }
+                    className="min-h-[42px] shrink-0 inline-flex items-center gap-1 rounded-xl bg-slate-100 hover:bg-slate-200 px-3 text-xs font-bold text-slate-700 transition"
+                  >
+                    <User className="h-3.5 w-3.5" />
+                    <span>پرونده</span>
+                  </button>
+                </div>
+
+                {/* سه دکمه لمسی بزرگ حضوروغیاب */}
+                <div className="grid grid-cols-3 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={isSaving || bulkSaving}
+                    onClick={() => handleSetAttendance(row, "present")}
+                    className={`min-h-[54px] rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 border transition active:scale-[0.98] disabled:opacity-60 ${
+                      currentStatus === "present"
+                        ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                        : "bg-emerald-50/70 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                    }`}
+                  >
+                    {isSaving && currentStatus !== "present" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Check className="h-4 w-4 shrink-0" />
+                    )}
+                    <span>حاضر</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isSaving || bulkSaving}
+                    onClick={() => handleSetAttendance(row, "late")}
+                    className={`min-h-[54px] rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 border transition active:scale-[0.98] disabled:opacity-60 ${
+                      currentStatus === "late"
+                        ? "bg-amber-500 text-white border-amber-500 shadow-sm"
+                        : "bg-amber-50/70 text-amber-800 border-amber-200 hover:bg-amber-100"
+                    }`}
+                  >
+                    <Clock className="h-4 w-4 shrink-0" />
+                    <span>تأخیر</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isSaving || bulkSaving}
+                    onClick={() => handleSetAttendance(row, "absent")}
+                    className={`min-h-[54px] rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 border transition active:scale-[0.98] disabled:opacity-60 ${
+                      currentStatus === "absent"
+                        ? "bg-rose-600 text-white border-rose-600 shadow-sm"
+                        : "bg-rose-50/70 text-rose-800 border-rose-200 hover:bg-rose-100"
+                    }`}
+                  >
+                    <X className="h-4 w-4 shrink-0" />
+                    <span>غایب</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* لینک ثانویه تحلیل کلاس پایین صفحه تا تمرکز سر کلاس حفظ شود */}
+      <Link
+        href="/dashboard/analytics"
+        className="min-h-[50px] rounded-2xl bg-white border border-slate-200 hover:border-rose-300 px-4 flex items-center justify-between text-xs font-extrabold text-slate-700 transition"
+      >
+        <span className="inline-flex items-center gap-2">
+          <BarChart3 className="h-4 w-4 text-rose-800" />
+          <span>گزارش تحلیلی کلاس و تأیید تکالیف</span>
+        </span>
+        <ChevronLeft className="h-4 w-4 text-slate-400" />
+      </Link>
+    </div>
+  );
+}
