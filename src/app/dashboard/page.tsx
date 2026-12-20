@@ -1,5 +1,6 @@
 "use client";
 
+import CoachCourtPanel, { CoachClassItem } from "@/components/CoachCourtPanel";
 import AthleteInsuranceCard from "@/components/AthleteInsuranceCard";
 import TuitionCardInfoBox from "@/components/TuitionCardInfoBox";
 import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
