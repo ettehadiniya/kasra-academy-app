@@ -1,5 +1,6 @@
 "use client";
 
+import TuitionCardInfoBox from "@/components/TuitionCardInfoBox";
 import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
 import AthleteCurriculumView from "@/components/AthleteCurriculumView";
 import AdminProfileModulesControl from "@/components/AdminProfileModulesControl";
@@ -1431,6 +1432,11 @@ export default function DashboardPage() {
 
                   {/* پرداخت و ثبت رسید شهریه توسط والدین */}
                   <ParentTuitionPaymentBox
+                    athleteId={child.athlete_id}
+                    parentId={user.id}
+                    remainingTuition={child.remaining_tuition}
+                    onSuccess={() => loadRoleData(user)}
+                  />
                     athleteId={child.athlete_id}
                     parentId={user.id}
                     remainingTuition={child.remaining_tuition}
