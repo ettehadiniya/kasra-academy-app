@@ -12,9 +12,27 @@ interface AthleteRow {
 
 type AttendanceStatus = "present" | "late" | "absent";
 type SkillKey = "dribble" | "shoot" | "footwork" | "defense";
+type EvalPeriod = "baseline" | "midterm" | "final";
 
 const CLASS_CODES = ["541", "542", "543", "544", "545", "546"] as const;
 const WINTER_1405_TERM_ID = "0a446fac-ab7e-47c0-b21e-38a62aab3226";
+
+// UUIDهای واقعی جدول classes برای ترم زمستان ۱۴۰۵ را جایگزین کنید
+const CLASS_ID_MAP: Record<string, string> = {
+  "541": "",
+  "542": "",
+  "543": "",
+  "544": "",
+  "545": "",
+  "546": "",
+};
+
+const CURRICULUM_ITEM_MAP: Record<SkillKey, string> = {
+  dribble: "9f0ad41b-4484-4d80-885a-6a0ef3f5fee8",
+  shoot: "5ea9a5d3-a5b4-4ac7-a7b1-95b6c6007f0d",
+  footwork: "8ccd0b12-6b26-44fb-90b0-96f6f998853e",
+  defense: "4fba84c3-c1f5-4de0-9083-2676fdf86696",
+};
 
 const SKILLS: ReadonlyArray<{ key: SkillKey; label: string }> = [
   { key: "dribble", label: "دریبل" },
@@ -31,6 +49,12 @@ function normalizeDigits(value?: string | null): string {
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
 }
 
+function toEvalPeriod(sessionNumber: number): EvalPeriod {
+  if (sessionNumber <= 4) return "baseline";
+  if (sessionNumber <= 16) return "midterm";
+  return "final";
+}
+
 export default function CoachQuickWorkspace() {
   const [selectedClass, setSelectedClass] = useState<string>("541");
   const [sessionNumber, setSessionNumber] = useState<number>(1);
@@ -43,6 +67,9 @@ export default function CoachQuickWorkspace() {
     text: string;
     type: "ok" | "err";
   } | null>(null);
+
+  const evalPeriod = useMemo(() => toEvalPeriod(sessionNumber), [sessionNumber]);
+  const selectedClassId = CLASS_ID_MAP[selectedClass] || "";
 
   function showToast(text: string, type: "ok" | "err" = "ok") {
     setToast({ text, type });
@@ -80,18 +107,24 @@ export default function CoachQuickWorkspace() {
     let active = true;
 
     async function loadSessionData() {
-      const [attRes, skillRes] = await Promise.all([
-        supabase
-          .from("attendance")
-          .select("athlete_id, status")
-          .eq("session_number", sessionNumber),
-        supabase
-          .from("athlete_curriculum_assessments")
-          .select("athlete_id, skill_key, score")
-          .eq("session_number", sessionNumber)
-          .eq("term_id", WINTER_1405_TERM_ID),
-      ]);
+      const itemIds = Object.values(CURRICULUM_ITEM_MAP).filter(Boolean);
 
+      const attPromise = supabase
+        .from("attendance")
+        .select("athlete_id, status")
+        .eq("session_number", sessionNumber);
+
+      const skillPromise =
+        selectedClassId && itemIds.length > 0
+          ? supabase
+              .from("athlete_curriculum_assessments")
+              .select("athlete_id, curriculum_item_id, mastery_score")
+              .eq("class_id", selectedClassId)
+              .eq("eval_period", evalPeriod)
+              .in("curriculum_item_id", itemIds)
+          : Promise.resolve({ data: [], error: null });
+
+      const [attRes, skillRes] = await Promise.all([attPromise, skillPromise]);
       if (!active) return;
 
       if (attRes.data) {
@@ -105,24 +138,33 @@ export default function CoachQuickWorkspace() {
         setAttendanceMap(nextAtt);
       }
 
+      const reverseItemMap = new Map<string, SkillKey>();
+      (Object.keys(CURRICULUM_ITEM_MAP) as SkillKey[]).forEach((k) => {
+        const id = CURRICULUM_ITEM_MAP[k];
+        if (id) reverseItemMap.set(id, k);
+      });
+
+      const nextSkills: Record<string, number> = {};
       if (skillRes.data) {
-        const nextSkills: Record<string, number> = {};
         for (const row of skillRes.data as Array<{
           athlete_id: string;
-          skill_key: string;
-          score: number;
+          curriculum_item_id: string;
+          mastery_score: number;
         }>) {
-          nextSkills[`${row.athlete_id}-${row.skill_key}`] = row.score;
+          const skillKey = reverseItemMap.get(row.curriculum_item_id);
+          if (skillKey) {
+            nextSkills[`${row.athlete_id}-${skillKey}`] = row.mastery_score;
+          }
         }
-        setSkillScores(nextSkills);
       }
+      setSkillScores(nextSkills);
     }
 
     loadSessionData();
     return () => {
       active = false;
     };
-  }, [sessionNumber]);
+  }, [sessionNumber, evalPeriod, selectedClassId]);
 
   async function markAttendance(athleteId: string, status: AttendanceStatus) {
     const prevStatus = attendanceMap[athleteId];
@@ -133,6 +175,7 @@ export default function CoachQuickWorkspace() {
         athlete_id: athleteId,
         session_number: sessionNumber,
         class_code: selectedClass,
+        term_id: WINTER_1405_TERM_ID,
         status,
       },
       { onConflict: "athlete_id,session_number" }
@@ -157,24 +200,35 @@ export default function CoachQuickWorkspace() {
     skillKey: SkillKey,
     nextVal: number
   ) {
+    const curriculumItemId = CURRICULUM_ITEM_MAP[skillKey];
+    if (!selectedClassId || !curriculumItemId) {
+      showToast("UUID کلاس تنظیم نشده است", "err");
+      return;
+    }
+
+    const clampedScore = Math.min(4, Math.max(1, nextVal));
     const compositeKey = `${athleteId}-${skillKey}`;
     const prevVal = skillScores[compositeKey];
 
-    setSkillScores((prev) => ({ ...prev, [compositeKey]: nextVal }));
+    setSkillScores((prev) => ({ ...prev, [compositeKey]: clampedScore }));
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
     const { error } = await supabase
       .from("athlete_curriculum_assessments")
       .upsert(
         {
           athlete_id: athleteId,
-          class_code: selectedClass,
-          term_id: WINTER_1405_TERM_ID,
-          session_number: sessionNumber,
-          skill_key: skillKey,
-          score: nextVal,
-          max_score: 5,
+          class_id: selectedClassId,
+          curriculum_item_id: curriculumItemId,
+          coach_id: user?.id ?? null,
+          eval_period: evalPeriod,
+          mastery_score: clampedScore,
+          eval_date: new Date().toISOString().slice(0, 10),
         },
-        { onConflict: "athlete_id,term_id,session_number,skill_key" }
+        { onConflict: "athlete_id,class_id,curriculum_item_id,eval_period" }
       );
 
     if (error) {
@@ -219,7 +273,9 @@ export default function CoachQuickWorkspace() {
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-xs font-bold text-amber-300">جلسه:</span>
+          <span className="text-xs font-bold text-amber-300">
+            جلسه ({evalPeriod}):
+          </span>
           <select
             value={sessionNumber}
             onChange={(e) => setSessionNumber(Number(e.target.value))}
@@ -303,7 +359,7 @@ export default function CoachQuickWorkspace() {
               <div className="grid grid-cols-4 gap-1.5 pt-1 border-t border-slate-100">
                 {SKILLS.map((sk) => {
                   const currentVal = skillScores[`${ath.id}-${sk.key}`] || 0;
-                  const nextVal = currentVal >= 5 ? 1 : currentVal + 1;
+                  const nextVal = currentVal >= 4 ? 1 : currentVal + 1;
                   return (
                     <button
                       key={sk.key}
@@ -315,7 +371,7 @@ export default function CoachQuickWorkspace() {
                         {sk.label}
                       </div>
                       <div className="text-xs font-black text-[#262B30]">
-                        {currentVal > 0 ? `${currentVal}/۵` : "—"}
+                        {currentVal > 0 ? `${currentVal}/۴` : "—"}
                       </div>
                     </button>
                   );
