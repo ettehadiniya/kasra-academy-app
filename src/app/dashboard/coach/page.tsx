@@ -651,59 +651,47 @@ export default function CoachPanelPage() {
     if (!ok) return;
 
     setBulkSavingAttendance(true);
-    let successCount = 0;
-    let failCount = 0;
-    const succeededIds: string[] = [];
-
-    const results = await Promise.allSettled(
-      unmarkedAthletes.map(async (ath) => {
-        const res = await fetch("/api/coach/session-records", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "attendance",
-            actorProfileId: coachId,
-            class_id: selectedClassId,
+    try {
+      const res = await fetch("/api/coach/session-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "attendance_bulk",
+          actorProfileId: coachId,
+          class_id: selectedClassId,
+          session_number: sessionNumber,
+          records: unmarkedAthletes.map((ath) => ({
             athlete_id: ath.id,
-            session_number: sessionNumber,
             status: "present",
-          }),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return ath.id;
-      })
-    );
+          })),
+        }),
+      });
 
-    for (const r of results) {
-      if (r.status === "fulfilled") {
-        successCount += 1;
-        succeededIds.push(r.value);
-      } else {
-        failCount += 1;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || `خطا در ثبت گروهی حضوروغیاب (کد ${res.status})`);
       }
-    }
 
-    if (succeededIds.length > 0) {
+      const savedIds: string[] = Array.isArray(data?.savedAthleteIds)
+        ? data.savedAthleteIds
+        : unmarkedAthletes.map((a) => a.id);
+
       setAttendanceMap((prev) => {
         const next = { ...prev };
-        for (const id of succeededIds) next[id] = "present";
+        for (const id of savedIds) next[id] = "present";
         return next;
       });
-    }
-
-    setBulkSavingAttendance(false);
-    setShowOnlyUnmarked(false);
-
-    if (failCount === 0) {
+      setShowOnlyUnmarked(false);
       showToast(
         "success",
-        `${successCount.toLocaleString("fa-IR")} بازیکن ثبت‌نشده با وضعیت «حاضر» ذخیره شدند.`
+        `${savedIds.length.toLocaleString("fa-IR")} بازیکن ثبت‌نشده با وضعیت «حاضر» ذخیره شدند.`
       );
-    } else {
-      showToast(
-        "error",
-        `${successCount.toLocaleString("fa-IR")} نفر ثبت شدند و ${failCount.toLocaleString("fa-IR")} نفر ناموفق بود.`
-      );
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "خطا در ثبت گروهی حضوروغیاب.";
+      showToast("error", msg);
+    } finally {
+      setBulkSavingAttendance(false);
     }
   }
 
