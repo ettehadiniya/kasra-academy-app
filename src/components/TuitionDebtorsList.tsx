@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import TuitionReminderButtons from "@/components/TuitionReminderButtons";
 import {
   Wallet,
   AlertCircle,
@@ -11,27 +12,47 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-interface TuitionRow {
+interface DebtorEnrollmentRow {
   id: string;
-  athlete_id: string | null;
-  athlete_name: string | null;
-  class_code: string | null;
-  amount_due: number | null;
-  amount_paid: number | null;
-  status: string | null;
-  due_date_jalali: string | null;
+  athlete_id: string;
+  class_id: string;
+  tuition_amount: number | null;
+  discount_amount: number | null;
+  paid_amount: number | null;
+  payment_status: string | null;
+  enrollment_status: string | null;
+  profiles?:
+    | {
+        id: string;
+        full_name: string | null;
+        phone: string | null;
+        parent_id: string | null;
+      }
+    | Array<{
+        id: string;
+        full_name: string | null;
+        phone: string | null;
+        parent_id: string | null;
+      }>
+    | null;
+  classes?:
+    | { class_code: string | null; title: string | null }
+    | Array<{ class_code: string | null; title: string | null }>
+    | null;
 }
 
-interface ProfileAthlete {
-  id: string;
-  full_name: string | null;
-  class_code?: string | null;
-  phone?: string | null;
+function isRealPhone(phone?: string | null): boolean {
+  if (!phone) return false;
+  const cleaned = phone
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/[^0-9]/g, "");
+  return cleaned.length >= 10 && !phone.startsWith("pending-");
 }
 
 export default function TuitionDebtorsList() {
-  const [rows, setRows] = useState<TuitionRow[]>([]);
-  const [profilesMap, setProfilesMap] = useState<Record<string, ProfileAthlete>>({});
+  const [rows, setRows] = useState<DebtorEnrollmentRow[]>([]);
+  const [parentPhones, setParentPhones] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [settlingId, setSettlingId] = useState<string | null>(null);
@@ -40,26 +61,33 @@ export default function TuitionDebtorsList() {
   async function loadDebtors() {
     setLoading(true);
     try {
-      const [tuitionRes, profRes] = await Promise.all([
+      const [enrRes, parRes] = await Promise.all([
         supabase
-          .from("tuition_records")
+          .from("enrollments")
           .select(
-            "id, athlete_id, athlete_name, class_code, amount_due, amount_paid, status, due_date_jalali"
+            "id, athlete_id, class_id, tuition_amount, discount_amount, paid_amount, payment_status, enrollment_status, profiles:athlete_id(id, full_name, phone, parent_id), classes:class_id(class_code, title)"
           )
-          .order("id", { ascending: false }),
-        supabase.from("profiles").select("id, full_name, class_code, phone"),
+          .in("enrollment_status", ["active", "pending_approval"])
+          .order("enrolled_at", { ascending: false }),
+        supabase
+          .from("profiles")
+          .select("id, phone")
+          .eq("role", "parent")
+          .eq("is_active", true),
       ]);
 
-      const pMap: Record<string, ProfileAthlete> = {};
-      if (!profRes.error && profRes.data) {
-        for (const p of profRes.data as ProfileAthlete[]) {
-          pMap[p.id] = p;
+      const pPhoneMap: Record<string, string> = {};
+      if (!parRes.error && parRes.data) {
+        for (const p of parRes.data as { id: string; phone: string | null }[]) {
+          if (isRealPhone(p.phone)) {
+            pPhoneMap[p.id] = p.phone!;
+          }
         }
       }
-      setProfilesMap(pMap);
+      setParentPhones(pPhoneMap);
 
-      if (!tuitionRes.error && tuitionRes.data) {
-        setRows(tuitionRes.data as TuitionRow[]);
+      if (!enrRes.error && enrRes.data) {
+        setRows(enrRes.data as DebtorEnrollmentRow[]);
       } else {
         setRows([]);
       }
@@ -74,63 +102,86 @@ export default function TuitionDebtorsList() {
 
   const debtors = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+
     return rows
       .map((r) => {
-        const prof = r.athlete_id ? profilesMap[r.athlete_id] : undefined;
-        const name = r.athlete_name || prof?.full_name || "ورزشکار بدون نام";
-        const clsCode = r.class_code || prof?.class_code || "—";
-        const phone = prof?.phone || "";
-        const due = Number(r.amount_due || 0);
-        const paid = Number(r.amount_paid || 0);
-        const remaining = Math.max(0, due - paid);
+        const prof = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
+        const cls = Array.isArray(r.classes) ? r.classes[0] : r.classes;
+        const name = prof?.full_name || "ورزشکار بدون نام";
+        const clsCode = cls?.class_code || "—";
+        const clsTitle = cls?.title || "";
+        const phone =
+          (prof?.parent_id && parentPhones[prof.parent_id]) ||
+          (isRealPhone(prof?.phone) ? prof!.phone! : "");
+
+        const netFee = Math.max(
+          0,
+          Number(r.tuition_amount || 0) - Number(r.discount_amount || 0)
+        );
+        const paid = Number(r.paid_amount || 0);
+        const remaining = Math.max(0, netFee - paid);
+
         return {
           ...r,
           displayName: name,
           displayClassCode: clsCode,
+          displayClassTitle: clsTitle,
           phone,
+          netFee,
+          paid,
           remaining,
         };
       })
       .filter((item) => {
-        const isUnpaid =
-          item.remaining > 0 ||
-          item.status === "unpaid" ||
-          item.status === "partial" ||
-          item.status === "overdue";
-        if (!isUnpaid) return false;
+        const isExemptOrPaid =
+          item.payment_status === "exempt" ||
+          item.payment_status === "refunded" ||
+          (item.payment_status === "paid" && item.remaining === 0);
+        if (isExemptOrPaid) return false;
+        if (item.remaining <= 0 && item.payment_status !== "pending") return false;
         if (!q) return true;
         return (
           item.displayName.toLowerCase().includes(q) ||
           item.displayClassCode.toLowerCase().includes(q) ||
+          item.displayClassTitle.toLowerCase().includes(q) ||
           item.phone.toLowerCase().includes(q)
         );
       });
-  }, [rows, profilesMap, searchQuery]);
+  }, [rows, parentPhones, searchQuery]);
 
   const totalRemaining = useMemo(
     () => debtors.reduce((sum, d) => sum + d.remaining, 0),
     [debtors]
   );
 
-  async function handleMarkSettled(row: {
+  async function handleMarkSettled(item: {
     id: string;
-    amount_due: number | null;
-    remaining: number;
+    netFee: number;
+    displayName: string;
   }) {
-    setSettlingId(row.id);
+    const ok = window.confirm(
+      `آیا تسویه کامل شهریه «${item.displayName}» ثبت شود؟`
+    );
+    if (!ok) return;
+
+    setSettlingId(item.id);
     setFeedback(null);
-    const targetPaid = Number(row.amount_due || row.remaining || 0);
+
     const { error } = await supabase
-      .from("tuition_records")
+      .from("enrollments")
       .update({
-        amount_paid: targetPaid,
-        status: "paid",
+        paid_amount: item.netFee,
+        payment_status: "paid",
+        enrollment_status: "active",
+        updated_at: new Date().toISOString(),
       })
-      .eq("id", row.id);
+      .eq("id", item.id);
 
     if (!error) {
-      setFeedback("وضعیت تسویه شهریه با موفقیت ثبت شد.");
+      setFeedback(`تسویه کامل شهریه «${item.displayName}» در سیستم ثبت شد.`);
       await loadDebtors();
+    } else {
+      setFeedback("خطا در ثبت تسویه: " + error.message);
     }
     setSettlingId(null);
   }
@@ -140,7 +191,6 @@ export default function TuitionDebtorsList() {
       dir="rtl"
       className="rounded-3xl bg-white p-5 border border-slate-200 shadow-sm space-y-4"
     >
-      {/* هدر بخش بدهکاران شهریه */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
         <div className="flex items-center gap-2.5">
           <div className="h-10 w-10 rounded-2xl bg-[#262B30] text-amber-300 flex items-center justify-center shrink-0">
@@ -151,7 +201,7 @@ export default function TuitionDebtorsList() {
               لیست بدهکاران و وضعیت شهریه
             </h3>
             <p className="text-[11px] text-slate-500">
-              {debtors.length} پرونده دارای مانده یا معوقه
+              {debtors.length.toLocaleString("fa-IR")} ثبت‌نام دارای مانده شهریه
             </p>
           </div>
         </div>
@@ -178,7 +228,6 @@ export default function TuitionDebtorsList() {
         </div>
       )}
 
-      {/* جست‌وجو */}
       <div className="relative">
         <Search className="h-4 w-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
         <input
@@ -190,7 +239,6 @@ export default function TuitionDebtorsList() {
         />
       </div>
 
-      {/* لیست بدهکاران */}
       {loading ? (
         <div className="rounded-2xl bg-slate-50 p-5 text-center text-xs font-bold text-slate-500">
           در حال بارگذاری لیست شهریه...
@@ -200,7 +248,7 @@ export default function TuitionDebtorsList() {
           موردی با مانده شهریه ثبت نشده است.
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="space-y-2.5 max-h-96 overflow-y-auto">
           {debtors.map((item) => (
             <div
               key={item.id}
@@ -214,9 +262,9 @@ export default function TuitionDebtorsList() {
                   <span className="rounded-md bg-[#262B30] text-amber-300 px-2 py-0.5 text-[10px] font-black">
                     کد {item.displayClassCode}
                   </span>
-                  {item.due_date_jalali && (
-                    <span className="rounded-md bg-amber-100 text-amber-900 px-2 py-0.5 text-[10px] font-bold">
-                      سررسید: {item.due_date_jalali}
+                  {item.paid > 0 && (
+                    <span className="rounded-md bg-sky-100 text-sky-900 px-2 py-0.5 text-[10px] font-bold">
+                      پرداختی: {item.paid.toLocaleString("fa-IR")} تومان
                     </span>
                   )}
                 </div>
@@ -232,20 +280,27 @@ export default function TuitionDebtorsList() {
                       className="inline-flex items-center gap-1 text-[#262B30] hover:text-[#E12626]"
                     >
                       <PhoneCall className="h-3.5 w-3.5" />
-                      <span>{item.phone}</span>
+                      <span dir="ltr">{item.phone}</span>
                     </a>
                   )}
                 </div>
               </div>
 
-              <button
-                type="button"
-                disabled={settlingId === item.id}
-                onClick={() => handleMarkSettled(item)}
-                className="shrink-0 rounded-xl bg-[#262B30] hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-black transition disabled:opacity-50"
-              >
-                {settlingId === item.id ? "در حال ثبت..." : "ثبت تسویه کامل"}
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <TuitionReminderButtons
+                  athleteName={item.displayName}
+                  phone={item.phone}
+                  remainingAmount={item.remaining}
+                />
+                <button
+                  type="button"
+                  disabled={settlingId === item.id}
+                  onClick={() => handleMarkSettled(item)}
+                  className="rounded-lg bg-[#262B30] hover:bg-emerald-700 text-white px-3 py-1.5 text-[11px] font-black transition disabled:opacity-50"
+                >
+                  {settlingId === item.id ? "در حال ثبت..." : "ثبت تسویه کامل"}
+                </button>
+              </div>
             </div>
           ))}
         </div>
