@@ -176,7 +176,7 @@ export default function AthleteReportCard({
             .order("recorded_at", { ascending: false })
             .limit(8),
           supabase
-            .from("fitness_records")
+            .from("athlete_fitness_results")
             .select("*")
             .eq("athlete_id", athleteId)
             .order("created_at", { ascending: false })
