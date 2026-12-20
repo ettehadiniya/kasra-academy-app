@@ -21,6 +21,8 @@ import {
   Award,
   Megaphone,
   Lock,
+  ExternalLink,
+  BookOpen,
 } from "lucide-react";
 
 interface BannerSlide {
@@ -31,6 +33,14 @@ interface BannerSlide {
   ctaText: string;
   ctaAction: "register" | "classes" | "stars";
   gradient: string;
+}
+
+interface PromoBannerCard {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  image_url: string;
+  link_url: string | null;
 }
 
 interface ClassItem {
@@ -46,6 +56,30 @@ interface CoachItem {
   specialty: string;
   initials: string;
   avatarUrl?: string | null;
+}
+
+interface TopXpAthlete {
+  athlete_id: string;
+  full_name: string;
+  avatar_url: string | null;
+  total_xp: number;
+}
+
+interface PublicPodcast {
+  id: string;
+  title: string;
+  category: string;
+  description: string | null;
+  audio_url: string;
+  duration_label: string | null;
+}
+
+interface PublicResource {
+  id: string;
+  title: string;
+  category: string;
+  summary: string | null;
+  content_url: string | null;
 }
 
 interface SiteSettings {
@@ -99,7 +133,7 @@ const DEFAULT_BANNERS: BannerSlide[] = [
     badge: "لیگ امتیازات و تالار ستارگان",
     title: "کسب امتیاز XP در هر جلسه و ارتقا به سطوح بالاتر",
     subtitle:
-      "پاداش حضور منظم، انجام تمرین‌های خانگی و قبولی در آزمون‌های استاندارد ",
+      "پاداش حضور منظم، انجام تمرین‌های خانگی و قبولی در آزمون‌های استاندارد",
     ctaText: "مشاهده تالار ستارگان XP",
     ctaAction: "stars",
     gradient: "from-[#1B1F23] via-[#262B30] to-[#B91C1C]",
@@ -117,13 +151,13 @@ const DEFAULT_CLASSES: ClassItem[] = [
 
 const DEFAULT_COACHES: CoachItem[] = [
   {
-    name: " مجتبی اتحادی‌نیا",
+    name: "مجتبی اتحادی‌نیا",
     role: "سرمربی و مدیر فنی آکادمی (مربی درجه ۱ فدراسیون)",
     specialty: "طراحی تمرینات مهارت فردی",
     initials: "ا",
   },
   {
-    name: "علی اسداللهی ",
+    name: "علی اسداللهی",
     role: "مدیر اجرایی و مسئول پایش رشد و آزمون‌های استاندارد",
     specialty: "ارزیابی ۵ سطح مهارتی، بدنسازی پایه",
     initials: "ا",
@@ -131,7 +165,7 @@ const DEFAULT_COACHES: CoachItem[] = [
   {
     name: "سید مهدی حسینی",
     role: "تمرین دهنده سطوح پایه",
-    specialty: "آموزش اصولی دریبل، پاس، شوت فرم ",
+    specialty: "آموزش اصولی دریبل، پاس، شوت فرم",
     initials: "ح",
   },
 ];
@@ -177,10 +211,25 @@ function safeInitial(value?: string | null, fallback = "ک"): string {
   return trimmed.length > 0 ? trimmed.charAt(0) : fallback;
 }
 
+function normalizeDigits(input: string): string {
+  return input
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
+    .trim();
+}
+
+function isDirectAudioUrl(url: string): boolean {
+  return /\.(mp3|m4a|wav|ogg|aac)(\?.*)?$/i.test(url) || url.includes("/storage/v1/object/public/podcasts/");
+}
+
 export default function HomePage() {
   const [banners, setBanners] = useState<BannerSlide[]>(DEFAULT_BANNERS);
+  const [promoCards, setPromoCards] = useState<PromoBannerCard[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>(DEFAULT_CLASSES);
   const [coaches, setCoaches] = useState<CoachItem[]>(DEFAULT_COACHES);
+  const [topXp, setTopXp] = useState<TopXpAthlete[]>([]);
+  const [podcasts, setPodcasts] = useState<PublicPodcast[]>([]);
+  const [resources, setResources] = useState<PublicResource[]>([]);
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SETTINGS);
 
   const [activeSlide, setActiveSlide] = useState(0);
@@ -202,6 +251,8 @@ export default function HomePage() {
     birth_year: "",
     preferred_code: "۵۳۱",
   });
+  const [regSubmitting, setRegSubmitting] = useState(false);
+  const [regError, setRegError] = useState<string | null>(null);
   const [regDone, setRegDone] = useState(false);
 
   useEffect(() => {
@@ -209,7 +260,17 @@ export default function HomePage() {
 
     async function loadDynamicSiteData() {
       try {
-        const [bRes, cRes, coRes, acadRes, siteRes] = await Promise.all([
+        const [
+          bRes,
+          cRes,
+          coRes,
+          acadRes,
+          siteRes,
+          xpRes,
+          podRes,
+          resRes,
+          promoRes,
+        ] = await Promise.all([
           supabase
             .from("home_banners")
             .select("id, badge, title, subtitle, cta_text, cta_action, gradient, is_active")
@@ -227,6 +288,29 @@ export default function HomePage() {
             .order("sort_order", { ascending: true }),
           supabase.from("academy_settings").select("*").eq("id", 1).maybeSingle(),
           supabase.from("site_settings").select("*").eq("id", 1).maybeSingle(),
+          supabase
+            .from("top_xp_athletes_view")
+            .select("athlete_id, full_name, avatar_url, total_xp")
+            .limit(10),
+          supabase
+            .from("educational_podcasts")
+            .select("id, title, category, description, audio_url, duration_label")
+            .eq("is_active", true)
+            .order("created_at", { ascending: false })
+            .limit(12),
+          supabase
+            .from("resources")
+            .select("id, title, category, summary, content_url")
+            .eq("is_active", true)
+            .order("created_at", { ascending: false })
+            .limit(12),
+          supabase
+            .from("banners")
+            .select("id, title, subtitle, image_url, link_url")
+            .eq("is_active", true)
+            .order("sort_order", { ascending: true })
+            .order("created_at", { ascending: false })
+            .limit(4),
         ]);
 
         if (!mounted) return;
@@ -277,6 +361,19 @@ export default function HomePage() {
           }
         }
 
+        if (!xpRes.error && Array.isArray(xpRes.data)) {
+          setTopXp(xpRes.data as TopXpAthlete[]);
+        }
+        if (!podRes.error && Array.isArray(podRes.data)) {
+          setPodcasts(podRes.data as PublicPodcast[]);
+        }
+        if (!resRes.error && Array.isArray(resRes.data)) {
+          setResources(resRes.data as PublicResource[]);
+        }
+        if (!promoRes.error && Array.isArray(promoRes.data)) {
+          setPromoCards(promoRes.data as PromoBannerCard[]);
+        }
+
         const acad = !acadRes.error ? acadRes.data : null;
         const site = !siteRes.error ? siteRes.data : null;
 
@@ -323,7 +420,7 @@ export default function HomePage() {
           });
         }
       } catch {
-        // در صورت خطای شبکه یا دسترسی، مقادیر پیش‌فرض حفظ می‌شوند
+        // در صورت خطای شبکه، مقادیر پیش‌فرض حفظ می‌شوند
       }
     }
 
@@ -350,6 +447,7 @@ export default function HomePage() {
         return;
       }
       setRegDone(false);
+      setRegError(null);
     }
     setActiveModal(action);
   }
@@ -359,7 +457,7 @@ export default function HomePage() {
     if (!cardCodeInput.trim()) return;
     setVerifying(true);
     setVerifyResult(null);
-    const cleaned = cardCodeInput.trim().toUpperCase();
+    const cleaned = normalizeDigits(cardCodeInput).toUpperCase();
     const { data } = await supabase
       .from("profiles")
       .select("full_name, member_code, is_active")
@@ -379,16 +477,43 @@ export default function HomePage() {
     setVerifying(false);
   }
 
+  // ثبت مستقیم درخواست در placement_requests برای نمایش فوری در داشبورد مدیر
   async function handleQuickRegister(e: React.FormEvent) {
     e.preventDefault();
     if (!regForm.full_name.trim() || !regForm.phone.trim()) return;
-    await supabase.from("registrations").insert({
-      full_name: regForm.full_name.trim(),
-      phone: regForm.phone.trim(),
-      notes: `سال تولد: ${regForm.birth_year} | کد کلاس: ${regForm.preferred_code}`,
-      status: "pending",
+    setRegSubmitting(true);
+    setRegError(null);
+
+    const cleanPhone = normalizeDigits(regForm.phone).replace(/\s+/g, "");
+    const cleanBirthYear = normalizeDigits(regForm.birth_year);
+    const parsedYear = Number(cleanBirthYear);
+    const estimatedAge =
+      Number.isInteger(parsedYear) && parsedYear >= 1370 && parsedYear <= 1402
+        ? Math.max(4, Math.min(40, 1405 - parsedYear))
+        : null;
+
+    const { error } = await supabase.from("placement_requests").insert({
+      applicant_name: regForm.full_name.trim(),
+      parent_phone: cleanPhone,
+      age: estimatedAge,
+      experience_summary: `سال تولد: ${cleanBirthYear || "ثبت نشده"} | کد کلاس درخواستی: ${regForm.preferred_code}`,
+      status: "new",
     });
+
+    setRegSubmitting(false);
+
+    if (error) {
+      setRegError("خطا در ثبت درخواست. لطفاً مجدداً تلاش کنید.");
+      return;
+    }
+
     setRegDone(true);
+    setRegForm({
+      full_name: "",
+      phone: "",
+      birth_year: "",
+      preferred_code: classes[0]?.code || "۵۳۱",
+    });
   }
 
   const safeSlideIndex = activeSlide % activeBanners.length;
@@ -406,11 +531,12 @@ export default function HomePage() {
     safeSlideIndex === 0 && settings.hero_subtitle
       ? settings.hero_subtitle
       : currentBanner.subtitle;
-  const displayCtaText = !settings.registration_open && currentBanner.ctaAction === "register"
-    ? "ثبت‌نام موقتاً بسته است • تماس با مدیریت"
-    : safeSlideIndex === 0 && settings.hero_cta_text
-    ? settings.hero_cta_text
-    : currentBanner.ctaText;
+  const displayCtaText =
+    !settings.registration_open && currentBanner.ctaAction === "register"
+      ? "ثبت‌نام موقتاً بسته است • تماس با مدیریت"
+      : safeSlideIndex === 0 && settings.hero_cta_text
+      ? settings.hero_cta_text
+      : currentBanner.ctaText;
 
   return (
     <div dir="rtl" className="min-h-screen bg-[#F3F4F6] text-[#1F2429] flex flex-col">
@@ -422,7 +548,7 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* هدر اصلی — تنها محل دکمه ورود به پنل */}
+      {/* هدر اصلی */}
       <header className="sticky top-0 z-40 bg-[#262B30] text-white border-b-2 border-[#E12626] shadow-md">
         <div className="mx-auto max-w-6xl px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -476,7 +602,7 @@ export default function HomePage() {
       </header>
 
       <main className="mx-auto w-full max-w-6xl px-4 py-5 space-y-6 flex-1">
-        {/* اسلایدر بنرهای تبلیغاتی متحرک با پشتیبانی از عکس پس‌زمینه هدر */}
+        {/* اسلایدر بنرهای تبلیغاتی */}
         <section
           onMouseEnter={() => setIsPaused(true)}
           onMouseLeave={() => setIsPaused(false)}
@@ -642,7 +768,11 @@ export default function HomePage() {
                 <Headphones className="h-5 w-5" />
               </div>
               <div className="text-xs font-black text-[#262B30]">پادکست و منابع</div>
-              <div className="text-[11px] text-slate-500">آموزش عمومی</div>
+              <div className="text-[11px] text-slate-500">
+                {podcasts.length + resources.length > 0
+                  ? `${podcasts.length + resources.length} محتوای فعال`
+                  : "آموزش عمومی"}
+              </div>
             </button>
 
             <button
@@ -674,7 +804,51 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* بنر اطلاع‌رسانی میانی سامانه با پشتیبانی از عکس بنر */}
+        {/* بنرهای منتشرشده از بخش مدیریت محتوا (/dashboard/content) */}
+        {promoCards.length > 0 && (
+          <section className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {promoCards.map((card) => {
+              const inner = (
+                <div className="overflow-hidden rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow transition flex flex-col">
+                  <img
+                    src={card.image_url}
+                    alt={card.title}
+                    className="h-44 w-full object-cover"
+                  />
+                  <div className="p-3.5 space-y-1">
+                    <div className="text-xs font-black text-[#262B30]">
+                      {card.title}
+                    </div>
+                    {card.subtitle && (
+                      <p className="text-[11px] text-slate-600 leading-5">
+                        {card.subtitle}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+
+              return card.link_url ? (
+                <a
+                  key={card.id}
+                  href={card.link_url}
+                  target={card.link_url.startsWith("http") ? "_blank" : undefined}
+                  rel={
+                    card.link_url.startsWith("http")
+                      ? "noopener noreferrer"
+                      : undefined
+                  }
+                >
+                  {inner}
+                </a>
+              ) : (
+                <div key={card.id}>{inner}</div>
+              );
+            })}
+          </section>
+        )}
+
+        {/* بنر اطلاع‌رسانی میانی سامانه */}
         {settings.show_promo_banner && (
           <section className="relative overflow-hidden rounded-3xl bg-[#262B30] text-white p-5 sm:p-6 border-r-4 border-[#E12626] flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
             {settings.promo_banner_url && (
@@ -711,7 +885,7 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* بخش کادر فنی با آواتار */}
+        {/* بخش کادر فنی */}
         <section id="coaches" className="space-y-3">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-sm font-black text-[#262B30]">
@@ -821,7 +995,7 @@ export default function HomePage() {
       {/* پنجره بازشونده */}
       {activeModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4">
+          <div className="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-sm font-black text-[#262B30]">
                 {activeModal === "register" && "ثبت‌نام ترم زمستان و تعیین سطح"}
@@ -845,14 +1019,19 @@ export default function HomePage() {
                 <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-center space-y-2">
                   <CheckCircle2 className="h-8 w-8 text-emerald-600 mx-auto" />
                   <div className="text-xs font-black text-emerald-900">
-                    درخواست ثبت‌نام شما ثبت شد
+                    درخواست تعیین سطح شما با موفقیت ثبت شد
                   </div>
                   <p className="text-[11px] text-emerald-800">
-                    همکاران آکادمی کسری جهت هماهنگی جلسه تعیین سطح با شما تماس خواهند گرفت.
+                    درخواست شما مستقیماً به داشبورد مدیریت ارسال شد و جهت هماهنگی جلسه تعیین سطح با شما تماس می‌گیریم.
                   </p>
                 </div>
               ) : (
                 <form onSubmit={handleQuickRegister} className="space-y-3">
+                  {regError && (
+                    <div className="rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-xs font-bold text-rose-800">
+                      {regError}
+                    </div>
+                  )}
                   <input
                     type="text"
                     required
@@ -902,9 +1081,12 @@ export default function HomePage() {
                   </div>
                   <button
                     type="submit"
-                    className="w-full rounded-xl bg-[#E12626] hover:bg-red-700 text-white py-2.5 text-xs font-black"
+                    disabled={regSubmitting}
+                    className="w-full rounded-xl bg-[#E12626] hover:bg-red-700 text-white py-2.5 text-xs font-black disabled:opacity-60"
                   >
-                    ثبت درخواست و رزرو تعیین سطح
+                    {regSubmitting
+                      ? "در حال ثبت..."
+                      : "ثبت درخواست و رزرو تعیین سطح"}
                   </button>
                 </form>
               ))}
@@ -933,37 +1115,147 @@ export default function HomePage() {
             )}
 
             {activeModal === "stars" && (
-              <div className="space-y-2 text-xs text-slate-700">
+              <div className="space-y-3 text-xs text-slate-700">
                 <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 flex items-center gap-2 font-bold text-amber-950">
                   <Award className="h-5 w-5 text-amber-600 shrink-0" />
                   <span>
-                    رتبه‌بندی بر اساس حضور منظم، تمرین خانگی و نمرات آزمون استاندارد به‌روزرسانی می‌شود.
+                    رتبه‌بندی زنده بر اساس حضور منظم و تمرین‌های خانگی تأییدشده
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-500 leading-5">
-                  ورزشکاران با رسیدن به امتیازهای ۱۲۰، ۳۰۰ و ۶۰۰ XP نشان‌های ارتقای سطح دریافت می‌کنند.
-                </p>
+
+                {topXp.length === 0 ? (
+                  <p className="text-center text-[11px] text-slate-500 py-4">
+                    با ثبت اولین حضورغیاب و تمرین خانگی، جدول برترین‌های XP اینجا به‌روز می‌شود.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {topXp.map((ath, index) => (
+                      <div
+                        key={ath.athlete_id}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-black ${
+                              index === 0
+                                ? "bg-amber-400 text-slate-950"
+                                : index === 1
+                                ? "bg-slate-300 text-slate-900"
+                                : index === 2
+                                ? "bg-amber-700 text-white"
+                                : "bg-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {index + 1}
+                          </span>
+                          {ath.avatar_url ? (
+                            <img
+                              src={ath.avatar_url}
+                              alt={ath.full_name}
+                              className="h-8 w-8 rounded-full object-cover border border-slate-200"
+                            />
+                          ) : null}
+                          <span className="font-black text-slate-900">
+                            {ath.full_name}
+                          </span>
+                        </div>
+                        <span className="rounded-lg bg-slate-900 text-amber-300 px-2.5 py-1 text-[11px] font-black">
+                          {Number(ath.total_xp || 0).toLocaleString("fa-IR")} XP
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
             {activeModal === "podcast" && (
-              <div className="space-y-2.5 text-xs">
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                  <div className="font-black text-[#262B30]">
-                    اپیزود ۱: تغذیه و ریکاوری قبل و بعد از تمرین
+              <div className="space-y-4 text-xs">
+                <div className="space-y-2.5">
+                  <div className="font-black text-[#262B30] flex items-center gap-1.5">
+                    <Headphones className="h-4 w-4 text-[#D95F26]" />
+                    <span>پادکست‌های آموزشی</span>
                   </div>
-                  <p className="text-[11px] text-slate-600 mt-1">
-                    نکات کاربردی برای بازیکنان رده‌های پایه و نوجوانان
-                  </p>
+                  {podcasts.length === 0 ? (
+                    <p className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-500">
+                      هنوز پادکستی منتشر نشده است. به محض انتشار از پنل مدیریت اینجا قابل پخش خواهد بود.
+                    </p>
+                  ) : (
+                    podcasts.map((pod) => (
+                      <div
+                        key={pod.id}
+                        className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black text-[#262B30]">
+                            {pod.title}
+                          </span>
+                          <span className="rounded-md bg-slate-900 text-amber-300 px-2 py-0.5 text-[10px] font-bold shrink-0">
+                            {pod.duration_label || pod.category}
+                          </span>
+                        </div>
+                        {pod.description && (
+                          <p className="text-[11px] text-slate-600">
+                            {pod.description}
+                          </p>
+                        )}
+                        {isDirectAudioUrl(pod.audio_url) ? (
+                          <audio
+                            controls
+                            preload="none"
+                            src={pod.audio_url}
+                            className="w-full h-9"
+                          />
+                        ) : (
+                          <a
+                            href={pod.audio_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#E12626] hover:underline"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            <span>شنیدن پادکست</span>
+                          </a>
+                        )}
+                      </div>
+                    ))
+                  )}
                 </div>
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                  <div className="font-black text-[#262B30]">
-                    اپیزود ۲: اصول فرم شوت BEEF و تمرکز ذهنی
+
+                {resources.length > 0 && (
+                  <div className="space-y-2.5 border-t border-slate-100 pt-3">
+                    <div className="font-black text-[#262B30] flex items-center gap-1.5">
+                      <BookOpen className="h-4 w-4 text-[#E12626]" />
+                      <span>منابع و مقالات آموزشی</span>
+                    </div>
+                    {resources.map((res) => (
+                      <div
+                        key={res.id}
+                        className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5"
+                      >
+                        <div className="font-black text-[#262B30]">
+                          {res.title}
+                        </div>
+                        {res.summary && (
+                          <p className="text-[11px] text-slate-600 leading-5">
+                            {res.summary}
+                          </p>
+                        )}
+                        {res.content_url && (
+                          <a
+                            href={res.content_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#E12626] hover:underline"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            <span>مشاهده منبع</span>
+                          </a>
+                        )}
+                      </div>
+                    ))}
                   </div>
-                  <p className="text-[11px] text-slate-600 mt-1">
-                    راهنمای مرور نکات کلیدی سطح ۱ و ۲
-                  </p>
-                </div>
+                )}
               </div>
             )}
 
@@ -987,13 +1279,17 @@ export default function HomePage() {
                 {verifyResult && (
                   <div
                     className={`rounded-xl p-3 text-xs font-bold border ${
-                      verifyResult.found
+                      verifyResult.found && verifyResult.active !== false
                         ? "bg-emerald-50 text-emerald-900 border-emerald-200"
+                        : verifyResult.found
+                        ? "bg-amber-50 text-amber-900 border-amber-200"
                         : "bg-rose-50 text-rose-900 border-rose-200"
                     }`}
                   >
                     {verifyResult.found
-                      ? `کارت معتبر است • ورزشکار: ${verifyResult.name} (${verifyResult.code})`
+                      ? `کارت شناسایی شد • ورزشکار: ${verifyResult.name} (${verifyResult.code}) — وضعیت: ${
+                          verifyResult.active === false ? "غیرفعال" : "عضو فعال"
+                        }`
                       : "کارت با این شماره عضویت در سیستم یافت نشد."}
                   </div>
                 )}
