@@ -1,16 +1,16 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { CheckCircle2, ClipboardList, XCircle } from "lucide-react";
 
 const WINTER_1405_TERM_ID = "0a446fac-ab7e-47c0-b21e-38a62aab3226";
 
-const QUICK_DRILLS = [
-  { id: "11111111-1111-4111-8111-111111111101", title: "دریبل ایستاده دو دست", reps: 30 },
-  { id: "11111111-1111-4111-8111-111111111102", title: "فرم شوت نزدیک سبد", reps: 25 },
-  { id: "11111111-1111-4111-8111-111111111103", title: "اسلاید دفاعی و باکس‌اوت", reps: 20 },
-] as const;
+interface DrillOption {
+  id: string;
+  title: string;
+  xp_reward: number;
+}
 
 interface SubmissionRow {
   id: string;
@@ -21,9 +21,28 @@ interface SubmissionRow {
   completed_at?: string | null;
 }
 
+interface ProfileNameRow {
+  id: string;
+  full_name: string;
+}
+
 interface Props {
   selectedClassCode: string;
   classIdMap: Record<string, string>;
+}
+
+function formatTehranDate(iso?: string | null): string {
+  if (!iso) return "";
+  try {
+    return new Intl.DateTimeFormat("fa-IR", {
+      timeZone: "Asia/Tehran",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date(iso));
+  } catch {
+    return "";
+  }
 }
 
 export default function CoachHomeDrillQuickBar({
@@ -33,35 +52,76 @@ export default function CoachHomeDrillQuickBar({
   const [dueDate, setDueDate] = useState<string>(() =>
     new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10)
   );
+  const [drills, setDrills] = useState<DrillOption[]>([]);
   const [submissions, setSubmissions] = useState<SubmissionRow[]>([]);
+  const [athleteNames, setAthleteNames] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string>("");
+  const [msg, setMsg] = useState<{ text: string; type: "ok" | "err" } | null>(
+    null
+  );
 
   const classId = classIdMap[selectedClassCode] || "";
 
-  async function loadPending() {
-    const { data } = await supabase
-      .from("athlete_drill_submissions")
-      .select("id, athlete_id, drill_id, status, athlete_note, completed_at")
-      .in("status", ["submitted", "pending"])
-      .order("completed_at", { ascending: false })
-      .limit(20);
+  const drillTitleMap = useMemo(
+    () => new Map(drills.map((d) => [d.id, d.title])),
+    [drills]
+  );
 
-    if (data) setSubmissions(data as SubmissionRow[]);
-  }
+  const loadDrillsAndPending = useCallback(async () => {
+    const [drillRes, subRes] = await Promise.all([
+      supabase
+        .from("home_drills")
+        .select("id, title, xp_reward")
+        .order("title", { ascending: true })
+        .limit(12),
+      supabase
+        .from("athlete_drill_submissions")
+        .select("id, athlete_id, drill_id, status, athlete_note, completed_at")
+        .in("status", ["submitted", "pending"])
+        .order("completed_at", { ascending: false })
+        .limit(30),
+    ]);
+
+    if (drillRes.data) {
+      setDrills(drillRes.data as DrillOption[]);
+    }
+
+    if (subRes.data) {
+      const rows = subRes.data as SubmissionRow[];
+      setSubmissions(rows);
+
+      const ids = Array.from(new Set(rows.map((r) => r.athlete_id))).filter(
+        Boolean
+      );
+      if (ids.length > 0) {
+        const { data: profilesData } = await supabase
+          .from("profiles")
+          .select("id, full_name")
+          .in("id", ids);
+
+        if (profilesData) {
+          const map: Record<string, string> = {};
+          for (const p of profilesData as ProfileNameRow[]) {
+            map[p.id] = p.full_name;
+          }
+          setAthleteNames(map);
+        }
+      }
+    }
+  }, []);
 
   useEffect(() => {
-    loadPending();
-  }, [selectedClassCode]);
+    loadDrillsAndPending();
+  }, [selectedClassCode, loadDrillsAndPending]);
 
-  async function assignDrill(drill: (typeof QUICK_DRILLS)[number]) {
+  async function assignDrill(drill: DrillOption) {
     if (!classId) {
-      setMsg("UUID کلاس انتخاب‌شده تنظیم نشده است.");
+      setMsg({ text: "UUID کلاس انتخاب‌شده تنظیم نشده است.", type: "err" });
       return;
     }
 
     setBusyId(drill.id);
-    setMsg("");
+    setMsg(null);
 
     const {
       data: { user },
@@ -73,8 +133,8 @@ export default function CoachHomeDrillQuickBar({
         class_id: classId,
         drill_id: drill.id,
         title: drill.title,
-        target_reps: drill.reps,
-        due_date: dueDate,
+        target_reps: 25,
+        due_date: dueDate || null,
         assigned_by: user?.id ?? null,
         is_active: true,
       },
@@ -82,11 +142,21 @@ export default function CoachHomeDrillQuickBar({
     );
 
     setBusyId(null);
-    setMsg(error ? "خطا در تخصیص تمرین" : `«${drill.title}» برای کد ${selectedClassCode} ثبت شد.`);
+    if (error) {
+      setMsg({ text: "خطا در تخصیص تمرین خانه.", type: "err" });
+      return;
+    }
+
+    setMsg({
+      text: `«${drill.title}» برای کد ${selectedClassCode} ثبت شد.`,
+      type: "ok",
+    });
   }
 
   async function reviewSubmission(id: string, status: "approved" | "rejected") {
     setBusyId(id);
+    setMsg(null);
+
     const { error } = await supabase
       .from("athlete_drill_submissions")
       .update({
@@ -96,14 +166,26 @@ export default function CoachHomeDrillQuickBar({
       .eq("id", id);
 
     setBusyId(null);
-    if (!error) {
-      setSubmissions((prev) => prev.filter((s) => s.id !== id));
-      setMsg(status === "approved" ? "تمرین تایید شد." : "تمرین رد شد.");
+    if (error) {
+      setMsg({ text: "خطا در بروزرسانی وضعیت تمرین.", type: "err" });
+      return;
     }
+
+    setSubmissions((prev) => prev.filter((s) => s.id !== id));
+    setMsg({
+      text:
+        status === "approved"
+          ? "تمرین تایید شد و XP در دفترچه ثبت گردید."
+          : "تمرین رد شد.",
+      type: "ok",
+    });
   }
 
   return (
-    <div dir="rtl" className="rounded-2xl bg-white border border-slate-200 p-4 space-y-4">
+    <div
+      dir="rtl"
+      className="rounded-2xl bg-white border border-slate-200 p-4 space-y-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
         <div className="flex items-center gap-2 text-sm font-black text-[#262B30]">
           <ClipboardList className="h-4 w-4 text-[#E12626]" />
@@ -120,60 +202,92 @@ export default function CoachHomeDrillQuickBar({
         </label>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        {QUICK_DRILLS.map((d) => (
-          <button
-            key={d.id}
-            type="button"
-            disabled={busyId === d.id}
-            onClick={() => assignDrill(d)}
-            className="rounded-xl bg-[#262B30] hover:bg-[#E12626] text-white p-3 text-right transition disabled:opacity-50"
-          >
-            <div className="text-xs font-black">{d.title}</div>
-            <div className="text-[11px] text-slate-200 mt-1">{d.reps} تکرار</div>
-          </button>
-        ))}
-      </div>
+      {drills.length === 0 ? (
+        <div className="rounded-xl bg-slate-50 border border-dashed border-slate-300 p-3 text-xs text-slate-500">
+          تمرینی در جدول <code>home_drills</code> یافت نشد یا در حال بارگذاری است.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {drills.slice(0, 3).map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              disabled={busyId === d.id}
+              onClick={() => assignDrill(d)}
+              className="rounded-xl bg-[#262B30] hover:bg-[#E12626] text-white p-3 text-right transition disabled:opacity-50"
+            >
+              <div className="text-xs font-black">{d.title}</div>
+              <div className="text-[11px] text-slate-200 mt-1">
+                {d.xp_reward} XP
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
 
-      {msg && <div className="text-xs font-bold text-emerald-700">{msg}</div>}
+      {msg && (
+        <div
+          className={`text-xs font-bold ${
+            msg.type === "ok" ? "text-emerald-700" : "text-rose-600"
+          }`}
+        >
+          {msg.text}
+        </div>
+      )}
 
       <div className="space-y-2">
         <div className="text-xs font-black text-slate-700">
           ارسال‌های در انتظار بررسی ({submissions.length})
         </div>
-        {submissions.map((sub) => (
-          <div
-            key={sub.id}
-            className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs"
-          >
-            <div className="truncate">
-              <span className="font-bold text-[#262B30]">{sub.athlete_id.slice(0, 8)}…</span>
-              {sub.athlete_note && (
-                <span className="text-slate-500 mr-2">{sub.athlete_note}</span>
-              )}
+        {submissions.map((sub) => {
+          const name =
+            athleteNames[sub.athlete_id] || `${sub.athlete_id.slice(0, 8)}…`;
+          const drillLabel = drillTitleMap.get(sub.drill_id) || "تمرین خانه";
+          const completedLabel = formatTehranDate(sub.completed_at);
+
+          return (
+            <div
+              key={sub.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs"
+            >
+              <div className="min-w-0">
+                <span className="font-black text-[#262B30]">{name}</span>
+                <span className="text-slate-600 mr-2">— {drillLabel}</span>
+                {completedLabel && (
+                  <span className="text-[11px] text-slate-400 mr-2">
+                    ({completedLabel})
+                  </span>
+                )}
+                {sub.athlete_note && (
+                  <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                    {sub.athlete_note}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={busyId === sub.id}
+                  onClick={() => reviewSubmission(sub.id, "approved")}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 font-bold disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>تایید</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === sub.id}
+                  onClick={() => reviewSubmission(sub.id, "rejected")}
+                  className="inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-2.5 py-1 font-bold disabled:opacity-50"
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  <span>رد</span>
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                disabled={busyId === sub.id}
-                onClick={() => reviewSubmission(sub.id, "approved")}
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 text-white px-2.5 py-1 font-bold"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>تایید</span>
-              </button>
-              <button
-                type="button"
-                disabled={busyId === sub.id}
-                onClick={() => reviewSubmission(sub.id, "rejected")}
-                className="inline-flex items-center gap-1 rounded-lg bg-rose-600 text-white px-2.5 py-1 font-bold"
-              >
-                <XCircle className="h-3.5 w-3.5" />
-                <span>رد</span>
-              </button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
