@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     template: "%s | آکادمی بسکتبال کسری",
   },
   description:
-    "آکادمی بسکتبال کسری نیشابور (تأسیس ۱۳۹۳) — سامانه هوشمند آموزش، حضور و غیاب، ارزیابی مهارتی و کارنامه ورزشی .",
+    "آکادمی بسکتبال کسری نیشابور (تأسیس ۱۳۹۳) — سامانه هوشمند آموزش، حضور و غیاب، ارزیابی مهارتی و کارنامه ورزشی.",
   keywords: [
     "آکادمی بسکتبال کسری",
     "باشگاه بسکتبال کسری نیشابور",
@@ -36,9 +36,9 @@ export const metadata: Metadata = {
   },
   manifest: "/manifest.json",
   icons: {
-  icon: "/kasra-icon.jpeg?v=2",
-  shortcut: "/kasra-icon.jpeg?v=2",
-  apple: "/kasra-icon.jpeg?v=2",
+    icon: "/icon-192.png",
+    shortcut: "/icon-192.png",
+    apple: "/icon-192.png",
   },
 };
 
