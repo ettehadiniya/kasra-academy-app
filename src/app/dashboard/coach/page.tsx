@@ -389,59 +389,72 @@ export default function CoachPanelPage() {
     };
   }, [selectedClassId]);
 
-  // بارگذاری حضوروغیاب، یادداشت و سرفصل‌های تدریس‌شده قبلی برای کلاس و جلسه انتخاب‌شده
+  // بارگذاری حضوروغیاب، یادداشت و سرفصل‌های تدریس‌شده قبلی از طریق API سرور
   useEffect(() => {
-    if (!selectedClassId || !sessionNumber) return;
+    const actorId = coachId;
+    if (!selectedClassId || !sessionNumber || !actorId) return;
 
     let cancelled = false;
+    const controller = new AbortController();
 
     async function loadSessionAndAttendance() {
       setAttendanceLoading(true);
       setAttendanceMap({});
       setSelectedCurriculumIds([]);
+      setCoachNote("");
       setShowOnlyUnmarked(false);
 
-      const [attRes, logRes] = await Promise.all([
-        supabase
-          .from("attendance")
-          .select("athlete_id, status")
-          .eq("class_id", selectedClassId)
-          .eq("session_number", sessionNumber),
-        supabase
-          .from("session_logs")
-          .select("id, coach_note")
-          .eq("class_id", selectedClassId)
-          .eq("session_number", sessionNumber)
-          .maybeSingle(),
-      ]);
+      try {
+        const res = await fetch(
+          `/api/coach/session-records?actorProfileId=${encodeURIComponent(
+            actorId
+          )}&class_id=${encodeURIComponent(
+            selectedClassId
+          )}&session_number=${encodeURIComponent(
+            String(sessionNumber)
+          )}&include_log=1`,
+          {
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        );
 
-      if (cancelled) return;
-
-      const nextMap: Record<string, AttendanceStatus> = {};
-      for (const row of attRes.data || []) {
-        if (
-          row.athlete_id &&
-          (row.status === "present" || row.status === "late" || row.status === "absent")
-        ) {
-          nextMap[row.athlete_id] = row.status;
-        }
-      }
-      setAttendanceMap(nextMap);
-      setCoachNote(logRes.data?.coach_note || "");
-      setAttendanceLoading(false);
-
-      if (logRes.data?.id) {
-        const { data: taughtItems } = await supabase
-          .from("session_curriculum_items")
-          .select("curriculum_item_id")
-          .eq("session_log_id", logRes.data.id);
-
-        if (!cancelled && taughtItems) {
-          setSelectedCurriculumIds(
-            taughtItems
-              .map((r: { curriculum_item_id: string }) => r.curriculum_item_id)
-              .filter(Boolean)
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(
+            data?.error || `خطا در دریافت اطلاعات جلسه (کد ${res.status})`
           );
+        }
+
+        if (cancelled || controller.signal.aborted) return;
+
+        const nextMap: Record<string, AttendanceStatus> = {};
+        const rows = Array.isArray(data?.attendance) ? data.attendance : [];
+        for (const row of rows as { athlete_id?: string; status?: string }[]) {
+          if (
+            row.athlete_id &&
+            (row.status === "present" ||
+              row.status === "late" ||
+              row.status === "absent")
+          ) {
+            nextMap[row.athlete_id] = row.status;
+          }
+        }
+        setAttendanceMap(nextMap);
+
+        const log = data?.session_log;
+        setCoachNote(typeof log?.coach_note === "string" ? log.coach_note : "");
+        setSelectedCurriculumIds(
+          Array.isArray(log?.curriculum_item_ids) ? log.curriculum_item_ids : []
+        );
+      } catch (err: unknown) {
+        if (cancelled || controller.signal.aborted) return;
+        const msg =
+          err instanceof Error ? err.message : "خطا در دریافت اطلاعات جلسه.";
+        showToast("error", msg);
+      } finally {
+        if (!cancelled && !controller.signal.aborted) {
+          setAttendanceLoading(false);
         }
       }
     }
@@ -450,8 +463,9 @@ export default function CoachPanelPage() {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [selectedClassId, sessionNumber]);
+  }, [selectedClassId, sessionNumber, coachId]);
 
   // خواندن طرح‌درس مصوب مدیر از term_level_session_plans
   useEffect(() => {
