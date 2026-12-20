@@ -17,12 +17,15 @@ import {
   HeartPulse,
   Sparkles,
   CalendarDays,
+  FileText,
 } from "lucide-react";
 
 type ClassRow = {
   id: string;
   class_code: string;
   title: string;
+  level_id: number | null;
+  term_title?: string | null;
 };
 
 type AthleteRow = {
@@ -47,6 +50,20 @@ type FitnessTest = {
 interface OfficialSessionSchedule {
   session_date_jalali: string;
   topic_hint: string | null;
+}
+
+interface ManagerSessionPlan {
+  id: string;
+  term_code: string;
+  level_number: number;
+  session_number: number;
+  title: string;
+  skill_codes: string[];
+  warmup_plan: string | null;
+  main_drills: string | null;
+  game_application: string | null;
+  homework: string | null;
+  coach_notes: string | null;
 }
 
 const BEHAVIOR_TAGS = [
@@ -80,9 +97,11 @@ export default function CoachPanelPage() {
   const [attendanceMap, setAttendanceMap] = useState<Record<string, "present" | "late" | "absent">>({});
   const [savingSession, setSavingSession] = useState(false);
 
-  // تقویم رسمی جلسه از پنل مدیر (فقط نمایشی)
+  // تقویم رسمی جلسه از پنل مدیر + طرح‌درس ۲۴ جلسه‌ای مدیر
   const [officialSchedule, setOfficialSchedule] = useState<OfficialSessionSchedule | null>(null);
   const [scheduleLoading, setScheduleLoading] = useState<boolean>(false);
+  const [managerPlan, setManagerPlan] = useState<ManagerSessionPlan | null>(null);
+  const [planLoading, setPlanLoading] = useState<boolean>(false);
 
   // --- استیت‌های تب ۲: ارزیابی فنی ۱ تا ۴ ---
   const [evalPeriod, setEvalPeriod] = useState<"baseline" | "midterm" | "final">("midterm");
@@ -117,21 +136,40 @@ export default function CoachPanelPage() {
     setSelectedCurriculumIds([]);
     setCoachNote("");
     setOfficialSchedule(null);
+    setManagerPlan(null);
+
+    const nextCls = classes.find((c) => c.id === nextClassId);
+    if (nextCls?.level_id && nextCls.level_id >= 1 && nextCls.level_id <= 5) {
+      setSessionLevelFilter(nextCls.level_id);
+      setEvalLevelId(nextCls.level_id);
+    }
   }
 
-  // بارگذاری اولیه اطلاعات
+  // بارگذاری اولیه اطلاعات بر اساس نقش کاربر (مربی فقط کلاس‌های خودش، مدیر همه کلاس‌ها)
   useEffect(() => {
+    let parsedUser: { id?: string; role?: string } | null = null;
     const rawUser = localStorage.getItem("kasra_user");
     if (rawUser) {
       try {
-        const parsed = JSON.parse(rawUser);
-        if (parsed?.id) setCoachId(parsed.id);
+        parsedUser = JSON.parse(rawUser);
+        if (parsedUser?.id) setCoachId(parsedUser.id);
       } catch {}
     }
 
     async function loadInitial() {
+      let clsQuery = supabase
+        .from("classes")
+        .select("id, class_code, title, level_id, terms(title)")
+        .order("class_code");
+
+      if (parsedUser?.role === "coach" && parsedUser?.id) {
+        clsQuery = clsQuery.or(
+          `coach_id.eq.${parsedUser.id},assistant_coach_id.eq.${parsedUser.id}`
+        );
+      }
+
       const [clsRes, curRes, fitRes] = await Promise.all([
-        supabase.from("classes").select("id, class_code, title").order("class_code"),
+        clsQuery,
         supabase
           .from("curriculum_items")
           .select("id, level_id, category, title")
@@ -144,8 +182,26 @@ export default function CoachPanelPage() {
       ]);
 
       if (clsRes.data && clsRes.data.length > 0) {
-        setClasses(clsRes.data);
-        setSelectedClassId(clsRes.data[0].id);
+        const normalizedClasses: ClassRow[] = (clsRes.data as any[]).map((c) => {
+          const t = Array.isArray(c.terms) ? c.terms[0] : c.terms;
+          return {
+            id: c.id,
+            class_code: c.class_code,
+            title: c.title,
+            level_id: c.level_id ?? null,
+            term_title: t?.title ?? null,
+          };
+        });
+        setClasses(normalizedClasses);
+        setSelectedClassId(normalizedClasses[0].id);
+        if (
+          normalizedClasses[0].level_id &&
+          normalizedClasses[0].level_id >= 1 &&
+          normalizedClasses[0].level_id <= 5
+        ) {
+          setSessionLevelFilter(normalizedClasses[0].level_id);
+          setEvalLevelId(normalizedClasses[0].level_id);
+        }
       }
       if (curRes.data) setCurriculumItems(curRes.data);
       if (fitRes.data && fitRes.data.length > 0) {
@@ -157,7 +213,7 @@ export default function CoachPanelPage() {
     loadInitial();
   }, []);
 
-  // بارگذاری بازیکنان کلاس انتخاب‌شده (بدون ماندن اسامی کلاس قبلی)
+  // بارگذاری فقط بازیکنان فعالِ کلاس انتخاب‌شده (بدون dropped / transferred)
   useEffect(() => {
     if (!selectedClassId) return;
 
@@ -169,23 +225,28 @@ export default function CoachPanelPage() {
 
       const { data } = await supabase
         .from("enrollments")
-        .select("athlete_id, profiles:athlete_id (id, full_name)")
-        .eq("class_id", selectedClassId);
+        .select("athlete_id, profiles:athlete_id (id, full_name, is_active)")
+        .eq("class_id", selectedClassId)
+        .eq("enrollment_status", "active");
 
       if (cancelled) return;
 
       if (data) {
         const uniqueMap = new Map<string, AthleteRow>();
         for (const row of data as any[]) {
-          const profile = row?.profiles;
-          if (profile?.id) {
+          const profile = Array.isArray(row?.profiles)
+            ? row.profiles[0]
+            : row?.profiles;
+          if (profile?.id && profile.is_active !== false) {
             uniqueMap.set(profile.id, {
               id: profile.id,
               full_name: profile.full_name || "ورزشکار",
             });
           }
         }
-        const list = Array.from(uniqueMap.values());
+        const list = Array.from(uniqueMap.values()).sort((a, b) =>
+          a.full_name.localeCompare(b.full_name, "fa")
+        );
         setAthletes(list);
         if (list.length > 0) {
           setEvalAthleteId(list[0].id);
@@ -206,7 +267,7 @@ export default function CoachPanelPage() {
     };
   }, [selectedClassId]);
 
-  // بارگذاری وضعیت حضور و غیاب و یادداشت جلسه برای (class_id, session_number)
+  // بارگذاری حضور و غیاب، یادداشت جلسه و سرفصل‌های تدریس‌شده قبلی برای جلوگیری از پاک شدن
   useEffect(() => {
     if (!selectedClassId || !sessionNumber) return;
 
@@ -214,6 +275,7 @@ export default function CoachPanelPage() {
 
     async function loadSessionAndAttendance() {
       setAttendanceMap({});
+      setSelectedCurriculumIds([]);
 
       const [attRes, logRes] = await Promise.all([
         supabase
@@ -223,7 +285,7 @@ export default function CoachPanelPage() {
           .eq("session_number", sessionNumber),
         supabase
           .from("session_logs")
-          .select("coach_note")
+          .select("id, coach_note")
           .eq("class_id", selectedClassId)
           .eq("session_number", sessionNumber)
           .maybeSingle(),
@@ -233,12 +295,32 @@ export default function CoachPanelPage() {
 
       const nextMap: Record<string, "present" | "late" | "absent"> = {};
       for (const row of attRes.data || []) {
-        if (row.athlete_id && (row.status === "present" || row.status === "late" || row.status === "absent")) {
+        if (
+          row.athlete_id &&
+          (row.status === "present" ||
+            row.status === "late" ||
+            row.status === "absent")
+        ) {
           nextMap[row.athlete_id] = row.status;
         }
       }
       setAttendanceMap(nextMap);
       setCoachNote(logRes.data?.coach_note || "");
+
+      if (logRes.data?.id) {
+        const { data: taughtItems } = await supabase
+          .from("session_curriculum_items")
+          .select("curriculum_item_id")
+          .eq("session_log_id", logRes.data.id);
+
+        if (!cancelled && taughtItems) {
+          setSelectedCurriculumIds(
+            taughtItems
+              .map((r: { curriculum_item_id: string }) => r.curriculum_item_id)
+              .filter(Boolean)
+          );
+        }
+      }
     }
 
     void loadSessionAndAttendance();
@@ -248,7 +330,49 @@ export default function CoachPanelPage() {
     };
   }, [selectedClassId, sessionNumber]);
 
-  // خواندن تاریخ رسمی از Route Handler (بدون وابستگی به auth.uid و فقط نمایشی)
+  // خواندن طرح‌درس طراحی‌شده مدیر از term_level_session_plans برای سطح و شماره جلسه فعلی
+  useEffect(() => {
+    const levelToLoad = selectedClass?.level_id || sessionLevelFilter;
+    if (!levelToLoad || !sessionNumber) {
+      setManagerPlan(null);
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadManagerPlan() {
+      setPlanLoading(true);
+      const { data, error } = await supabase
+        .from("term_level_session_plans")
+        .select("*")
+        .eq("level_number", levelToLoad)
+        .eq("session_number", sessionNumber)
+        .order("updated_at", { ascending: false });
+
+      if (cancelled) return;
+
+      if (!error && Array.isArray(data) && data.length > 0) {
+        const plans = data as ManagerSessionPlan[];
+        const exactTermMatch = selectedClass?.term_title
+          ? plans.find(
+              (p) => p.term_code.trim() === selectedClass.term_title?.trim()
+            )
+          : undefined;
+        setManagerPlan(exactTermMatch || plans[0]);
+      } else {
+        setManagerPlan(null);
+      }
+      setPlanLoading(false);
+    }
+
+    void loadManagerPlan();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedClass?.level_id, selectedClass?.term_title, sessionLevelFilter, sessionNumber]);
+
+  // خواندن تاریخ رسمی از Route Handler (فقط نمایشی)
   useEffect(() => {
     if (!selectedClassCode || !sessionNumber) {
       setOfficialSchedule(null);
@@ -299,14 +423,12 @@ export default function CoachPanelPage() {
     };
   }, [selectedClassCode, sessionNumber]);
 
-  // تغییر تیک سرفصل‌های جلسه
   function toggleCurriculumItem(id: string) {
     setSelectedCurriculumIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
   }
 
-  // ذخیره محتوای جلسه تمرینی از طریق Route Handler امن
   async function handleSaveSessionLog() {
     if (!selectedClassId) return;
     if (!coachId) {
@@ -342,7 +464,6 @@ export default function CoachPanelPage() {
     }
   }
 
-  // ثبت سریع حضور و غیاب یک بازیکن از طریق Route Handler امن
   async function handleAttendance(athleteId: string, status: "present" | "late" | "absent") {
     if (!selectedClassId) return;
     if (!coachId) {
@@ -382,7 +503,6 @@ export default function CoachPanelPage() {
     }
   }
 
-  // ذخیره ارزیابی فنی بازیکن از طریق Route Handler امن
   async function handleSaveAssessment() {
     if (!evalAthleteId || !selectedClassId) return;
     if (!coachId) {
@@ -426,7 +546,6 @@ export default function CoachPanelPage() {
     }
   }
 
-  // ثبت رکورد آمادگی جسمانی از طریق Route Handler امن
   async function handleSaveFitness(e: React.FormEvent) {
     e.preventDefault();
     if (!fitAthleteId || !selectedTestId || !fitValue) return;
@@ -465,7 +584,6 @@ export default function CoachPanelPage() {
     }
   }
 
-  // ثبت تک‌کلیکی تگ رفتاری و سلامت از طریق Route Handler امن
   async function handleQuickBehavior(
     logType: "positive" | "attention" | "health_readiness",
     tag: string
@@ -529,17 +647,23 @@ export default function CoachPanelPage() {
         {/* انتخاب کلاس فعال */}
         <div className="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <span className="text-xs font-extrabold text-slate-700">کلاس فعال در سالن:</span>
-          <select
-            value={selectedClassId}
-            onChange={(e) => handleClassChange(e.target.value)}
-            className="flex-1 sm:max-w-sm rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-900 outline-none focus:border-rose-800"
-          >
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                کد {c.class_code} — {c.title}
-              </option>
-            ))}
-          </select>
+          {classes.length === 0 ? (
+            <span className="text-xs text-slate-500">
+              کلاسی برای شما اختصاص داده نشده است.
+            </span>
+          ) : (
+            <select
+              value={selectedClassId}
+              onChange={(e) => handleClassChange(e.target.value)}
+              className="flex-1 sm:max-w-sm rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-900 outline-none focus:border-rose-800"
+            >
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  کد {c.class_code} — {c.title}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         {/* پیام وضعیت */}
@@ -624,11 +748,12 @@ export default function CoachPanelPage() {
                     <option value={2}>سطح ۲</option>
                     <option value={3}>سطح ۳</option>
                     <option value={4}>سطح ۴</option>
+                    <option value={5}>سطح ۵</option>
                   </select>
                 </div>
               </div>
 
-              {/* تاریخ رسمی جلسه از تقویم مدیر (فقط نمایشی) */}
+              {/* تاریخ رسمی جلسه از تقویم مدیر */}
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
@@ -654,6 +779,71 @@ export default function CoachPanelPage() {
                   </p>
                 )}
               </div>
+
+              {/* طرح‌درس طراحی‌شده مدیر برای این جلسه */}
+              {planLoading ? (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-500">
+                  در حال دریافت طرح‌درس مدیر...
+                </div>
+              ) : managerPlan ? (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-black text-slate-900 flex items-center gap-1.5">
+                      <FileText className="h-4 w-4 text-rose-800" />
+                      طرح‌درس مصوب مدیر: {managerPlan.title}
+                    </span>
+                    <span className="rounded-md bg-slate-900 text-amber-300 px-2 py-0.5 text-[10px] font-bold">
+                      {managerPlan.term_code} • سطح {managerPlan.level_number}
+                    </span>
+                  </div>
+
+                  {Array.isArray(managerPlan.skill_codes) && managerPlan.skill_codes.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {managerPlan.skill_codes.map((code) => (
+                        <span
+                          key={code}
+                          className="rounded bg-rose-900 text-white px-2 py-0.5 text-[10px] font-bold"
+                        >
+                          {code}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-700 leading-5">
+                    {managerPlan.warmup_plan && (
+                      <div className="rounded-lg bg-white/80 p-2 border border-amber-200/60">
+                        <strong className="text-slate-900 block">گرم‌کردن:</strong>
+                        {managerPlan.warmup_plan}
+                      </div>
+                    )}
+                    {managerPlan.main_drills && (
+                      <div className="rounded-lg bg-white/80 p-2 border border-amber-200/60">
+                        <strong className="text-slate-900 block">تمرینات اصلی:</strong>
+                        {managerPlan.main_drills}
+                      </div>
+                    )}
+                    {managerPlan.game_application && (
+                      <div className="rounded-lg bg-white/80 p-2 border border-amber-200/60">
+                        <strong className="text-slate-900 block">بازی کاربردی:</strong>
+                        {managerPlan.game_application}
+                      </div>
+                    )}
+                    {managerPlan.homework && (
+                      <div className="rounded-lg bg-white/80 p-2 border border-amber-200/60">
+                        <strong className="text-slate-900 block">تکلیف خانگی:</strong>
+                        {managerPlan.homework}
+                      </div>
+                    )}
+                  </div>
+
+                  {managerPlan.coach_notes && (
+                    <p className="text-[11px] font-bold text-rose-900 pt-0.5">
+                      یادداشت مدیر: {managerPlan.coach_notes}
+                    </p>
+                  )}
+                </div>
+              ) : null}
 
               {sessionLevelItems.length === 0 ? (
                 <p className="text-xs text-slate-400 py-3">
@@ -692,7 +882,7 @@ export default function CoachPanelPage() {
 
               <button
                 type="button"
-                disabled={savingSession}
+                disabled={savingSession || !selectedClassId}
                 onClick={handleSaveSessionLog}
                 className="rounded-xl bg-rose-900 hover:bg-rose-800 px-5 py-2.5 text-xs font-bold text-white transition disabled:opacity-60"
               >
@@ -711,7 +901,7 @@ export default function CoachPanelPage() {
                 </p>
               ) : athletes.length === 0 ? (
                 <p className="text-xs text-slate-400 py-4 text-center">
-                  بازیکنی در این کلاس ثبت‌نام نشده است.
+                  بازیکن فعالی در این کلاس ثبت‌نام نشده است.
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -806,6 +996,7 @@ export default function CoachPanelPage() {
                 <option value={2}>سرفصل‌های سطح ۲</option>
                 <option value={3}>سرفصل‌های سطح ۳</option>
                 <option value={4}>سرفصل‌های سطح ۴</option>
+                <option value={5}>سرفصل‌های سطح ۵</option>
               </select>
             </div>
 
