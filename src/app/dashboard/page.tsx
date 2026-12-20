@@ -1,6 +1,7 @@
 "use client";
 
 import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
+import AthleteCurriculumView from "@/components/AthleteCurriculumView";
 import AdminProfileModulesControl from "@/components/AdminProfileModulesControl";
 import AdminInsuranceAlert from "@/components/AdminInsuranceAlert";
 import TuitionDebtorsList from "@/components/TuitionDebtorsList";
@@ -181,7 +182,7 @@ function UserAvatar({
     >
       {name.trim().charAt(0) || "ک"}
     </div>
-);
+  );
 }
 
 export default function DashboardPage() {
@@ -1155,7 +1156,7 @@ export default function DashboardPage() {
             </Link>
 
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
                   <ClipboardCheck className="h-4 w-4 text-rose-800" />
                   بریفینگ سریع کلاس‌های شما
@@ -1428,12 +1429,16 @@ export default function DashboardPage() {
 
         {/* نمای ورزشکار */}
         {user.role === "athlete" && (
-          <AthleteReportCard
-            athleteId={user.id}
-            athleteName={user.full_name}
-            isAthleteView={true}
-            viewerRole="athlete"
-          />
+          <div className="space-y-5">
+            <AthleteCurriculumView athleteId={user.id} />
+
+            <AthleteReportCard
+              athleteId={user.id}
+              athleteName={user.full_name}
+              isAthleteView={true}
+              viewerRole="athlete"
+            />
+          </div>
         )}
 
         {/* فرم تغییر رمز عبور برای همه کاربران */}
