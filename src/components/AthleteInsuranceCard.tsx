@@ -23,6 +23,7 @@ const INSURANCE_STATUS_OPTIONS = [
   { value: "pending", label: "در حال پیگیری / انتظار صدور" },
   { value: "expired", label: "منقضی شده (نیازمند تمدید)" },
   { value: "none", label: "فاقد کارت بیمه ورزشی" },
+  { value: "unknown", label: "نامشخص / ثبت نشده" },
 ] as const;
 
 function normalizeDigits(input: string): string {
@@ -131,7 +132,7 @@ export default function AthleteInsuranceCard({
   athleteId,
   title = "کارت بیمه ورزشی",
 }: AthleteInsuranceCardProps) {
-  const [status, setStatus] = useState<string>("");
+  const [status, setStatus] = useState<string>("unknown");
   const [expiryJalali, setExpiryJalali] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
@@ -157,7 +158,7 @@ export default function AthleteInsuranceCard({
           text: "خطا در دریافت اطلاعات بیمه: " + error.message,
         });
       } else if (data) {
-        setStatus(String(data.insurance_status || "").trim());
+        setStatus(String(data.insurance_status || "unknown").trim() || "unknown");
         setExpiryJalali(String(data.insurance_expiry_jalali || "").trim());
       }
       setLoading(false);
@@ -169,17 +170,23 @@ export default function AthleteInsuranceCard({
     };
   }, [athleteId]);
 
+  const dateDisabled = status === "none" || status === "unknown";
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setMsg(null);
 
     if (!status) {
-      setMsg({ type: "err", text: "لطفاً وضعیت کارت بیمه ورزشی را انتخاب کنید." });
+      setMsg({
+        type: "err",
+        text: "لطفاً وضعیت کارت بیمه ورزشی را انتخاب کنید.",
+      });
       return;
     }
 
-    const normalizedDate =
-      status === "none" ? "" : normalizeJalaliInput(expiryJalali);
+    const normalizedDate = dateDisabled
+      ? ""
+      : normalizeJalaliInput(expiryJalali);
 
     if (status === "active" && !normalizedDate) {
       setMsg({
@@ -222,7 +229,7 @@ export default function AthleteInsuranceCard({
     if (!data) {
       setMsg({
         type: "err",
-        text: "ذخیره انجام نشد. احتمالاً مجوز UPDATE روی جدول profiles در Supabase فعال نیست.",
+        text: "ذخیره انجام نشد. رکورد ورزشکار یافت نشد.",
       });
       return;
     }
@@ -236,7 +243,7 @@ export default function AthleteInsuranceCard({
 
   const normalizedPreview = normalizeJalaliInput(expiryJalali);
   const daysLeft =
-    status !== "none" && isValidJalaliDate(normalizedPreview)
+    !dateDisabled && isValidJalaliDate(normalizedPreview)
       ? daysUntilJalali(normalizedPreview)
       : null;
 
@@ -248,7 +255,11 @@ export default function AthleteInsuranceCard({
   let badgeText = "ثبت نشده";
   let BadgeIcon = AlertCircle;
 
-  if (status === "none") {
+  if (!status || status === "unknown") {
+    badgeCls = "bg-slate-100 text-slate-700 border-slate-200";
+    badgeText = "ثبت نشده";
+    BadgeIcon = AlertCircle;
+  } else if (status === "none") {
     badgeCls = "bg-rose-50 text-rose-800 border-rose-200";
     badgeText = "فاقد بیمه ورزشی";
     BadgeIcon = AlertTriangle;
@@ -280,7 +291,7 @@ export default function AthleteInsuranceCard({
           : "دارای بیمه ورزشی معتبر";
       BadgeIcon = ShieldCheck;
     }
-  } else if (status) {
+  } else {
     badgeText = `وضعیت ثبت‌شده: ${status}`;
   }
 
@@ -339,11 +350,12 @@ export default function AthleteInsuranceCard({
                 onChange={(e) => {
                   const next = e.target.value;
                   setStatus(next);
-                  if (next === "none") setExpiryJalali("");
+                  if (next === "none" || next === "unknown") {
+                    setExpiryJalali("");
+                  }
                 }}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
               >
-                <option value="">انتخاب وضعیت بیمه...</option>
                 {status && !isKnownStatus && (
                   <option value={status}>{status} (مقدار فعلی دیتابیس)</option>
                 )}
@@ -363,7 +375,7 @@ export default function AthleteInsuranceCard({
               <input
                 type="text"
                 dir="ltr"
-                disabled={status === "none"}
+                disabled={dateDisabled}
                 placeholder="1406/08/15"
                 value={expiryJalali}
                 onChange={(e) => setExpiryJalali(e.target.value)}
