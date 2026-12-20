@@ -16,7 +16,12 @@ export default function TuitionReminderButtons({
 }: TuitionReminderButtonsProps) {
   if (!phone) return null;
 
-  const cleanPhone = phone.replace(/[^0-9]/g, "");
+  const cleanPhone = phone
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/[^0-9+]/g, "");
+
+  if (cleanPhone.length < 10) return null;
 
   const amountText =
     remainingAmount && remainingAmount > 0
