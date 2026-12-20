@@ -43,11 +43,29 @@ interface PromoBannerCard {
   link_url: string | null;
 }
 
+interface PublicActiveClassRow {
+  class_id: string;
+  class_code: string;
+  class_title: string;
+  level_id: number | null;
+  schedule_days: string | null;
+  schedule_time: string | null;
+  location: string | null;
+  capacity: number | null;
+  term_title: string | null;
+  enrolled_count: number | null;
+  remaining_capacity: number | null;
+}
+
 interface ClassItem {
   code: string;
   level: string;
   days: string;
   capacity: string;
+  remaining: number;
+  enrolled: number;
+  totalCapacity: number;
+  termTitle?: string;
 }
 
 interface CoachItem {
@@ -140,15 +158,6 @@ const DEFAULT_BANNERS: BannerSlide[] = [
   },
 ];
 
-const DEFAULT_CLASSES: ClassItem[] = [
-  { code: "۵۳۱", level: "سطح ۱ – مقدماتی (میکرو)", days: "زوج • ۱۶:۰۰ تا ۱۷:۳۰", capacity: "۴ نفر باقی‌مانده" },
-  { code: "۵۳۲", level: "سطح ۱ – مقدماتی (مینی)", days: "زوج • ۱۷:۳۰ تا ۱۹:۰۰", capacity: "۳ نفر باقی‌مانده" },
-  { code: "۵۳۳", level: "سطح ۱ -مقدماتی مینی", days: "فرد • ۱۶:۰۰ تا ۱۷:۳۰", capacity: "۵ نفر باقی‌مانده" },
-  { code: "۵۳۴", level: "سطح ۱ – بنیادی (منتخب)", days: "فرد • ۱۷:۳۰ تا ۱۹:۰۰", capacity: "۲ نفر باقی‌مانده" },
-  { code: "۵۳۵", level: "سطح ۳ – متوسط", days: "زوج • ۱۹:۰۰ تا ۲۰:۳۰", capacity: "تکمیل ظرفیت (رزرو)" },
-  { code: "۵۳۶", level: "سطح ۴ و ۵ – پیشرفته و حرفه‌ای", days: "فرد • ۱۹:۰۰ تا ۲۰:۳۰", capacity: "۳ نفر باقی‌مانده" },
-];
-
 const DEFAULT_COACHES: CoachItem[] = [
   {
     name: "مجتبی اتحادی‌نیا",
@@ -218,14 +227,25 @@ function normalizeDigits(input: string): string {
     .trim();
 }
 
+function numericCodeValue(code: string): number {
+  const num = parseInt(normalizeDigits(code).replace(/\D/g, ""), 10);
+  return Number.isNaN(num) ? Number.MAX_SAFE_INTEGER : num;
+}
+
 function isDirectAudioUrl(url: string): boolean {
-  return /\.(mp3|m4a|wav|ogg|aac)(\?.*)?$/i.test(url) || url.includes("/storage/v1/object/public/podcasts/");
+  return (
+    /\.(mp3|m4a|wav|ogg|aac)(\?.*)?$/i.test(url) ||
+    url.includes("/storage/v1/object/public/podcasts/")
+  );
 }
 
 export default function HomePage() {
   const [banners, setBanners] = useState<BannerSlide[]>(DEFAULT_BANNERS);
   const [promoCards, setPromoCards] = useState<PromoBannerCard[]>([]);
-  const [classes, setClasses] = useState<ClassItem[]>(DEFAULT_CLASSES);
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [classesLoading, setClassesLoading] = useState(true);
+  const [classesError, setClassesError] = useState(false);
+  const [activeTermTitle, setActiveTermTitle] = useState<string>("ترم جاری");
   const [coaches, setCoaches] = useState<CoachItem[]>(DEFAULT_COACHES);
   const [topXp, setTopXp] = useState<TopXpAthlete[]>([]);
   const [podcasts, setPodcasts] = useState<PublicPodcast[]>([]);
@@ -249,7 +269,7 @@ export default function HomePage() {
     full_name: "",
     phone: "",
     birth_year: "",
-    preferred_code: "۵۳۱",
+    preferred_code: "",
   });
   const [regSubmitting, setRegSubmitting] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
@@ -273,14 +293,16 @@ export default function HomePage() {
         ] = await Promise.all([
           supabase
             .from("home_banners")
-            .select("id, badge, title, subtitle, cta_text, cta_action, gradient, is_active")
+            .select(
+              "id, badge, title, subtitle, cta_text, cta_action, gradient, is_active"
+            )
             .eq("is_active", true)
             .order("sort_order", { ascending: true }),
           supabase
-            .from("academy_classes")
-            .select("code, level_title, schedule_text, capacity_text, is_active")
-            .eq("is_active", true)
-            .order("sort_order", { ascending: true }),
+            .from("public_active_classes_view")
+            .select(
+              "class_id, class_code, class_title, level_id, schedule_days, schedule_time, location, capacity, term_title, enrolled_count, remaining_capacity"
+            ),
           supabase
             .from("academy_coaches")
             .select("full_name, role_title, specialty, avatar_url, is_active")
@@ -294,7 +316,9 @@ export default function HomePage() {
             .limit(10),
           supabase
             .from("educational_podcasts")
-            .select("id, title, category, description, audio_url, duration_label")
+            .select(
+              "id, title, category, description, audio_url, duration_label"
+            )
             .eq("is_active", true)
             .order("created_at", { ascending: false })
             .limit(12),
@@ -333,21 +357,71 @@ export default function HomePage() {
           );
         }
 
-        if (!cRes.error && Array.isArray(cRes.data) && cRes.data.length > 0) {
-          setClasses(
-            cRes.data
-              .filter((row) => row?.code || row?.level_title)
-              .map((row, idx) => ({
-                code: String(row?.code ?? idx + 1),
-                level: String(row?.level_title ?? ""),
-                days: String(row?.schedule_text ?? ""),
-                capacity: String(row?.capacity_text ?? ""),
-              }))
-          );
+        if (!cRes.error && Array.isArray(cRes.data)) {
+          const liveClasses: ClassItem[] = (cRes.data as PublicActiveClassRow[])
+            .filter((row) => row?.class_code || row?.class_title)
+            .map((row) => {
+              const enrolled = Number(row.enrolled_count ?? 0);
+              const totalCap = Number(row.capacity ?? 0);
+              const remaining = Math.max(
+                0,
+                Number(row.remaining_capacity ?? totalCap - enrolled)
+              );
+              const scheduleParts = [row.schedule_days, row.schedule_time]
+                .map((v) => (v ?? "").trim())
+                .filter(Boolean);
+              const locationPart = (row.location ?? "").trim();
+              const daysText =
+                scheduleParts.length > 0
+                  ? scheduleParts.join(" • ") +
+                    (locationPart ? ` • ${locationPart}` : "")
+                  : locationPart || "زمان‌بندی به‌زودی";
+
+              const capacityText =
+                totalCap > 0
+                  ? remaining > 0
+                    ? `${remaining.toLocaleString("fa-IR")} نفر باقی‌مانده از ${totalCap.toLocaleString("fa-IR")}`
+                    : "تکمیل ظرفیت (رزرو)"
+                  : "در انتظار اعلام ظرفیت";
+
+              return {
+                code: String(row.class_code ?? ""),
+                level: String(row.class_title ?? ""),
+                days: daysText,
+                capacity: capacityText,
+                remaining,
+                enrolled,
+                totalCapacity: totalCap,
+                termTitle: row.term_title || undefined,
+              };
+            })
+            .sort((a, b) => numericCodeValue(a.code) - numericCodeValue(b.code));
+
+          setClasses(liveClasses);
+          setClassesError(false);
+
+          const detectedTerm = liveClasses.find((c) => c.termTitle)?.termTitle;
+          if (detectedTerm) {
+            setActiveTermTitle(detectedTerm);
+          }
+
+          if (liveClasses.length > 0) {
+            setRegForm((f) => ({
+              ...f,
+              preferred_code: liveClasses.some((c) => c.code === f.preferred_code)
+                ? f.preferred_code
+                : liveClasses[0].code,
+            }));
+          }
+        } else {
+          setClassesError(true);
         }
+        setClassesLoading(false);
 
         if (!coRes.error && Array.isArray(coRes.data) && coRes.data.length > 0) {
-          const validCoaches = coRes.data.filter((row) => Boolean(row?.full_name));
+          const validCoaches = coRes.data.filter((row) =>
+            Boolean(row?.full_name)
+          );
           if (validCoaches.length > 0) {
             setCoaches(
               validCoaches.map((row) => ({
@@ -420,7 +494,10 @@ export default function HomePage() {
           });
         }
       } catch {
-        // در صورت خطای شبکه، مقادیر پیش‌فرض حفظ می‌شوند
+        if (mounted) {
+          setClassesError(true);
+          setClassesLoading(false);
+        }
       }
     }
 
@@ -492,11 +569,15 @@ export default function HomePage() {
         ? Math.max(4, Math.min(40, 1405 - parsedYear))
         : null;
 
+    const chosenClass = regForm.preferred_code || "تعیین سطح";
+
     const { error } = await supabase.from("placement_requests").insert({
       applicant_name: regForm.full_name.trim(),
       parent_phone: cleanPhone,
       age: estimatedAge,
-      experience_summary: `سال تولد: ${cleanBirthYear || "ثبت نشده"} | کد کلاس درخواستی: ${regForm.preferred_code}`,
+      experience_summary: `ترم: ${activeTermTitle} | سال تولد: ${
+        cleanBirthYear || "ثبت نشده"
+      } | کد کلاس درخواستی: ${chosenClass}`,
       status: "new",
     });
 
@@ -512,7 +593,7 @@ export default function HomePage() {
       full_name: "",
       phone: "",
       birth_year: "",
-      preferred_code: classes[0]?.code || "۵۳۱",
+      preferred_code: classes[0]?.code || "",
     });
   }
 
@@ -538,8 +619,18 @@ export default function HomePage() {
       ? settings.hero_cta_text
       : currentBanner.ctaText;
 
+  const classesSubtitle =
+    classes.length > 0
+      ? `کد ${classes[0].code} تا ${classes[classes.length - 1].code}`
+      : classesLoading
+      ? "در حال دریافت..."
+      : "برنامه و ظرفیت زنده";
+
   return (
-    <div dir="rtl" className="min-h-screen bg-[#F3F4F6] text-[#1F2429] flex flex-col">
+    <div
+      dir="rtl"
+      className="min-h-screen bg-[#F3F4F6] text-[#1F2429] flex flex-col"
+    >
       {/* نوار اطلاع‌رسانی فوری بالای سایت */}
       {settings.announcement_enabled && settings.announcement_text.trim() && (
         <div className="bg-amber-400 text-slate-950 px-4 py-2 text-center text-xs font-black flex items-center justify-center gap-2 shadow-sm">
@@ -731,7 +822,9 @@ export default function HomePage() {
                 {settings.registration_open ? "ثبت‌نام ترم" : "ثبت‌نام بسته"}
               </div>
               <div className="text-[11px] text-slate-500">
-                {settings.registration_open ? "تعیین سطح رایگان" : "تماس با مدیریت"}
+                {settings.registration_open
+                  ? "تعیین سطح رایگان"
+                  : "تماس با مدیریت"}
               </div>
             </button>
 
@@ -743,8 +836,10 @@ export default function HomePage() {
               <div className="h-10 w-10 rounded-xl bg-slate-100 text-[#262B30] group-hover:bg-[#262B30] group-hover:text-amber-300 flex items-center justify-center transition">
                 <CalendarDays className="h-5 w-5" />
               </div>
-              <div className="text-xs font-black text-[#262B30]">کلاس‌ها و ظرفیت</div>
-              <div className="text-[11px] text-slate-500">کد ۵۳۱ تا ۵۳۶</div>
+              <div className="text-xs font-black text-[#262B30]">
+                کلاس‌ها و ظرفیت
+              </div>
+              <div className="text-[11px] text-slate-500">{classesSubtitle}</div>
             </button>
 
             <button
@@ -755,7 +850,9 @@ export default function HomePage() {
               <div className="h-10 w-10 rounded-xl bg-amber-50 text-amber-600 group-hover:bg-amber-500 group-hover:text-white flex items-center justify-center transition">
                 <Trophy className="h-5 w-5" />
               </div>
-              <div className="text-xs font-black text-[#262B30]">تالار ستارگان</div>
+              <div className="text-xs font-black text-[#262B30]">
+                تالار ستارگان
+              </div>
               <div className="text-[11px] text-slate-500">برترین‌های XP</div>
             </button>
 
@@ -767,7 +864,9 @@ export default function HomePage() {
               <div className="h-10 w-10 rounded-xl bg-orange-50 text-[#D95F26] group-hover:bg-[#D95F26] group-hover:text-white flex items-center justify-center transition">
                 <Headphones className="h-5 w-5" />
               </div>
-              <div className="text-xs font-black text-[#262B30]">پادکست و منابع</div>
+              <div className="text-xs font-black text-[#262B30]">
+                پادکست و منابع
+              </div>
               <div className="text-[11px] text-slate-500">
                 {podcasts.length + resources.length > 0
                   ? `${podcasts.length + resources.length} محتوای فعال`
@@ -783,7 +882,9 @@ export default function HomePage() {
               <div className="h-10 w-10 rounded-xl bg-slate-100 text-[#262B30] group-hover:bg-[#262B30] group-hover:text-white flex items-center justify-center transition">
                 <MessageSquare className="h-5 w-5" />
               </div>
-              <div className="text-xs font-black text-[#262B30]">ارتباط با آکادمی</div>
+              <div className="text-xs font-black text-[#262B30]">
+                ارتباط با آکادمی
+              </div>
               <div className="text-[11px] text-slate-500">پشتیبانی و مشاوره</div>
             </button>
 
@@ -798,8 +899,12 @@ export default function HomePage() {
               <div className="h-10 w-10 rounded-xl bg-emerald-50 text-emerald-700 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center transition">
                 <IdCard className="h-5 w-5" />
               </div>
-              <div className="text-xs font-black text-[#262B30]">استعلام کارت</div>
-              <div className="text-[11px] text-slate-500">بررسی اعتبار عضویت</div>
+              <div className="text-xs font-black text-[#262B30]">
+                استعلام کارت
+              </div>
+              <div className="text-[11px] text-slate-500">
+                بررسی اعتبار عضویت
+              </div>
             </button>
           </div>
         </section>
@@ -832,7 +937,9 @@ export default function HomePage() {
                 <a
                   key={card.id}
                   href={card.link_url}
-                  target={card.link_url.startsWith("http") ? "_blank" : undefined}
+                  target={
+                    card.link_url.startsWith("http") ? "_blank" : undefined
+                  }
                   rel={
                     card.link_url.startsWith("http")
                       ? "noopener noreferrer"
@@ -914,9 +1021,15 @@ export default function HomePage() {
                   </div>
                 )}
                 <div className="space-y-1">
-                  <div className="text-xs font-black text-[#262B30]">{c.name}</div>
-                  <div className="text-[11px] font-bold text-[#E12626]">{c.role}</div>
-                  <p className="text-[11px] text-slate-600 leading-5">{c.specialty}</p>
+                  <div className="text-xs font-black text-[#262B30]">
+                    {c.name}
+                  </div>
+                  <div className="text-[11px] font-bold text-[#E12626]">
+                    {c.role}
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-5">
+                    {c.specialty}
+                  </p>
                 </div>
               </div>
             ))}
@@ -935,7 +1048,9 @@ export default function HomePage() {
             >
               <MessageSquare className="h-5 w-5 text-[#E12626] shrink-0" />
               <div>
-                <div className="text-xs font-black text-white">ارسال پیام به مدیریت</div>
+                <div className="text-xs font-black text-white">
+                  ارسال پیام به مدیریت
+                </div>
                 <div className="text-[11px] text-slate-400">
                   انتقادات، پیشنهادات و هماهنگی
                   {settings.contact_phone ? ` • ${settings.contact_phone}` : ""}
@@ -950,8 +1065,12 @@ export default function HomePage() {
             >
               <Phone className="h-5 w-5 text-emerald-400 shrink-0" />
               <div>
-                <div className="text-xs font-black text-white">درخواست مشاوره رایگان</div>
-                <div className="text-[11px] text-slate-400">راهنمایی انتخاب رده سنی و کلاس</div>
+                <div className="text-xs font-black text-white">
+                  درخواست مشاوره رایگان
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  راهنمایی انتخاب رده سنی و کلاس
+                </div>
               </div>
             </button>
           </div>
@@ -959,7 +1078,9 @@ export default function HomePage() {
           <div className="pt-4 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
             <div className="flex items-center gap-1.5">
               <MapPin className="h-3.5 w-3.5 text-[#E12626]" />
-              <span>{settings.hall_address} • {settings.academy_title}</span>
+              <span>
+                {settings.hall_address} • {settings.academy_title}
+              </span>
             </div>
             <div>
               {settings.instagram_url ? (
@@ -998,8 +1119,10 @@ export default function HomePage() {
           <div className="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-sm font-black text-[#262B30]">
-                {activeModal === "register" && "ثبت‌نام ترم زمستان و تعیین سطح"}
-                {activeModal === "classes" && "برنامه کلاس‌ها و ظرفیت ترم زمستان"}
+                {activeModal === "register" &&
+                  `ثبت‌نام ${activeTermTitle} و تعیین سطح`}
+                {activeModal === "classes" &&
+                  `برنامه کلاس‌ها و ظرفیت ${activeTermTitle}`}
                 {activeModal === "stars" && "تالار ستارگان و برترین‌های XP"}
                 {activeModal === "podcast" && "پادکست‌ها و منابع آموزشی عمومی"}
                 {activeModal === "verify" && "استعلام اعتبار کارت عضویت دیجیتال"}
@@ -1022,7 +1145,8 @@ export default function HomePage() {
                     درخواست تعیین سطح شما با موفقیت ثبت شد
                   </div>
                   <p className="text-[11px] text-emerald-800">
-                    درخواست شما مستقیماً به داشبورد مدیریت ارسال شد و جهت هماهنگی جلسه تعیین سطح با شما تماس می‌گیریم.
+                    درخواست شما مستقیماً به داشبورد مدیریت ارسال شد و جهت
+                    هماهنگی جلسه تعیین سطح با شما تماس می‌گیریم.
                   </p>
                 </div>
               ) : (
@@ -1058,7 +1182,10 @@ export default function HomePage() {
                       placeholder="سال تولد (مثلاً ۱۳۸۹)"
                       value={regForm.birth_year}
                       onChange={(e) =>
-                        setRegForm((f) => ({ ...f, birth_year: e.target.value }))
+                        setRegForm((f) => ({
+                          ...f,
+                          birth_year: e.target.value,
+                        }))
                       }
                       className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs"
                     />
@@ -1072,11 +1199,15 @@ export default function HomePage() {
                       }
                       className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold"
                     >
-                      {classes.map((cls) => (
-                        <option key={cls.code} value={cls.code}>
-                          کد {cls.code} – {cls.level}
-                        </option>
-                      ))}
+                      {classes.length > 0 ? (
+                        classes.map((cls) => (
+                          <option key={cls.code} value={cls.code}>
+                            کد {cls.code} – {cls.level}
+                          </option>
+                        ))
+                      ) : (
+                        <option value="تعیین سطح">تعیین سطح توسط مربی</option>
+                      )}
                     </select>
                   </div>
                   <button
@@ -1093,24 +1224,47 @@ export default function HomePage() {
 
             {activeModal === "classes" && (
               <div className="space-y-2 max-h-80 overflow-y-auto">
-                {classes.map((cls) => (
-                  <div
-                    key={cls.code}
-                    className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between gap-2"
-                  >
-                    <div>
-                      <div className="text-xs font-black text-[#262B30]">
-                        کد {cls.code} • {cls.level}
+                {classesLoading ? (
+                  <p className="text-center text-xs text-slate-500 py-6">
+                    در حال دریافت ظرفیت زنده کلاس‌ها...
+                  </p>
+                ) : classesError ? (
+                  <p className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-center text-xs font-bold text-rose-800">
+                    خطا در دریافت لیست کلاس‌ها. لطفاً ویوی public_active_classes_view را بررسی کنید.
+                  </p>
+                ) : classes.length === 0 ? (
+                  <p className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-center text-xs text-slate-600">
+                    در حال حاضر کلاسی برای نمایش عمومی در ترم فعال ثبت نشده است.
+                  </p>
+                ) : (
+                  classes.map((cls) => {
+                    const isFull = cls.totalCapacity > 0 && cls.remaining === 0;
+                    return (
+                      <div
+                        key={cls.code}
+                        className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="text-xs font-black text-[#262B30]">
+                            کد {cls.code} • {cls.level}
+                          </div>
+                          <div className="text-[11px] text-slate-600 mt-0.5">
+                            {cls.days}
+                          </div>
+                        </div>
+                        <span
+                          className={`rounded-lg px-2.5 py-1 text-[10px] font-bold shrink-0 ${
+                            isFull
+                              ? "bg-rose-100 text-rose-800"
+                              : "bg-emerald-100 text-emerald-900"
+                          }`}
+                        >
+                          {cls.capacity}
+                        </span>
                       </div>
-                      <div className="text-[11px] text-slate-600 mt-0.5">
-                        {cls.days}
-                      </div>
-                    </div>
-                    <span className="rounded-lg bg-amber-100 text-amber-900 px-2.5 py-1 text-[10px] font-bold">
-                      {cls.capacity}
-                    </span>
-                  </div>
-                ))}
+                    );
+                  })
+                )}
               </div>
             )}
 
@@ -1125,7 +1279,8 @@ export default function HomePage() {
 
                 {topXp.length === 0 ? (
                   <p className="text-center text-[11px] text-slate-500 py-4">
-                    با ثبت اولین حضورغیاب و تمرین خانگی، جدول برترین‌های XP اینجا به‌روز می‌شود.
+                    با ثبت اولین حضورغیاب و تمرین خانگی، جدول برترین‌های XP
+                    اینجا به‌روز می‌شود.
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -1178,7 +1333,8 @@ export default function HomePage() {
                   </div>
                   {podcasts.length === 0 ? (
                     <p className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-500">
-                      هنوز پادکستی منتشر نشده است. به محض انتشار از پنل مدیریت اینجا قابل پخش خواهد بود.
+                      هنوز پادکستی منتشر نشده است. به محض انتشار از پنل مدیریت
+                      اینجا قابل پخش خواهد بود.
                     </p>
                   ) : (
                     podcasts.map((pod) => (
@@ -1299,9 +1455,16 @@ export default function HomePage() {
             {activeModal === "contact" && (
               <div className="space-y-2 text-xs text-slate-700 leading-6">
                 <p>
-                  برای ارتباط مستقیم با مدیریت آکادمی بسکتبال کسری می‌توانید از طریق ربات تلگرام{" "}
-                  <strong className="text-[#E12626]">{settings.telegram_bot}</strong> یا اینستاگرام{" "}
-                  <strong className="text-[#262B30]">{settings.instagram_handle}</strong> پیام ارسال کنید.
+                  برای ارتباط مستقیم با مدیریت آکادمی بسکتبال کسری می‌توانید از
+                  طریق ربات تلگرام{" "}
+                  <strong className="text-[#E12626]">
+                    {settings.telegram_bot}
+                  </strong>{" "}
+                  یا اینستاگرام{" "}
+                  <strong className="text-[#262B30]">
+                    {settings.instagram_handle}
+                  </strong>{" "}
+                  پیام ارسال کنید.
                 </p>
                 {settings.contact_phone && (
                   <p className="text-xs font-bold text-slate-800">
