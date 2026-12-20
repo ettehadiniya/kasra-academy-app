@@ -1443,6 +1443,30 @@ export default function DashboardPage() {
                     remainingTuition={child.remaining_tuition}
                     onSuccess={() => loadRoleData(user)}
                   />
+                  {/* نمایش شماره کارت جهت واریز شهریه */}
+                  <TuitionCardInfoBox />
+
+                  {/* پرداخت و ثبت رسید شهریه توسط والدین */}
+                  <ParentTuitionPaymentBox
+                    athleteId={child.athlete_id}
+                    parentId={user.id}
+                    remainingTuition={child.remaining_tuition}
+                    onSuccess={() => loadRoleData(user)}
+                  />
+
+                  {/* وضعیت، تاریخ انقضا و لینک ورود به سامانه بیمه ورزشی */}
+                  <AthleteInsuranceCard
+                    athleteId={child.athlete_id}
+                    title={`کارت بیمه ورزشی — ${child.athlete_name}`}
+                  />
+
+                  {/* کارنامه تحلیلی ۳۶۰ درجه فرزند */}
+                  <AthleteReportCard
+                    athleteId={child.athlete_id}
+                    athleteName={child.athlete_name}
+                    viewerRole="parent"
+                    isAthleteView={false}
+                  />
 
                   {/* کارنامه تحلیلی ۳۶۰ درجه فرزند */}
                   <AthleteReportCard
