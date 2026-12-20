@@ -549,7 +549,7 @@ export default function DashboardPage() {
       {
         class_id: row.class_id,
         athlete_id: row.athlete_id,
-        session_number: 1,
+        session_number: briefingSession,
         status,
         recorded_by: user?.is_demo ? null : user?.id,
       },
@@ -1155,23 +1155,36 @@ export default function DashboardPage() {
             </Link>
 
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
                   <ClipboardCheck className="h-4 w-4 text-rose-800" />
                   بریفینگ سریع کلاس‌های شما
                 </h2>
-                {coachClassTitles.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {coachClassTitles.map((title) => (
-                      <span
-                        key={title}
-                        className="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-amber-200"
-                      >
-                        {title}
-                      </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={briefingSession}
+                    onChange={(e) => setBriefingSession(Number(e.target.value))}
+                    className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-800"
+                  >
+                    {Array.from({ length: 24 }, (_, i) => i + 1).map((n) => (
+                      <option key={n} value={n}>
+                        جلسه {n}
+                      </option>
                     ))}
-                  </div>
-                )}
+                  </select>
+                  {coachClassTitles.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {coachClassTitles.map((title) => (
+                        <span
+                          key={title}
+                          className="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-amber-200"
+                        >
+                          {title}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {briefing.length === 0 ? (
