@@ -185,7 +185,7 @@ const DEFAULT_SETTINGS: SiteSettings = {
   hall_address: "نیشابور، سالن وکیلی ۹۹",
   instagram_handle: "@kasra_basketball",
   telegram_bot: "@kasraclub1_bot",
-  contact_phone: "",
+  contact_phone: "09150100935",
   telegram_url: "",
   instagram_url: "",
   mid_banner_title:
@@ -466,7 +466,9 @@ export default function HomePage() {
             instagram_handle:
               acad?.instagram_handle || DEFAULT_SETTINGS.instagram_handle,
             telegram_bot: acad?.telegram_bot || DEFAULT_SETTINGS.telegram_bot,
-            contact_phone: site?.contact_phone || "",
+            contact_phone:
+              (site?.contact_phone && String(site.contact_phone).trim()) ||
+              DEFAULT_SETTINGS.contact_phone,
             telegram_url: site?.telegram_url || "",
             instagram_url: site?.instagram_url || "",
             mid_banner_title:
@@ -1053,7 +1055,14 @@ export default function HomePage() {
                 </div>
                 <div className="text-[11px] text-slate-400">
                   انتقادات، پیشنهادات و هماهنگی
-                  {settings.contact_phone ? ` • ${settings.contact_phone}` : ""}
+                  {settings.contact_phone ? (
+                    <>
+                      {" • "}
+                      <span dir="ltr">{settings.contact_phone}</span>
+                    </>
+                  ) : (
+                    ""
+                  )}
                 </div>
               </div>
             </button>
@@ -1468,7 +1477,14 @@ export default function HomePage() {
                 </p>
                 {settings.contact_phone && (
                   <p className="text-xs font-bold text-slate-800">
-                    شماره تماس: <span dir="ltr">{settings.contact_phone}</span>
+                    شماره تماس:{" "}
+                    <a
+                      href={`tel:${normalizeDigits(settings.contact_phone).replace(/[^\d+]/g, "")}`}
+                      dir="ltr"
+                      className="text-[#E12626] hover:underline inline-block"
+                    >
+                      {settings.contact_phone}
+                    </a>
                   </p>
                 )}
                 <p className="text-[11px] text-slate-500">
