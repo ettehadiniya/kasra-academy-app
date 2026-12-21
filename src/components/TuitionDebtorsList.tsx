@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { normalizeIranPhoneForSms } from "@/lib/media";
 import TuitionReminderButtons from "@/components/TuitionReminderButtons";
 import {
   Wallet,
@@ -42,12 +43,7 @@ interface DebtorEnrollmentRow {
 }
 
 function isRealPhone(phone?: string | null): boolean {
-  if (!phone) return false;
-  const cleaned = phone
-    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
-    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
-    .replace(/[^0-9]/g, "");
-  return cleaned.length >= 10 && !phone.startsWith("pending-");
+  return normalizeIranPhoneForSms(phone).length >= 10;
 }
 
 export default function TuitionDebtorsList() {
@@ -79,8 +75,9 @@ export default function TuitionDebtorsList() {
       const pPhoneMap: Record<string, string> = {};
       if (!parRes.error && parRes.data) {
         for (const p of parRes.data as { id: string; phone: string | null }[]) {
-          if (isRealPhone(p.phone)) {
-            pPhoneMap[p.id] = p.phone!;
+          const clean = normalizeIranPhoneForSms(p.phone);
+          if (clean.length >= 10) {
+            pPhoneMap[p.id] = clean;
           }
         }
       }
@@ -97,13 +94,31 @@ export default function TuitionDebtorsList() {
   }
 
   useEffect(() => {
-    loadDebtors();
+    void loadDebtors();
   }, []);
 
   const debtors = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
-    return rows
+    // حذف تکرار بر اساس کلید یکتای (class_id, athlete_id) با اولویت ردیف دارای مبلغ یا پرداخت
+    const dedupedMap = new Map<string, DebtorEnrollmentRow>();
+    for (const r of rows) {
+      const key = `${r.class_id}::${r.athlete_id}`;
+      const existing = dedupedMap.get(key);
+      if (!existing) {
+        dedupedMap.set(key, r);
+        continue;
+      }
+      const score = (item: DebtorEnrollmentRow) =>
+        (item.enrollment_status === "active" ? 10 : 0) +
+        (Number(item.tuition_amount || 0) > 0 ? 5 : 0) +
+        (Number(item.paid_amount || 0) > 0 ? 3 : 0);
+      if (score(r) > score(existing)) {
+        dedupedMap.set(key, r);
+      }
+    }
+
+    return Array.from(dedupedMap.values())
       .map((r) => {
         const prof = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
         const cls = Array.isArray(r.classes) ? r.classes[0] : r.classes;
@@ -112,7 +127,7 @@ export default function TuitionDebtorsList() {
         const clsTitle = cls?.title || "";
         const phone =
           (prof?.parent_id && parentPhones[prof.parent_id]) ||
-          (isRealPhone(prof?.phone) ? prof!.phone! : "");
+          (isRealPhone(prof?.phone) ? normalizeIranPhoneForSms(prof?.phone) : "");
 
         const netFee = Math.max(
           0,
