@@ -45,7 +45,6 @@ export default function AthleteCurriculumView({
 }: AthleteCurriculumViewProps) {
   const [activeTab, setActiveTab] = useState<"skills" | "library" | "exams">("skills");
   const [levelId, setLevelId] = useState<number>(1);
-  const [termId, setTermId] = useState<string>("");
   const [items, setItems] = useState<CurriculumItem[]>([]);
   const [examItems, setExamItems] = useState<ExamItemRow[]>([]);
   const [examScores, setExamScores] = useState<ExamScoreRow[]>([]);
@@ -103,36 +102,78 @@ export default function AthleteCurriculumView({
       const resolvedTerm = String(enrRes.data?.term_id || "");
 
       setLevelId(resolvedLevel);
-      setTermId(resolvedTerm);
 
-      const [currRes, examItemRes, scoreRes] = await Promise.all([
-        supabase
-          .from("curriculum_items")
-          .select("id, level_id, title, category, description, video_url, sort_order")
-          .eq("level_id", resolvedLevel)
-          .order("sort_order", { ascending: true }),
-        supabase
+      // کوئری ایمن برای curriculum_items بدون اتکا به ستون description یا video_url
+      const currRes = await supabase
+        .from("curriculum_items")
+        .select("*")
+        .eq("level_id", resolvedLevel)
+        .order("sort_order", { ascending: true });
+
+      if (currRes.error) {
+        throw new Error(currRes.error.message);
+      }
+
+      const normalizedItems: CurriculumItem[] = (
+        (currRes.data ?? []) as Record<string, unknown>[]
+      ).map((row, idx) => ({
+        id: String(row.id ?? idx),
+        level_id: Number(row.level_id ?? resolvedLevel),
+        title: String(row.title ?? "سرفصل آموزشی"),
+        category: typeof row.category === "string" ? row.category : null,
+        description:
+          typeof row.description === "string"
+            ? row.description
+            : typeof row.summary === "string"
+            ? row.summary
+            : null,
+        video_url:
+          typeof row.video_url === "string"
+            ? row.video_url
+            : typeof row.media_url === "string"
+            ? row.media_url
+            : null,
+        sort_order: typeof row.sort_order === "number" ? row.sort_order : idx,
+      }));
+
+      setItems(normalizedItems);
+
+      // دریافت ایمن آیتم‌ها و نمرات آزمون (در صورت نبود جدول یا ستون، خطا کل بخش را نمی‌خواباند)
+      try {
+        const examItemRes = await supabase
           .from("level_exam_items")
-          .select("id, exam_type, title, max_score, description")
+          .select("id, exam_type, title, max_score")
           .eq("level_id", resolvedLevel)
-          .order("sort_order", { ascending: true }),
-        resolvedTerm
-          ? supabase
-              .from("athlete_exam_scores")
-              .select("exam_item_id, score, notes")
-              .eq("athlete_id", resolvedAthleteId)
-              .eq("term_id", resolvedTerm)
-          : supabase
-              .from("athlete_exam_scores")
-              .select("exam_item_id, score, notes")
-              .eq("athlete_id", resolvedAthleteId),
-      ]);
+          .order("sort_order", { ascending: true });
 
-      if (currRes.error) throw new Error(currRes.error.message);
+        if (!examItemRes.error && Array.isArray(examItemRes.data)) {
+          setExamItems(examItemRes.data as ExamItemRow[]);
+        } else {
+          setExamItems([]);
+        }
+      } catch {
+        setExamItems([]);
+      }
 
-      setItems((currRes.data ?? []) as CurriculumItem[]);
-      setExamItems((examItemRes.data ?? []) as ExamItemRow[]);
-      setExamScores((scoreRes.data ?? []) as ExamScoreRow[]);
+      try {
+        let scoreQuery = supabase
+          .from("athlete_exam_scores")
+          .select("exam_item_id, score, notes")
+          .eq("athlete_id", resolvedAthleteId);
+
+        if (resolvedTerm) {
+          scoreQuery = scoreQuery.eq("term_id", resolvedTerm);
+        }
+
+        const scoreRes = await scoreQuery;
+        if (!scoreRes.error && Array.isArray(scoreRes.data)) {
+          setExamScores(scoreRes.data as ExamScoreRow[]);
+        } else {
+          setExamScores([]);
+        }
+      } catch {
+        setExamScores([]);
+      }
     } catch (err: unknown) {
       setError(
         err instanceof Error ? err.message : "خطا در بارگذاری سرفصل‌های آموزشی."
