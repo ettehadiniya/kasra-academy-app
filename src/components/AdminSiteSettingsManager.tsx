@@ -104,7 +104,7 @@ export default function AdminSiteSettingsManager() {
   }
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
   }, []);
 
   function notify(text: string) {
@@ -115,7 +115,7 @@ export default function AdminSiteSettingsManager() {
   async function addBanner(e: React.FormEvent) {
     e.preventDefault();
     if (!newBanner.title.trim()) return;
-    await supabase.from("home_banners").insert({
+    const { error } = await supabase.from("home_banners").insert({
       badge: newBanner.badge.trim() || "اطلاعیه آکادمی",
       title: newBanner.title.trim(),
       subtitle: newBanner.subtitle.trim(),
@@ -123,73 +123,124 @@ export default function AdminSiteSettingsManager() {
       cta_action: newBanner.cta_action,
       sort_order: banners.length + 1,
     });
-    setNewBanner({ badge: "", title: "", subtitle: "", cta_text: "ثبت‌نام آنلاین", cta_action: "register" });
+    if (error) {
+      notify("خطا در ثبت بنر: " + error.message);
+      return;
+    }
+    setNewBanner({
+      badge: "",
+      title: "",
+      subtitle: "",
+      cta_text: "ثبت‌نام آنلاین",
+      cta_action: "register",
+    });
     notify("بنر جدید اضافه شد.");
-    loadAll();
+    await loadAll();
   }
 
   async function deleteBanner(id: string) {
-    await supabase.from("home_banners").delete().eq("id", id);
+    const { error } = await supabase.from("home_banners").delete().eq("id", id);
+    if (error) {
+      notify("خطا در حذف بنر: " + error.message);
+      return;
+    }
     notify("بنر حذف شد.");
-    loadAll();
+    await loadAll();
   }
 
   async function addClass(e: React.FormEvent) {
     e.preventDefault();
     if (!newClass.code.trim() || !newClass.level_title.trim()) return;
-    await supabase.from("academy_classes").insert({
+    const { error } = await supabase.from("academy_classes").insert({
       code: newClass.code.trim(),
       level_title: newClass.level_title.trim(),
       schedule_text: newClass.schedule_text.trim(),
       capacity_text: newClass.capacity_text.trim(),
       sort_order: classes.length + 1,
     });
-    setNewClass({ code: "", level_title: "", schedule_text: "", capacity_text: "ظرفیت محدود" });
+    if (error) {
+      notify("خطا در ثبت کلاس: " + error.message);
+      return;
+    }
+    setNewClass({
+      code: "",
+      level_title: "",
+      schedule_text: "",
+      capacity_text: "ظرفیت محدود",
+    });
     notify("کلاس جدید ثبت شد.");
-    loadAll();
+    await loadAll();
   }
 
   async function updateClassCapacity(id: string, capacity_text: string) {
-    await supabase.from("academy_classes").update({ capacity_text }).eq("id", id);
+    const { error } = await supabase
+      .from("academy_classes")
+      .update({ capacity_text })
+      .eq("id", id);
+    if (error) {
+      notify("خطا در بروزرسانی ظرفیت: " + error.message);
+      return;
+    }
     notify("ظرفیت کلاس به‌روزرسانی شد.");
-    loadAll();
+    await loadAll();
   }
 
   async function deleteClass(id: string) {
-    await supabase.from("academy_classes").delete().eq("id", id);
+    const { error } = await supabase.from("academy_classes").delete().eq("id", id);
+    if (error) {
+      notify("خطا در حذف کلاس: " + error.message);
+      return;
+    }
     notify("کلاس حذف شد.");
-    loadAll();
+    await loadAll();
   }
 
   async function addCoach(e: React.FormEvent) {
     e.preventDefault();
     if (!newCoach.full_name.trim()) return;
-    await supabase.from("academy_coaches").insert({
+    const { error } = await supabase.from("academy_coaches").insert({
       full_name: newCoach.full_name.trim(),
       role_title: newCoach.role_title.trim(),
       specialty: newCoach.specialty.trim(),
       avatar_url: newCoach.avatar_url.trim() || null,
       sort_order: coaches.length + 1,
     });
+    if (error) {
+      notify("خطا در ثبت مربی: " + error.message);
+      return;
+    }
     setNewCoach({ full_name: "", role_title: "", specialty: "", avatar_url: "" });
     notify("عضو کادر فنی اضافه شد.");
-    loadAll();
+    await loadAll();
   }
 
   async function deleteCoach(id: string) {
-    await supabase.from("academy_coaches").delete().eq("id", id);
+    const { error } = await supabase.from("academy_coaches").delete().eq("id", id);
+    if (error) {
+      notify("خطا در حذف مربی: " + error.message);
+      return;
+    }
     notify("عضو کادر فنی حذف شد.");
-    loadAll();
+    await loadAll();
   }
 
   async function saveGeneralSettings(e: React.FormEvent) {
     e.preventDefault();
-    await supabase.from("academy_settings").upsert({ id: 1, ...settings });
+    const { error } = await supabase
+      .from("academy_settings")
+      .upsert({ id: 1, ...settings }, { onConflict: "id" });
+    if (error) {
+      notify("خطا در ذخیره تنظیمات: " + error.message);
+      return;
+    }
     notify("تنظیمات عمومی آکادمی ذخیره شد.");
   }
 
   return (
-    <section dir="rtl" className="rounded-3xl bg-white p-5 border border-slate-200 shadow-sm space-y-4">
+    <section
+      dir="rtl"
+      className="rounded-3xl bg-white p-5 border border-slate-200 shadow-sm space-y-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
         <h2 className="text-sm sm:text-base font-black text-[#262B30]">
           تنظیمات پویا صفحه اول، کلاس‌ها و کادر فنی
@@ -229,10 +280,12 @@ export default function AdminSiteSettingsManager() {
         </div>
       )}
 
-      {/* تب بنرها */}
       {tab === "banners" && (
         <div className="space-y-4">
-          <form onSubmit={addBanner} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+          <form
+            onSubmit={addBanner}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 bg-slate-50 p-3.5 rounded-2xl border border-slate-200"
+          >
             <input
               type="text"
               placeholder="برچسب بالای بنر (مثلاً ترم زمستان)"
@@ -257,14 +310,19 @@ export default function AdminSiteSettingsManager() {
             />
             <select
               value={newBanner.cta_action}
-              onChange={(e) => setNewBanner((b) => ({ ...b, cta_action: e.target.value }))}
+              onChange={(e) =>
+                setNewBanner((b) => ({ ...b, cta_action: e.target.value }))
+              }
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
             >
               <option value="register">باز کردن فرم ثبت‌نام</option>
               <option value="classes">باز کردن جدول کلاس‌ها</option>
               <option value="stars">باز کردن تالار ستارگان</option>
             </select>
-            <button type="submit" className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#E12626] text-white py-2 text-xs font-black">
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#E12626] text-white py-2 text-xs font-black"
+            >
               <Plus className="h-4 w-4" />
               <span>افزودن بنر</span>
             </button>
@@ -272,13 +330,20 @@ export default function AdminSiteSettingsManager() {
 
           <div className="space-y-2">
             {banners.map((b) => (
-              <div key={b.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 bg-slate-50/60">
+              <div
+                key={b.id}
+                className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 bg-slate-50/60"
+              >
                 <div>
                   <span className="text-[10px] font-black text-[#E12626]">{b.badge}</span>
                   <div className="text-xs font-black text-[#262B30]">{b.title}</div>
                   <div className="text-[11px] text-slate-500">{b.subtitle}</div>
                 </div>
-                <button type="button" onClick={() => deleteBanner(b.id)} className="rounded-lg bg-rose-100 p-1.5 text-rose-800 hover:bg-rose-200">
+                <button
+                  type="button"
+                  onClick={() => deleteBanner(b.id)}
+                  className="rounded-lg bg-rose-100 p-1.5 text-rose-800 hover:bg-rose-200"
+                >
                   <Trash2 className="h-4 w-4" />
                 </button>
               </div>
@@ -287,14 +352,16 @@ export default function AdminSiteSettingsManager() {
         </div>
       )}
 
-      {/* تب کلاس‌ها */}
       {tab === "classes" && (
         <div className="space-y-4">
-          <form onSubmit={addClass} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+          <form
+            onSubmit={addClass}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 bg-slate-50 p-3.5 rounded-2xl border border-slate-200"
+          >
             <input
               type="text"
               required
-              placeholder="کد کلاس (مثلاً ۵۳۱) *"
+              placeholder="کد کلاس (مثلاً ۵۴۱) *"
               value={newClass.code}
               onChange={(e) => setNewClass((c) => ({ ...c, code: e.target.value }))}
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
@@ -304,24 +371,33 @@ export default function AdminSiteSettingsManager() {
               required
               placeholder="عنوان سطح *"
               value={newClass.level_title}
-              onChange={(e) => setNewClass((c) => ({ ...c, level_title: e.target.value }))}
+              onChange={(e) =>
+                setNewClass((c) => ({ ...c, level_title: e.target.value }))
+              }
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
             />
             <input
               type="text"
               placeholder="روز و ساعت (مثلاً زوج ۱۶ تا ۱۷:۳۰)"
               value={newClass.schedule_text}
-              onChange={(e) => setNewClass((c) => ({ ...c, schedule_text: e.target.value }))}
+              onChange={(e) =>
+                setNewClass((c) => ({ ...c, schedule_text: e.target.value }))
+              }
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
             />
             <input
               type="text"
               placeholder="وضعیت ظرفیت"
               value={newClass.capacity_text}
-              onChange={(e) => setNewClass((c) => ({ ...c, capacity_text: e.target.value }))}
+              onChange={(e) =>
+                setNewClass((c) => ({ ...c, capacity_text: e.target.value }))
+              }
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
             />
-            <button type="submit" className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#262B30] text-white py-2 text-xs font-black">
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#262B30] text-white py-2 text-xs font-black"
+            >
               <Plus className="h-4 w-4" />
               <span>افزودن کلاس</span>
             </button>
@@ -329,9 +405,14 @@ export default function AdminSiteSettingsManager() {
 
           <div className="space-y-2">
             {classes.map((cls) => (
-              <div key={cls.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 bg-slate-50/60">
+              <div
+                key={cls.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 bg-slate-50/60"
+              >
                 <div>
-                  <div className="text-xs font-black text-[#262B30]">کد {cls.code} • {cls.level_title}</div>
+                  <div className="text-xs font-black text-[#262B30]">
+                    کد {cls.code} • {cls.level_title}
+                  </div>
                   <div className="text-[11px] text-slate-500">{cls.schedule_text}</div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -341,7 +422,11 @@ export default function AdminSiteSettingsManager() {
                     onBlur={(e) => updateClassCapacity(cls.id, e.target.value)}
                     className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold w-36"
                   />
-                  <button type="button" onClick={() => deleteClass(cls.id)} className="rounded-lg bg-rose-100 p-1.5 text-rose-800 hover:bg-rose-200">
+                  <button
+                    type="button"
+                    onClick={() => deleteClass(cls.id)}
+                    className="rounded-lg bg-rose-100 p-1.5 text-rose-800 hover:bg-rose-200"
+                  >
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
@@ -351,40 +436,53 @@ export default function AdminSiteSettingsManager() {
         </div>
       )}
 
-      {/* تب کادر فنی */}
       {tab === "coaches" && (
         <div className="space-y-4">
-          <form onSubmit={addCoach} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+          <form
+            onSubmit={addCoach}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 bg-slate-50 p-3.5 rounded-2xl border border-slate-200"
+          >
             <input
               type="text"
               required
               placeholder="نام مربی *"
               value={newCoach.full_name}
-              onChange={(e) => setNewCoach((c) => ({ ...c, full_name: e.target.value }))}
+              onChange={(e) =>
+                setNewCoach((c) => ({ ...c, full_name: e.target.value }))
+              }
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
             />
             <input
               type="text"
               placeholder="سمت / مدرک مربیگری"
               value={newCoach.role_title}
-              onChange={(e) => setNewCoach((c) => ({ ...c, role_title: e.target.value }))}
+              onChange={(e) =>
+                setNewCoach((c) => ({ ...c, role_title: e.target.value }))
+              }
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
             />
             <input
               type="text"
               placeholder="حوزه تخصص"
               value={newCoach.specialty}
-              onChange={(e) => setNewCoach((c) => ({ ...c, specialty: e.target.value }))}
+              onChange={(e) =>
+                setNewCoach((c) => ({ ...c, specialty: e.target.value }))
+              }
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
             />
             <input
               type="text"
               placeholder="لینک عکس آواتار (اختیاری)"
               value={newCoach.avatar_url}
-              onChange={(e) => setNewCoach((c) => ({ ...c, avatar_url: e.target.value }))}
+              onChange={(e) =>
+                setNewCoach((c) => ({ ...c, avatar_url: e.target.value }))
+              }
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
             />
-            <button type="submit" className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#262B30] text-white py-2 text-xs font-black">
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#262B30] text-white py-2 text-xs font-black"
+            >
               <Plus className="h-4 w-4" />
               <span>افزودن مربی</span>
             </button>
@@ -392,13 +490,22 @@ export default function AdminSiteSettingsManager() {
 
           <div className="space-y-2">
             {coaches.map((co) => (
-              <div key={co.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 bg-slate-50/60">
+              <div
+                key={co.id}
+                className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 bg-slate-50/60"
+              >
                 <div>
                   <div className="text-xs font-black text-[#262B30]">{co.full_name}</div>
-                  <div className="text-[11px] text-[#E12626] font-bold">{co.role_title}</div>
+                  <div className="text-[11px] text-[#E12626] font-bold">
+                    {co.role_title}
+                  </div>
                   <div className="text-[11px] text-slate-500">{co.specialty}</div>
                 </div>
-                <button type="button" onClick={() => deleteCoach(co.id)} className="rounded-lg bg-rose-100 p-1.5 text-rose-800 hover:bg-rose-200">
+                <button
+                  type="button"
+                  onClick={() => deleteCoach(co.id)}
+                  className="rounded-lg bg-rose-100 p-1.5 text-rose-800 hover:bg-rose-200"
+                >
                   <Trash2 className="h-4 w-4" />
                 </button>
               </div>
@@ -407,63 +514,86 @@ export default function AdminSiteSettingsManager() {
         </div>
       )}
 
-      {/* تب تنظیمات عمومی */}
       {tab === "general" && (
-        <form onSubmit={saveGeneralSettings} className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+        <form
+          onSubmit={saveGeneralSettings}
+          className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200"
+        >
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">عنوان آکادمی</label>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              عنوان آکادمی
+            </label>
             <input
               type="text"
               value={settings.academy_title}
-              onChange={(e) => setSettings((s) => ({ ...s, academy_title: e.target.value }))}
+              onChange={(e) =>
+                setSettings((s) => ({ ...s, academy_title: e.target.value }))
+              }
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">آدرس سالن تمرین</label>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              آدرس سالن تمرین
+            </label>
             <input
               type="text"
               value={settings.hall_address}
-              onChange={(e) => setSettings((s) => ({ ...s, hall_address: e.target.value }))}
+              onChange={(e) =>
+                setSettings((s) => ({ ...s, hall_address: e.target.value }))
+              }
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">آی‌دی اینستاگرام</label>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              آی‌دی اینستاگرام
+            </label>
             <input
               type="text"
               value={settings.instagram_handle}
-              onChange={(e) => setSettings((s) => ({ ...s, instagram_handle: e.target.value }))}
+              onChange={(e) =>
+                setSettings((s) => ({ ...s, instagram_handle: e.target.value }))
+              }
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">ربات تلگرام</label>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              ربات تلگرام
+            </label>
             <input
               type="text"
               value={settings.telegram_bot}
-              onChange={(e) => setSettings((s) => ({ ...s, telegram_bot: e.target.value }))}
+              onChange={(e) =>
+                setSettings((s) => ({ ...s, telegram_bot: e.target.value }))
+              }
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
             />
           </div>
           <div className="sm:col-span-2">
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">تیتر بنر میانی صفحه اول</label>
+            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              تیتر بنر میانی صفحه اول
+            </label>
             <input
               type="text"
               value={settings.mid_banner_title}
-              onChange={(e) => setSettings((s) => ({ ...s, mid_banner_title: e.target.value }))}
+              onChange={(e) =>
+                setSettings((s) => ({ ...s, mid_banner_title: e.target.value }))
+              }
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
             />
           </div>
-          <button type="submit" className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#E12626] hover:bg-red-700 text-white py-2.5 text-xs font-black">
+          <button
+            type="submit"
+            className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#E12626] hover:bg-red-700 text-white py-2.5 text-xs font-black"
+          >
             <Save className="h-4 w-4" />
-            <span>ذخیره تنظیمات عمومی</span>
+            <span>ذخیره تنظیمات عمومی آکادمی</span>
           </button>
         </form>
       )}
     </section>
   );
 }
-    </section>
-  );
-}
+```[cite: 2]
