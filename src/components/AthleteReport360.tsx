@@ -15,6 +15,48 @@ interface ReportData {
   behaviors: any[];
 }
 
+function getActorProfileId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const raw = localStorage.getItem("kasra_user");
+    const parsed = raw ? JSON.parse(raw) : null;
+    return typeof parsed?.id === "string" ? parsed.id.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
+function formatDate(d?: string | null): string {
+  if (!d) return "—";
+  const trimmed = String(d).trim();
+  if (!trimmed) return "—";
+  // اگر تاریخ از قبل شمسی باشد (مثلاً 1405/10/01) همان را برگردان
+  if (/^1[34]\d{2}[\/\-]\d{1,2}[\/\-]\d{1,2}/.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const parsed = new Date(trimmed);
+    if (Number.isNaN(parsed.getTime())) return trimmed;
+    return parsed.toLocaleDateString("fa-IR");
+  } catch {
+    return trimmed;
+  }
+}
+
+function getAttendanceStatusMeta(statusRaw?: string | null): {
+  label: string;
+  type: "present" | "late" | "absent";
+} {
+  const s = String(statusRaw || "").trim().toLowerCase();
+  if (["present", "حاضر", "on_time"].includes(s)) {
+    return { label: "حاضر", type: "present" };
+  }
+  if (["late", "تأخیر", "تاخیر"].includes(s)) {
+    return { label: "تأخیر", type: "late" };
+  }
+  return { label: "غایب", type: "absent" };
+}
+
 export default function AthleteReport360({
   athleteId,
   athleteName,
@@ -31,21 +73,37 @@ export default function AthleteReport360({
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(
-          `/api/reports/athlete-360?athleteId=${encodeURIComponent(athleteId)}`,
-          { cache: "no-store" }
-        );
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || "خطا در بارگذاری گزارش");
+        const actorId = getActorProfileId();
+        if (!actorId) {
+          throw new Error("اطلاعات ورود یافت نشد. لطفاً مجدداً وارد حساب خود شوید.");
+        }
+
+        const qs = new URLSearchParams({
+          athleteId,
+          actorProfileId: actorId,
+        });
+
+        const res = await fetch(`/api/reports/athlete-360?${qs.toString()}`, {
+          cache: "no-store",
+          headers: {
+            "x-actor-id": actorId,
+          },
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(json?.error || "خطا در بارگذاری گزارش");
+        }
         if (active) setData(json);
-      } catch (e: any) {
-        if (active) setError(e?.message || "خطای ارتباط با سرور");
+      } catch (e: unknown) {
+        if (active) {
+          setError(e instanceof Error ? e.message : "خطای ارتباط با سرور");
+        }
       } finally {
         if (active) setLoading(false);
       }
     }
 
-    fetchReport();
+    void fetchReport();
     return () => {
       active = false;
     };
@@ -61,7 +119,7 @@ export default function AthleteReport360({
 
   if (error || !data) {
     return (
-      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center text-rose-700">
+      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center text-rose-700 font-bold text-sm">
         {error || "اطلاعاتی برای نمایش یافت نشد."}
       </div>
     );
@@ -69,18 +127,23 @@ export default function AthleteReport360({
 
   // محاسبه خلاصه حضورغیاب
   const totalSessions = data.attendance.length;
-  const presentCount = data.attendance.filter((a) =>
-    ["present", "حاضر", "on_time"].includes(String(a.status || "").toLowerCase())
+  const presentCount = data.attendance.filter(
+    (a) => getAttendanceStatusMeta(a.status).type === "present"
   ).length;
-  const absentCount = data.attendance.filter((a) =>
-    ["absent", "غایب"].includes(String(a.status || "").toLowerCase())
+  const lateCount = data.attendance.filter(
+    (a) => getAttendanceStatusMeta(a.status).type === "late"
+  ).length;
+  const absentCount = data.attendance.filter(
+    (a) => getAttendanceStatusMeta(a.status).type === "absent"
   ).length;
   const attendanceRate =
-    totalSessions > 0 ? Math.round((presentCount / totalSessions) * 100) : 0;
+    totalSessions > 0
+      ? Math.round(((presentCount + lateCount) / totalSessions) * 100)
+      : 0;
 
   // محاسبه میانگین نمره فنی (در صورت عددی بودن)
   const numericScores = data.assessments
-    .map((x) => Number(x.score ?? x.rating ?? x.grade))
+    .map((x) => Number(x.score ?? x.mastery_score ?? x.rating ?? x.grade))
     .filter((n) => !Number.isNaN(n) && n > 0);
   const avgScore =
     numericScores.length > 0
@@ -89,15 +152,6 @@ export default function AthleteReport360({
 
   const displayName =
     athleteName || data.profile?.full_name || data.profile?.username || "ورزشکار";
-
-  const formatDate = (d?: string) => {
-    if (!d) return "—";
-    try {
-      return new Date(d).toLocaleDateString("fa-IR");
-    } catch {
-      return d;
-    }
-  };
 
   return (
     <div
@@ -135,7 +189,7 @@ export default function AthleteReport360({
             {attendanceRate}%
           </div>
           <div className="mt-1 text-[11px] text-slate-500">
-            {presentCount} حاضر / {absentCount} غایب
+            {presentCount} حاضر{lateCount > 0 ? ` / ${lateCount} تأخیر` : ""} / {absentCount} غایب
           </div>
         </div>
 
@@ -176,20 +230,24 @@ export default function AthleteReport360({
         ) : (
           <div className="flex flex-wrap gap-2">
             {data.attendance.slice(0, 10).map((item, idx) => {
-              const isPresent = ["present", "حاضر", "on_time"].includes(
-                String(item.status || "").toLowerCase()
-              );
+              const meta = getAttendanceStatusMeta(item.status);
+              const dateLabel =
+                item.session_date_jalali ||
+                formatDate(item.session_date || item.created_at);
+              const badgeClass =
+                meta.type === "present"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : meta.type === "late"
+                  ? "border-amber-200 bg-amber-50 text-amber-800"
+                  : "border-rose-200 bg-rose-50 text-rose-800";
+
               return (
                 <div
                   key={item.id || idx}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
-                    isPresent
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                      : "border-rose-200 bg-rose-50 text-rose-800"
-                  }`}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${badgeClass}`}
                 >
-                  جلسه {item.session_number ?? "—"} ({formatDate(item.session_date || item.created_at)}):{" "}
-                  <strong>{isPresent ? "حاضر" : "غایب / تأخیر"}</strong>
+                  جلسه {item.session_number ?? "—"} ({dateLabel}):{" "}
+                  <strong>{meta.label}</strong>
                 </div>
               );
             })}
@@ -222,11 +280,11 @@ export default function AthleteReport360({
                       {row.skill_title || row.stage || row.curriculum_item_id || "سرفصل فنی"}
                     </td>
                     <td className="p-3 font-bold text-rose-700">
-                      {row.score ?? row.rating ?? row.level ?? "—"}
+                      {row.score ?? row.mastery_score ?? row.rating ?? row.level ?? "—"}
                     </td>
                     <td className="p-3 text-slate-600">{row.note || row.notes || "—"}</td>
                     <td className="p-3 text-xs text-slate-500">
-                      {formatDate(row.assessed_at || row.created_at)}
+                      {formatDate(row.eval_date || row.assessed_at || row.created_at)}
                     </td>
                   </tr>
                 ))}
@@ -255,7 +313,7 @@ export default function AthleteReport360({
                     {f.test_name || f.test_title || "آزمون جسمانی"}
                   </div>
                   <div className="text-xs text-slate-500">
-                    {formatDate(f.recorded_at || f.created_at)}
+                    {formatDate(f.test_date || f.recorded_at || f.created_at)}
                   </div>
                 </div>
                 <div className="rounded-lg bg-emerald-50 px-3 py-1 text-sm font-bold text-emerald-800">
@@ -286,7 +344,7 @@ export default function AthleteReport360({
                   {b.note ? ` — ${b.note}` : ""}
                 </div>
                 <span className="text-xs text-slate-500">
-                  {formatDate(b.created_at)}
+                  {formatDate(b.log_date || b.created_at)}
                 </span>
               </div>
             ))}
