@@ -15,8 +15,8 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function getServiceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
 
   if (!url || !serviceKey) {
     return null;
@@ -50,7 +50,11 @@ export async function GET(req: NextRequest) {
 
     if (sessionNumberParam !== null && sessionNumberParam.trim() !== "") {
       const sessionNumber = Number(sessionNumberParam);
-      if (!Number.isInteger(sessionNumber) || sessionNumber < 1 || sessionNumber > 60) {
+      if (
+        !Number.isInteger(sessionNumber) ||
+        sessionNumber < 1 ||
+        sessionNumber > 60
+      ) {
         return NextResponse.json(
           { error: "شماره جلسه نامعتبر است." },
           { status: 400 }
@@ -99,9 +103,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
-    const actorProfileId = String(body?.actorProfileId ?? "").trim();
-    const items = Array.isArray(body?.items)
+    const body = (await req.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null;
+    if (!body) {
+      return NextResponse.json(
+        { error: "بدنه درخواست نامعتبر است." },
+        { status: 400 }
+      );
+    }
+
+    const actorProfileId = String(body.actorProfileId ?? "").trim();
+    const items = Array.isArray(body.items)
       ? (body.items as SchedulePayloadItem[])
       : [];
 
@@ -132,7 +146,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (profile.role !== "admin" || profile.is_active === false) {
+    if (
+      profile.is_active === false ||
+      (profile.role !== "admin" && profile.role !== "manager")
+    ) {
       return NextResponse.json(
         { error: "فقط مدیر فعال اجازه ویرایش تقویم جلسات را دارد." },
         { status: 403 }
