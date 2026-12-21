@@ -1,734 +1,392 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Wallet,
-  Calculator,
-  CheckCircle2,
-  AlertCircle,
-  Loader2,
-  Save,
-  Trash2,
-} from "lucide-react";
+import { Calculator, Loader2, Save, Printer } from "lucide-react";
 
-interface CoachPayrollPanelProps {
-  actorProfileId: string;
-  role: "admin" | "manager" | "coach" | "instructor";
-}
+const FALLBACK_TERM_ID = "0a446fac-ab7e-47c0-b21e-38a62aab3226";
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-interface TermOption {
-  id: string;
+interface ClassBreakdown {
+  class_code: string;
   title: string;
-  status: string;
-}
-
-interface CoachSummaryRow {
-  coach_id: string;
-  full_name: string;
-  role: string;
-  coaching_grade: string | null;
-  base_salary_per_session: number;
-  monthly_fixed_allowance: number;
-  primary_sessions: number;
-  assistant_sessions: number;
-  primary_class_codes: string[];
+  role: "primary" | "assistant";
+  sessions: number;
 }
 
 interface PayrollRow {
-  id: string;
   coach_id: string;
-  term_id: string | null;
-  period_label: string;
-  sessions_held: number;
-  rate_per_session: number;
-  bonus_amount: number;
-  deduction_amount: number;
-  total_payable: number | null;
-  payment_status: "pending" | "paid" | "on_hold";
-  paid_at: string | null;
-  tracking_code: string | null;
-  note: string | null;
-  created_at: string;
+  full_name: string;
+  phone: string;
+  base_salary_per_session: number;
+  assistant_rate_per_session: number;
+  monthly_fixed_allowance: number;
+  primary_sessions: number;
+  assistant_sessions: number;
+  primary_pay: number;
+  assistant_pay: number;
+  total_pay: number;
+  class_breakdown: ClassBreakdown[];
 }
 
-const STATUS_META: Record<
-  PayrollRow["payment_status"],
-  { label: string; cls: string }
-> = {
-  pending: {
-    label: "در انتظار پرداخت",
-    cls: "bg-amber-100 text-amber-900 border-amber-200",
-  },
-  paid: {
-    label: "پرداخت‌شده",
-    cls: "bg-emerald-100 text-emerald-900 border-emerald-200",
-  },
-  on_hold: {
-    label: "معلق / بررسی",
-    cls: "bg-slate-200 text-slate-700 border-slate-300",
-  },
-};
-
-function toEnglishInt(val: string): number {
-  const cleaned = val
-    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
-    .replace(/\D/g, "");
-  return cleaned ? Number(cleaned) : 0;
+interface RateDraft {
+  base: string;
+  fixed: string;
+  bonus: string;
 }
 
-export default function CoachPayrollPanel({
-  actorProfileId,
-  role,
-}: CoachPayrollPanelProps) {
-  const isAdmin = role === "admin" || role === "manager";
-  const [terms, setTerms] = useState<TermOption[]>([]);
-  const [selectedTermId, setSelectedTermId] = useState<string>("");
-  const [coaches, setCoaches] = useState<CoachSummaryRow[]>([]);
-  const [payrolls, setPayrolls] = useState<PayrollRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(
-    null
-  );
+function formatToman(n: number): string {
+  return `${Math.round(n).toLocaleString("fa-IR")} تومان`;
+}
 
-  // ویرایش نرخ هر مربی
-  const [rateDrafts, setRateDrafts] = useState<
-    Record<string, { rate: string; allowance: string }>
-  >({});
+export default function CoachPayrollPanel() {
+  const [termId, setTermId] = useState<string>(FALLBACK_TERM_ID);
+  const [assistantRatio, setAssistantRatio] = useState<number>(0.5);
+  const [rows, setRows] = useState<PayrollRow[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, RateDraft>>({});
+  const [loading, setLoading] = useState<boolean>(true);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{
+    text: string;
+    type: "ok" | "err";
+  } | null>(null);
 
-  // فرم صدور فیش حق‌الزحمه
-  const [formCoachId, setFormCoachId] = useState("");
-  const [formPeriodLabel, setFormPeriodLabel] = useState("");
-  const [formSessions, setFormSessions] = useState("0");
-  const [formRate, setFormRate] = useState("0");
-  const [formBonus, setFormBonus] = useState("0");
-  const [formDeduction, setFormDeduction] = useState("0");
-  const [formStatus, setFormStatus] =
-    useState<PayrollRow["payment_status"]>("pending");
-  const [formTracking, setFormTracking] = useState("");
-  const [formNote, setFormNote] = useState("");
+  const actorProfileId = useMemo(() => {
+    if (typeof window === "undefined") return "";
+    try {
+      const raw = localStorage.getItem("kasra_user");
+      const parsed = raw ? JSON.parse(raw) : null;
+      return typeof parsed?.id === "string" && UUID_REGEX.test(parsed.id)
+        ? parsed.id
+        : "";
+    } catch {
+      return "";
+    }
+  }, []);
 
-  const loadData = useCallback(
-    async (termOverride?: string) => {
-      if (!actorProfileId) return;
-      setLoading(true);
-      try {
-        const qs = new URLSearchParams({ actorProfileId });
-        const termToUse = termOverride ?? selectedTermId;
-        if (termToUse) qs.set("term_id", termToUse);
+  const loadPayroll = useCallback(async () => {
+    if (!actorProfileId) {
+      setLoading(false);
+      setFeedback({
+        text: "شناسه مدیر یافت نشد. لطفاً مجدداً وارد شوید.",
+        type: "err",
+      });
+      return;
+    }
 
-        const res = await fetch(`/api/coach-payroll?${qs.toString()}`, {
-          cache: "no-store",
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(data?.error || `خطا در دریافت اطلاعات (کد ${res.status})`);
-        }
-
-        const loadedTerms = (data.terms ?? []) as TermOption[];
-        const loadedCoaches = (data.coaches ?? []) as CoachSummaryRow[];
-        setTerms(loadedTerms);
-        setSelectedTermId(data.selectedTermId || "");
-        setCoaches(loadedCoaches);
-        setPayrolls((data.payrolls ?? []) as PayrollRow[]);
-
-        const drafts: Record<string, { rate: string; allowance: string }> = {};
-        for (const c of loadedCoaches) {
-          drafts[c.coach_id] = {
-            rate: String(c.base_salary_per_session),
-            allowance: String(c.monthly_fixed_allowance),
-          };
-        }
-        setRateDrafts(drafts);
-
-        const activeTermTitle =
-          loadedTerms.find((t) => t.id === data.selectedTermId)?.title ||
-          "دوره جاری";
-        setFormPeriodLabel((prev) => prev || activeTermTitle);
-        setFormCoachId((prev) => prev || loadedCoaches[0]?.coach_id || "");
-      } catch (err: unknown) {
-        setMsg({
-          type: "err",
-          text:
-            err instanceof Error
-              ? err.message
-              : "خطا در بارگذاری بخش حق‌الزحمه.",
-        });
-      } finally {
-        setLoading(false);
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams({
+        actorProfileId,
+        term_id: termId,
+        assistantRatio: String(assistantRatio),
+      });
+      const res = await fetch(`/api/coach-payroll?${qs.toString()}`, {
+        cache: "no-store",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "خطا در دریافت گزارش حق‌الزحمه");
       }
-    },
-    [actorProfileId, selectedTermId]
-  );
+
+      if (data.term_id) setTermId(String(data.term_id));
+      const fetchedRows = (data.rows ?? []) as PayrollRow[];
+      setRows(fetchedRows);
+
+      const nextDrafts: Record<string, RateDraft> = {};
+      for (const r of fetchedRows) {
+        nextDrafts[r.coach_id] = {
+          base: String(r.base_salary_per_session || 0),
+          fixed: String(r.monthly_fixed_allowance || 0),
+          bonus: "0",
+        };
+      }
+      setDrafts(nextDrafts);
+    } catch (err: unknown) {
+      setFeedback({
+        text: err instanceof Error ? err.message : "خطا در بارگذاری حق‌الزحمه.",
+        type: "err",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [actorProfileId, termId, assistantRatio]);
 
   useEffect(() => {
-    void loadData("");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [actorProfileId]);
+    void loadPayroll();
+  }, [loadPayroll]);
 
-  const coachNameMap = useMemo(
-    () => new Map(coaches.map((c) => [c.coach_id, c.full_name])),
-    [coaches]
-  );
+  async function saveRates(coachId: string) {
+    if (!actorProfileId) return;
+    const d = drafts[coachId];
+    if (!d) return;
 
-  const previewTotal =
-    toEnglishInt(formSessions) * toEnglishInt(formRate) +
-    toEnglishInt(formBonus) -
-    toEnglishInt(formDeduction);
-
-  function fillFormFromCoach(coach: CoachSummaryRow) {
-    const activeTermTitle =
-      terms.find((t) => t.id === selectedTermId)?.title || "دوره جاری";
-    setFormCoachId(coach.coach_id);
-    setFormPeriodLabel(activeTermTitle);
-    setFormSessions(String(coach.primary_sessions));
-    setFormRate(String(coach.base_salary_per_session));
-    setFormBonus(String(coach.monthly_fixed_allowance));
-    setFormDeduction("0");
-    setFormStatus("pending");
-    setFormTracking("");
-    setFormNote(
-      coach.assistant_sessions > 0
-        ? `جلسات کمک‌مربی ثبت‌شده: ${coach.assistant_sessions}`
-        : ""
-    );
-  }
-
-  async function handleSaveRate(coachId: string) {
-    const draft = rateDrafts[coachId];
-    if (!draft) return;
-    setBusy(true);
-    setMsg(null);
+    setSavingId(coachId);
+    setFeedback(null);
     try {
       const res = await fetch("/api/coach-payroll", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           actorProfileId,
-          action: "update_rate",
           coach_id: coachId,
-          base_salary_per_session: toEnglishInt(draft.rate),
-          monthly_fixed_allowance: toEnglishInt(draft.allowance),
+          base_salary_per_session: Math.max(0, Number(d.base) || 0),
+          monthly_fixed_allowance: Math.max(0, Number(d.fixed) || 0),
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error || "خطا در ذخیره نرخ مربی.");
-      setMsg({ type: "ok", text: "نرخ هر جلسه مربی ذخیره شد." });
-      await loadData(selectedTermId);
+
+      setFeedback({ text: "نرخ حق‌الزحمه مربی با موفقیت ذخیره شد.", type: "ok" });
+      await loadPayroll();
     } catch (err: unknown) {
-      setMsg({
+      setFeedback({
+        text: err instanceof Error ? err.message : "خطا در ذخیره نرخ مربی.",
         type: "err",
-        text: err instanceof Error ? err.message : "خطا در ذخیره نرخ.",
       });
     } finally {
-      setBusy(false);
+      setSavingId(null);
     }
   }
 
-  async function handleCreatePayroll(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setMsg(null);
-    try {
-      const res = await fetch("/api/coach-payroll", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          actorProfileId,
-          action: "save_payroll",
-          coach_id: formCoachId,
-          term_id: selectedTermId || null,
-          period_label: formPeriodLabel.trim(),
-          sessions_held: toEnglishInt(formSessions),
-          rate_per_session: toEnglishInt(formRate),
-          bonus_amount: toEnglishInt(formBonus),
-          deduction_amount: toEnglishInt(formDeduction),
-          payment_status: formStatus,
-          tracking_code: formTracking.trim() || null,
-          note: formNote.trim() || null,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error || "خطا در ثبت فیش حق‌الزحمه.");
-      setMsg({ type: "ok", text: "فیش حق‌الزحمه مربی با موفقیت ثبت شد." });
-      setFormTracking("");
-      setFormNote("");
-      await loadData(selectedTermId);
-    } catch (err: unknown) {
-      setMsg({
-        type: "err",
-        text: err instanceof Error ? err.message : "خطا در ثبت فیش.",
-      });
-    } finally {
-      setBusy(false);
-    }
-  }
+  const computedRows = useMemo(() => {
+    return rows.map((r) => {
+      const d = drafts[r.coach_id];
+      const baseRate = d ? Math.max(0, Number(d.base) || 0) : r.base_salary_per_session;
+      const fixed = d ? Math.max(0, Number(d.fixed) || 0) : r.monthly_fixed_allowance;
+      const bonus = d ? Number(d.bonus) || 0 : 0;
 
-  async function handleStatusChange(
-    id: string,
-    nextStatus: PayrollRow["payment_status"]
-  ) {
-    setBusy(true);
-    setMsg(null);
-    try {
-      const res = await fetch("/api/coach-payroll", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          actorProfileId,
-          action: "update_status",
-          id,
-          payment_status: nextStatus,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error || "خطا در تغییر وضعیت فیش.");
-      setPayrolls((prev) =>
-        prev.map((p) =>
-          p.id === id
-            ? {
-                ...p,
-                payment_status: nextStatus,
-                paid_at: nextStatus === "paid" ? new Date().toISOString() : null,
-              }
-            : p
-        )
-      );
-      setMsg({ type: "ok", text: "وضعیت پرداخت فیش به‌روزرسانی شد." });
-    } catch (err: unknown) {
-      setMsg({
-        type: "err",
-        text: err instanceof Error ? err.message : "خطا در تغییر وضعیت.",
-      });
-    } finally {
-      setBusy(false);
-    }
-  }
+      const primaryPay = r.primary_sessions * baseRate;
+      const assistantRate = Math.round(baseRate * assistantRatio);
+      const assistantPay = r.assistant_sessions * assistantRate;
+      const netTotal = primaryPay + assistantPay + fixed + bonus;
 
-  async function handleDeletePayroll(id: string) {
-    if (!window.confirm("آیا از حذف این فیش حق‌الزحمه مطمئن هستید؟")) return;
-    setBusy(true);
-    setMsg(null);
-    try {
-      const res = await fetch("/api/coach-payroll", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          actorProfileId,
-          action: "delete_payroll",
-          id,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error || "خطا در حذف فیش.");
-      setPayrolls((prev) => prev.filter((p) => p.id !== id));
-      setMsg({ type: "ok", text: "فیش حذف شد." });
-    } catch (err: unknown) {
-      setMsg({
-        type: "err",
-        text: err instanceof Error ? err.message : "خطا در حذف فیش.",
-      });
-    } finally {
-      setBusy(false);
-    }
-  }
+      return {
+        ...r,
+        liveBaseRate: baseRate,
+        liveAssistantRate: assistantRate,
+        liveFixed: fixed,
+        liveBonus: bonus,
+        livePrimaryPay: primaryPay,
+        liveAssistantPay: assistantPay,
+        liveNetTotal: netTotal,
+      };
+    });
+  }, [rows, drafts, assistantRatio]);
 
-  if (loading) {
-    return (
-      <div className="rounded-2xl bg-white border border-slate-200 p-5 flex items-center justify-center gap-2 text-xs font-bold text-slate-500">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        <span>در حال بارگذاری سیستم حق‌الزحمه...</span>
-      </div>
-    );
-  }
+  const grandTotal = useMemo(
+    () => computedRows.reduce((sum, r) => sum + r.liveNetTotal, 0),
+    [computedRows]
+  );
 
   return (
-    <section
+    <div
       dir="rtl"
-      className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4"
+      className="space-y-4 rounded-2xl bg-white border border-slate-200 p-5 shadow-sm"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
         <div className="flex items-center gap-2">
-          <Wallet className="h-5 w-5 text-rose-800 shrink-0" />
+          <Calculator className="h-5 w-5 text-rose-800" />
           <div>
-            <h3 className="text-sm sm:text-base font-black text-slate-900">
-              {isAdmin
-                ? "محاسبه و مدیریت حق‌الزحمه مربیان (بر اساس جلسات)"
-                : "جلسات برگزارشده و فیش‌های حق‌الزحمه من"}
-            </h3>
+            <h2 className="text-base font-black text-slate-900">
+              محاسبه دقیق حق‌الزحمه مربیان
+            </h2>
             <p className="text-[11px] text-slate-500">
-              شمارش خودکار از اجتماع جلسات متمایز حضوروغیاب و گزارش جلسه
+              بر اساس جلسات یکتای ثبت‌شده در حضورغیاب (سرمربی + کمک‌مربی + ثابت + پاداش/کسورات)
             </p>
           </div>
         </div>
 
-        {terms.length > 0 && (
-          <select
-            value={selectedTermId}
-            onChange={(e) => void loadData(e.target.value)}
-            className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-900"
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <label className="flex items-center gap-1.5 rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700">
+            <span>ضریب کمک‌مربی:</span>
+            <select
+              value={assistantRatio}
+              onChange={(e) => setAssistantRatio(Number(e.target.value))}
+              className="bg-transparent font-black text-rose-900 focus:outline-none"
+            >
+              <option value={0.4}>۴۰٪</option>
+              <option value={0.5}>۵۰٪</option>
+              <option value={0.6}>۶۰٪</option>
+              <option value={0.75}>۷۵٪</option>
+              <option value={1}>۱۰۰٪</option>
+            </select>
+          </label>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 text-xs font-bold transition"
           >
-            {terms.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title}
-              </option>
-            ))}
-          </select>
-        )}
+            <Printer className="h-3.5 w-3.5" />
+            <span>چاپ فیش</span>
+          </button>
+        </div>
       </div>
 
-      {msg && (
+      {feedback && (
         <div
-          className={`flex items-center gap-2 rounded-xl border p-2.5 text-xs font-bold ${
-            msg.type === "ok"
-              ? "bg-emerald-50 text-emerald-900 border-emerald-200"
-              : "bg-rose-50 text-rose-900 border-rose-200"
+          className={`rounded-xl border p-3 text-xs font-bold ${
+            feedback.type === "ok"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-rose-50 border-rose-200 text-rose-800"
           }`}
         >
-          {msg.type === "ok" ? (
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-          ) : (
-            <AlertCircle className="h-4 w-4 shrink-0" />
-          )}
-          <span>{msg.text}</span>
+          {feedback.text}
         </div>
       )}
 
-      {/* خلاصه مربیان و نرخ جلسه */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {coaches.map((c) => {
-          const draft = rateDrafts[c.coach_id] ?? {
-            rate: String(c.base_salary_per_session),
-            allowance: String(c.monthly_fixed_allowance),
-          };
-          const estimated =
-            c.primary_sessions * c.base_salary_per_session +
-            c.monthly_fixed_allowance;
-
-          return (
-            <div
-              key={c.coach_id}
-              className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-xs sm:text-sm font-black text-slate-900">
-                    {c.full_name}
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    کلاس‌های سرمربی:{" "}
-                    {c.primary_class_codes.length > 0
-                      ? c.primary_class_codes.join("، ")
-                      : "—"}
-                  </div>
-                </div>
-
-                <div className="text-left shrink-0">
-                  <div className="rounded-lg bg-slate-900 text-amber-300 px-2.5 py-1 text-[11px] font-black">
-                    {c.primary_sessions.toLocaleString("fa-IR")} جلسه
-                  </div>
-                  {c.assistant_sessions > 0 && (
-                    <div className="text-[10px] text-slate-500 mt-0.5">
-                      +{c.assistant_sessions.toLocaleString("fa-IR")} کمک‌مربی
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {isAdmin ? (
-                <div className="space-y-2 pt-1 border-t border-slate-200/70">
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="text-[10px] font-bold text-slate-600 space-y-1">
-                      <span>نرخ هر جلسه (تومان)</span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={draft.rate}
-                        onChange={(e) =>
-                          setRateDrafts((prev) => ({
-                            ...prev,
-                            [c.coach_id]: { ...draft, rate: e.target.value },
-                          }))
-                        }
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold"
-                      />
-                    </label>
-                    <label className="text-[10px] font-bold text-slate-600 space-y-1">
-                      <span>مبلغ ثابت / کمک‌هزینه</span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={draft.allowance}
-                        onChange={(e) =>
-                          setRateDrafts((prev) => ({
-                            ...prev,
-                            [c.coach_id]: {
-                              ...draft,
-                              allowance: e.target.value,
-                            },
-                          }))
-                        }
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold"
-                      />
-                    </label>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleSaveRate(c.coach_id)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 text-[11px] font-bold disabled:opacity-50"
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                      <span>ذخیره نرخ</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => fillFormFromCoach(c)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-rose-900 hover:bg-rose-800 text-white px-3 py-1.5 text-[11px] font-bold"
-                    >
-                      <Calculator className="h-3.5 w-3.5" />
-                      <span>آماده‌سازی فیش</span>
-                    </button>
-                    <span className="text-[11px] font-bold text-emerald-800 mr-auto">
-                      برآورد: {estimated.toLocaleString("fa-IR")} ت
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 text-[11px]">
-                  <span className="text-slate-600">
-                    نرخ هر جلسه:{" "}
-                    <strong className="text-slate-900">
-                      {c.base_salary_per_session.toLocaleString("fa-IR")} تومان
-                    </strong>
-                  </span>
-                  <span className="text-emerald-800 font-black">
-                    برآورد این ترم: {estimated.toLocaleString("fa-IR")} تومان
-                  </span>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* فرم صدور فیش حق‌الزحمه فقط برای مدیر */}
-      {isAdmin && coaches.length > 0 && (
-        <form
-          onSubmit={handleCreatePayroll}
-          className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-xs font-black text-slate-900">
-              صدور فیش جدید حق‌الزحمه
-            </h4>
-            <span className="rounded-lg bg-emerald-100 text-emerald-900 px-2.5 py-1 text-xs font-black">
-              جمع قابل پرداخت: {previewTotal.toLocaleString("fa-IR")} تومان
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-            <select
-              value={formCoachId}
-              onChange={(e) => setFormCoachId(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold"
-            >
-              {coaches.map((c) => (
-                <option key={c.coach_id} value={c.coach_id}>
-                  {c.full_name}
-                </option>
-              ))}
-            </select>
-
-            <input
-              type="text"
-              required
-              placeholder="عنوان دوره (مثلاً دی ۱۴۰۵)"
-              value={formPeriodLabel}
-              onChange={(e) => setFormPeriodLabel(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold"
-            />
-
-            <input
-              type="text"
-              inputMode="numeric"
-              placeholder="تعداد جلسات"
-              value={formSessions}
-              onChange={(e) => setFormSessions(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold"
-            />
-
-            <input
-              type="text"
-              inputMode="numeric"
-              placeholder="نرخ هر جلسه"
-              value={formRate}
-              onChange={(e) => setFormRate(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold"
-            />
-
-            <input
-              type="text"
-              inputMode="numeric"
-              placeholder="پاداش / ثابت"
-              value={formBonus}
-              onChange={(e) => setFormBonus(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
-            />
-
-            <input
-              type="text"
-              inputMode="numeric"
-              placeholder="کسورات"
-              value={formDeduction}
-              onChange={(e) => setFormDeduction(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-            <select
-              value={formStatus}
-              onChange={(e) =>
-                setFormStatus(e.target.value as PayrollRow["payment_status"])
-              }
-              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold"
-            >
-              <option value="pending">در انتظار پرداخت</option>
-              <option value="paid">پرداخت‌شده</option>
-              <option value="on_hold">معلق / بررسی</option>
-            </select>
-
-            <input
-              type="text"
-              placeholder="کد پیگیری (اختیاری)"
-              value={formTracking}
-              onChange={(e) => setFormTracking(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
-            />
-
-            <input
-              type="text"
-              placeholder="توضیحات فیش (اختیاری)"
-              value={formNote}
-              onChange={(e) => setFormNote(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs"
-            />
-
-            <button
-              type="submit"
-              disabled={busy}
-              className="rounded-xl bg-rose-900 hover:bg-rose-800 text-white py-2 text-xs font-black transition disabled:opacity-50"
-            >
-              ثبت فیش حق‌الزحمه
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* جدول تاریخچه فیش‌ها */}
-      <div className="space-y-2">
-        <h4 className="text-xs font-black text-slate-800">
-          فیش‌های ثبت‌شده ({payrolls.length.toLocaleString("fa-IR")})
-        </h4>
-        {payrolls.length === 0 ? (
-          <p className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-center text-xs text-slate-500">
-            هنوز فیش حق‌الزحمه‌ای ثبت نشده است.
-          </p>
-        ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full text-right text-xs">
-              <thead className="bg-slate-100 text-slate-700">
-                <tr>
-                  {isAdmin && <th className="p-2.5">مربی</th>}
-                  <th className="p-2.5">دوره</th>
-                  <th className="p-2.5">جلسات</th>
-                  <th className="p-2.5">نرخ</th>
-                  <th className="p-2.5">جمع کل</th>
-                  <th className="p-2.5">وضعیت</th>
-                  {isAdmin && <th className="p-2.5 text-center">حذف</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {payrolls.map((p) => {
-                  const total =
-                    p.total_payable ??
-                    p.sessions_held * p.rate_per_session +
-                      p.bonus_amount -
-                      p.deduction_amount;
-                  const meta = STATUS_META[p.payment_status];
-
-                  return (
-                    <tr key={p.id} className="hover:bg-slate-50">
-                      {isAdmin && (
-                        <td className="p-2.5 font-bold text-slate-900">
-                          {coachNameMap.get(p.coach_id) || "مربی"}
-                        </td>
+      {loading ? (
+        <div className="flex items-center justify-center gap-2 py-8 text-xs font-bold text-slate-500">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          <span>در حال محاسبه جلسات و حق‌الزحمه مربیان...</span>
+        </div>
+      ) : computedRows.length === 0 ? (
+        <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs font-bold text-amber-900">
+          مربی فعالی با کلاس یا نرخ تعریف‌شده یافت نشد.
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border border-slate-200">
+          <table className="w-full text-right text-xs">
+            <thead className="bg-slate-100 text-slate-700">
+              <tr>
+                <th className="p-3">مربی و کلاس‌ها</th>
+                <th className="p-3">جلسات سرمربی</th>
+                <th className="p-3">جلسات کمک‌مربی</th>
+                <th className="p-3">نرخ هر جلسه (تومان)</th>
+                <th className="p-3">کمک‌هزینه ثابت</th>
+                <th className="p-3">پاداش / کسورات</th>
+                <th className="p-3">جمع قابل پرداخت</th>
+                <th className="p-3 print:hidden">ذخیره نرخ</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {computedRows.map((r) => {
+                const d = drafts[r.coach_id] || { base: "0", fixed: "0", bonus: "0" };
+                return (
+                  <tr key={r.coach_id} className="hover:bg-slate-50/70">
+                    <td className="p-3">
+                      <div className="font-black text-slate-900">{r.full_name}</div>
+                      {r.class_breakdown.length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {r.class_breakdown.map((cb, idx) => (
+                            <span
+                              key={idx}
+                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                cb.role === "primary"
+                                  ? "bg-slate-200 text-slate-800"
+                                  : "bg-sky-100 text-sky-800"
+                              }`}
+                            >
+                              کد {cb.class_code} ({cb.sessions} جلسه)
+                            </span>
+                          ))}
+                        </div>
                       )}
-                      <td className="p-2.5">
-                        <div className="font-bold">{p.period_label}</div>
-                        {p.note && (
-                          <div className="text-[10px] text-slate-500">
-                            {p.note}
-                          </div>
-                        )}
-                      </td>
-                      <td className="p-2.5">
-                        {p.sessions_held.toLocaleString("fa-IR")}
-                      </td>
-                      <td className="p-2.5">
-                        {p.rate_per_session.toLocaleString("fa-IR")}
-                      </td>
-                      <td className="p-2.5 font-black text-emerald-800">
-                        {Number(total).toLocaleString("fa-IR")} ت
-                      </td>
-                      <td className="p-2.5">
-                        {isAdmin ? (
-                          <select
-                            value={p.payment_status}
-                            disabled={busy}
-                            onChange={(e) =>
-                              handleStatusChange(
-                                p.id,
-                                e.target.value as PayrollRow["payment_status"]
-                              )
-                            }
-                            className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${meta.cls}`}
-                          >
-                            <option value="pending">در انتظار پرداخت</option>
-                            <option value="paid">پرداخت‌شده</option>
-                            <option value="on_hold">معلق / بررسی</option>
-                          </select>
+                    </td>
+
+                    <td className="p-3">
+                      <div className="font-black text-slate-900">
+                        {r.primary_sessions.toLocaleString("fa-IR")} جلسه
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        {formatToman(r.livePrimaryPay)}
+                      </div>
+                    </td>
+
+                    <td className="p-3">
+                      <div className="font-black text-sky-900">
+                        {r.assistant_sessions.toLocaleString("fa-IR")} جلسه
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        {formatToman(r.liveAssistantPay)}
+                      </div>
+                    </td>
+
+                    <td className="p-3">
+                      <input
+                        type="number"
+                        min={0}
+                        step={10000}
+                        value={d.base}
+                        onChange={(e) =>
+                          setDrafts((prev) => ({
+                            ...prev,
+                            [r.coach_id]: { ...d, base: e.target.value },
+                          }))
+                        }
+                        className="w-28 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
+                      />
+                    </td>
+
+                    <td className="p-3">
+                      <input
+                        type="number"
+                        min={0}
+                        step={50000}
+                        value={d.fixed}
+                        onChange={(e) =>
+                          setDrafts((prev) => ({
+                            ...prev,
+                            [r.coach_id]: { ...d, fixed: e.target.value },
+                          }))
+                        }
+                        className="w-28 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
+                      />
+                    </td>
+
+                    <td className="p-3">
+                      <input
+                        type="number"
+                        step={50000}
+                        value={d.bonus}
+                        onChange={(e) =>
+                          setDrafts((prev) => ({
+                            ...prev,
+                            [r.coach_id]: { ...d, bonus: e.target.value },
+                          }))
+                        }
+                        className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
+                        title="عدد منفی برای کسورات"
+                      />
+                    </td>
+
+                    <td className="p-3 font-black text-emerald-800 whitespace-nowrap">
+                      {formatToman(r.liveNetTotal)}
+                    </td>
+
+                    <td className="p-3 print:hidden">
+                      <button
+                        type="button"
+                        disabled={savingId === r.coach_id}
+                        onClick={() => saveRates(r.coach_id)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-rose-900 hover:bg-rose-800 text-white px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50"
+                      >
+                        {savingId === r.coach_id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
-                          <span
-                            className={`inline-block rounded-lg border px-2 py-0.5 text-[10px] font-bold ${meta.cls}`}
-                          >
-                            {meta.label}
-                          </span>
+                          <Save className="h-3.5 w-3.5" />
                         )}
-                      </td>
-                      {isAdmin && (
-                        <td className="p-2.5 text-center">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleDeletePayroll(p.id)}
-                            className="rounded-lg bg-rose-50 hover:bg-rose-100 p-1.5 text-rose-700"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </section>
+                        <span>ذخیره</span>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot className="bg-slate-900 text-white">
+              <tr>
+                <td colSpan={6} className="p-3 font-black text-left">
+                  جمع کل حق‌الزحمه مربیان در این ترم:
+                </td>
+                <td colSpan={2} className="p-3 font-black text-amber-300 text-sm">
+                  {formatToman(grandTotal)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }
