@@ -1,11 +1,21 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, RotateCcw, Loader2, Plus } from "lucide-react";
+import { CheckCircle2, RotateCcw, Loader2, Plus, Trash2 } from "lucide-react";
 
 const WINTER_1405_TERM_ID = "0a446fac-ab7e-47c0-b21e-38a62aab3226";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const WEEK_DAYS = [
+  "شنبه",
+  "یکشنبه",
+  "دوشنبه",
+  "سه‌شنبه",
+  "چهارشنبه",
+  "پنجشنبه",
+  "جمعه",
+];
 
 interface ClassOption {
   id: string;
@@ -17,6 +27,7 @@ interface DrillCatalogOption {
   id: string;
   title: string;
   xp_reward: number;
+  day_of_week?: string | null;
 }
 
 interface AssignmentRow {
@@ -287,6 +298,74 @@ export default function AdminHomeDrillManager() {
     }
   }
 
+  async function deleteAssignment(row: AssignmentRow) {
+    if (!actorProfileId) return;
+    if (!window.confirm("آیا این تخصیص تمرین حذف شود؟")) return;
+
+    setBusyId(row.id);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/drills", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId,
+          action: "delete_assignment",
+          id: row.id,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || "خطا در حذف تخصیص.");
+
+      setAssignments((prev) => prev.filter((item) => item.id !== row.id));
+      setFeedback({ text: "تخصیص تمرین حذف شد.", type: "ok" });
+    } catch (err: unknown) {
+      setFeedback({
+        text: err instanceof Error ? err.message : "خطا در حذف تخصیص.",
+        type: "err",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function deleteDrillFromCatalog(drillId: string, title: string) {
+    if (!actorProfileId) return;
+    if (!window.confirm(`آیا تمرین «${title}» به همراه تخصیص‌هایش حذف شود؟`))
+      return;
+
+    setBusyId(`del_${drillId}`);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/drills", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId,
+          action: "delete_drill",
+          drill_id: drillId,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || "خطا در حذف تمرین.");
+
+      setFeedback({
+        text: data?.softDeleted
+          ? "تمرین به دلیل داشتن سوابق ثبت‌شده غیرفعال (بایگانی) شد."
+          : "تمرین با موفقیت حذف شد.",
+        type: "ok",
+      });
+      await loadAll();
+    } catch (err: unknown) {
+      setFeedback({
+        text: err instanceof Error ? err.message : "خطا در حذف تمرین.",
+        type: "err",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function reviewSubmission(
     id: string,
     status: "approved_by_coach" | "assigned"
@@ -403,13 +482,17 @@ export default function AdminHomeDrillManager() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <input
-              type="text"
+            <select
               value={newDay}
               onChange={(e) => setNewDay(e.target.value)}
-              placeholder="روز پیشنهادی (مثلاً شنبه)"
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
-            />
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+            >
+              {WEEK_DAYS.map((day) => (
+                <option key={day} value={day}>
+                  روز هفته: {day}
+                </option>
+              ))}
+            </select>
             <input
               type="url"
               value={newVideoUrl}
@@ -472,7 +555,7 @@ export default function AdminHomeDrillManager() {
         >
           {drills.map((d) => (
             <option key={d.id} value={d.id}>
-              {d.title} ({d.xp_reward} XP)
+              {d.title} {d.day_of_week ? `(${d.day_of_week})` : ""} — {d.xp_reward} XP
             </option>
           ))}
         </select>
@@ -503,6 +586,34 @@ export default function AdminHomeDrillManager() {
           {busyId === "assign" ? "در حال ثبت..." : "ثبت تخصیص"}
         </button>
       </form>
+
+      {drills.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-50 border border-slate-200 p-2.5">
+          <span className="text-[11px] font-bold text-slate-600 ml-1">
+            کاتالوگ تمرین‌ها:
+          </span>
+          {drills.map((d) => (
+            <span
+              key={d.id}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-800"
+            >
+              <span>
+                {d.title}
+                {d.day_of_week ? ` (${d.day_of_week})` : ""}
+              </span>
+              <button
+                type="button"
+                disabled={busyId === `del_${d.id}`}
+                onClick={() => deleteDrillFromCatalog(d.id, d.title)}
+                className="text-rose-600 hover:text-rose-800 font-black"
+                title="حذف تمرین"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
 
       {drills.length === 0 && (
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs font-bold text-amber-900">
@@ -605,14 +716,25 @@ export default function AdminHomeDrillManager() {
                     </span>
                   </td>
                   <td className="p-3">
-                    <button
-                      type="button"
-                      disabled={busyId === row.id}
-                      onClick={() => toggleActive(row)}
-                      className="rounded-lg border border-slate-300 px-2.5 py-1 font-bold hover:bg-slate-50 disabled:opacity-50"
-                    >
-                      {row.is_active ? "غیرفعال کن" : "فعال کن"}
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busyId === row.id}
+                        onClick={() => toggleActive(row)}
+                        className="rounded-lg border border-slate-300 px-2.5 py-1 font-bold hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        {row.is_active ? "غیرفعال کن" : "فعال کن"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === row.id}
+                        onClick={() => deleteAssignment(row)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 px-2.5 py-1 font-bold hover:bg-rose-100 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>حذف</span>
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))
