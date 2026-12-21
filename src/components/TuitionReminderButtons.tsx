@@ -2,6 +2,7 @@
 
 import React from "react";
 import { MessageSquare } from "lucide-react";
+import { normalizeIranPhoneForSms } from "@/lib/media";
 
 interface TuitionReminderButtonsProps {
   athleteName: string;
@@ -14,13 +15,7 @@ export default function TuitionReminderButtons({
   phone,
   remainingAmount,
 }: TuitionReminderButtonsProps) {
-  if (!phone) return null;
-
-  const cleanPhone = phone
-    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
-    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
-    .replace(/[^0-9+]/g, "");
-
+  const cleanPhone = normalizeIranPhoneForSms(phone);
   if (cleanPhone.length < 10) return null;
 
   const amountText =
@@ -30,8 +25,7 @@ export default function TuitionReminderButtons({
 
   const message = `سلام و احترام\nولی محترم ورزشکار ${athleteName}،\nیادآوری می‌شود نسبت به تسویه مانده شهریه ترم جاری${amountText} و ارسال تصویر رسید از طریق سامانه آکادمی بسکتبال کسری (kasrasport.ir) اقدام فرمایید.\nبا سپاس — مدیریت آکادمی بسکتبال کسری`;
 
-  const encodedMsg = encodeURIComponent(message);
-  const smsUrl = `sms:${cleanPhone}?body=${encodedMsg}`;
+  const smsUrl = `sms:${cleanPhone}?body=${encodeURIComponent(message)}`;
 
   return (
     <a
