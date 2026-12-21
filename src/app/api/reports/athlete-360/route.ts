@@ -4,13 +4,99 @@ import { createClient } from "@supabase/supabase-js";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 function getAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
   if (!url || !serviceKey) return null;
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+}
+
+async function authorizeReportAccess(
+  supabaseAdmin: NonNullable<ReturnType<typeof getAdminClient>>,
+  actorProfileId: string,
+  athleteId: string
+): Promise<{ ok: true } | { ok: false; response: NextResponse }> {
+  if (!UUID_REGEX.test(actorProfileId)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "شناسه کاربر درخواست‌کننده نامعتبر است." },
+        { status: 401 }
+      ),
+    };
+  }
+
+  const { data: actor, error: actorErr } = await supabaseAdmin
+    .from("profiles")
+    .select("id, role, is_active")
+    .eq("id", actorProfileId)
+    .maybeSingle();
+
+  if (actorErr || !actor || actor.is_active === false) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "حساب کاربری یافت نشد یا غیرفعال است." },
+        { status: 403 }
+      ),
+    };
+  }
+
+  const role = String(actor.role);
+  if (role === "admin" || role === "manager") {
+    return { ok: true };
+  }
+
+  if (role === "athlete" && actor.id === athleteId) {
+    return { ok: true };
+  }
+
+  if (role === "parent") {
+    const { data: child } = await supabaseAdmin
+      .from("profiles")
+      .select("id, parent_id")
+      .eq("id", athleteId)
+      .maybeSingle();
+    if (child?.parent_id === actor.id) {
+      return { ok: true };
+    }
+  }
+
+  if (role === "coach" || role === "instructor") {
+    const { data: coachClasses } = await supabaseAdmin
+      .from("classes")
+      .select("id")
+      .or(`coach_id.eq.${actor.id},assistant_coach_id.eq.${actor.id}`);
+
+    const classIds = (coachClasses ?? []).map((c: { id: string }) => c.id);
+    if (classIds.length > 0) {
+      const { data: enrollment } = await supabaseAdmin
+        .from("enrollments")
+        .select("id")
+        .eq("athlete_id", athleteId)
+        .in("class_id", classIds)
+        .in("enrollment_status", ["active", "transferred", "completed"])
+        .limit(1)
+        .maybeSingle();
+
+      if (enrollment) {
+        return { ok: true };
+      }
+    }
+  }
+
+  return {
+    ok: false,
+    response: NextResponse.json(
+      { error: "شما مجاز به مشاهده گزارش این ورزشکار نیستید." },
+      { status: 403 }
+    ),
+  };
 }
 
 export async function GET(req: NextRequest) {
@@ -23,13 +109,25 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const athleteId = req.nextUrl.searchParams.get("athleteId");
-    if (!athleteId) {
+    const sp = req.nextUrl.searchParams;
+    const athleteId = String(sp.get("athleteId") ?? "").trim();
+    const actorProfileId = String(
+      sp.get("actorProfileId") ?? req.headers.get("x-actor-id") ?? ""
+    ).trim();
+
+    if (!UUID_REGEX.test(athleteId)) {
       return NextResponse.json(
-        { error: "شناسه ورزشکار (athleteId) ارسال نشده است." },
+        { error: "شناسه ورزشکار (athleteId) نامعتبر است." },
         { status: 400 }
       );
     }
+
+    const auth = await authorizeReportAccess(
+      supabaseAdmin,
+      actorProfileId,
+      athleteId
+    );
+    if (!auth.ok) return auth.response;
 
     const [
       profileRes,
@@ -108,16 +206,22 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    return NextResponse.json({
-      profile: profileRes.data ?? null,
-      attendance: attendanceRes.data ?? [],
-      assessments,
-      fitness,
-      behaviors: behaviorRes.data ?? [],
-    });
-  } catch (err: any) {
     return NextResponse.json(
-      { error: err?.message || "خطا در دریافت گزارش ۳۶۰ درجه" },
+      {
+        profile: profileRes.data ?? null,
+        attendance: attendanceRes.data ?? [],
+        assessments,
+        fitness,
+        behaviors: behaviorRes.data ?? [],
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (err: unknown) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error ? err.message : "خطا در دریافت گزارش ۳۶۰ درجه",
+      },
       { status: 500 }
     );
   }
