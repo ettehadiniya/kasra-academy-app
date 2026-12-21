@@ -1,6 +1,10 @@
 "use client";
 
 import CoachCourtPanel, { CoachClassItem } from "@/components/CoachCourtPanel";
+import CoachHomeDrillQuickBar from "@/components/CoachHomeDrillQuickBar";
+import CoachPayrollPanel from "@/components/CoachPayrollPanel";
+import AdminHomeDrillManager from "@/components/AdminHomeDrillManager";
+import WeeklyHomeDrillsBox from "@/components/WeeklyHomeDrillsBox";
 import AthleteInsuranceCard from "@/components/AthleteInsuranceCard";
 import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
 import AthleteCurriculumView from "@/components/AthleteCurriculumView";
@@ -15,11 +19,12 @@ import AthleteReport360 from "@/components/AthleteReport360";
 import ParentTuitionPaymentBox from "@/components/ParentTuitionPaymentBox";
 import UserNotificationsBox from "@/components/UserNotificationsBox";
 import AdminSiteAssetsManager from "@/components/AdminSiteAssetsManager";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { uploadProfileAvatar } from "@/lib/avatar";
+import { resolveMediaUrl, normalizeIranPhoneForSms } from "@/lib/media";
 import {
   LogOut,
   Users,
@@ -43,12 +48,13 @@ import {
   Sliders,
   FileText,
   CalendarDays,
+  Dumbbell,
 } from "lucide-react";
 
 type UserSession = {
   id: string;
   full_name: string;
-  role: "admin" | "manager" | "coach" | "athlete" | "parent";
+  role: "admin" | "manager" | "coach" | "instructor" | "athlete" | "parent";
   phone: string;
   username?: string;
   avatar_url?: string | null;
@@ -73,19 +79,19 @@ type PlacementRow = {
   status: string;
 };
 
-type PendingPaymentRow = {
+type PaymentRow = {
   id: string;
   athlete_id: string;
   parent_id: string | null;
   class_id: string | null;
   amount: number;
-  payment_method: "card_receipt" | "online_gateway";
+  payment_method: string;
   tracking_code: string | null;
   receipt_url: string | null;
-  status: "pending" | "verified" | "rejected";
+  status: "pending" | "verified" | "approved" | "rejected";
   created_at: string;
   athlete_name?: string;
-  athlete_phone?: string | null;
+  contact_phone?: string | null;
 };
 
 type BriefingRow = {
@@ -109,9 +115,24 @@ type ParentChildRow = {
   payment_status: string | null;
   last_attendance_status: string | null;
   total_xp: number | null;
+  tuition_amount?: number | null;
+  discount_amount?: number | null;
+  paid_amount?: number | null;
 };
 
-function formatPaymentStatus(status: string | null): string {
+function formatPaymentStatus(
+  status: string | null,
+  tuitionAmount?: number | null
+): string {
+  if (
+    tuitionAmount !== undefined &&
+    tuitionAmount !== null &&
+    Number(tuitionAmount) <= 0 &&
+    status !== "exempt" &&
+    status !== "refunded"
+  ) {
+    return "مبلغ شهریه ثبت نشده";
+  }
   switch (status) {
     case "paid":
       return "تسویه کامل";
@@ -161,6 +182,13 @@ function UserAvatar({
   avatarUrl?: string | null;
   size?: "sm" | "md" | "lg";
 }) {
+  const [failed, setFailed] = useState(false);
+  const resolved = resolveMediaUrl(avatarUrl);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [resolved]);
+
   const cls =
     size === "lg"
       ? "h-14 w-14 text-base"
@@ -168,11 +196,12 @@ function UserAvatar({
       ? "h-9 w-9 text-xs"
       : "h-11 w-11 text-sm";
 
-  if (avatarUrl) {
+  if (resolved && !failed) {
     return (
       <img
-        src={avatarUrl}
+        src={resolved}
         alt={name}
+        onError={() => setFailed(true)}
         className={`${cls} shrink-0 rounded-full object-cover border-2 border-amber-300/80 bg-slate-900 shadow`}
       />
     );
@@ -180,7 +209,7 @@ function UserAvatar({
 
   return (
     <div
-      className={`${cls} shrink-0 rounded-full bg-white/15 border border-amber-300/50 text-amber-200 font-black flex items-center justify-center`}
+      className={`${cls} shrink-0 rounded-full bg-slate-800 border border-amber-300/50 text-amber-200 font-black flex items-center justify-center`}
     >
       {name.trim().charAt(0) || "ک"}
     </div>
@@ -205,20 +234,28 @@ export default function DashboardPage() {
   const [user, setUser] = useState<UserSession | null>(null);
   const [classSummary, setClassSummary] = useState<ClassFinanceRow[]>([]);
   const [placements, setPlacements] = useState<PlacementRow[]>([]);
-  const [pendingPayments, setPendingPayments] = useState<PendingPaymentRow[]>(
-    []
-  );
+  const [allPayments, setAllPayments] = useState<PaymentRow[]>([]);
+  const [paymentFilter, setPaymentFilter] = useState<
+    "pending" | "verified" | "rejected" | "all"
+  >("all");
   const [briefing, setBriefing] = useState<BriefingRow[]>([]);
   const [coachClasses, setCoachClasses] = useState<CoachClassItem[]>([]);
   const [parentChildren, setParentChildren] = useState<ParentChildRow[]>([]);
+  const [athleteMeta, setAthleteMeta] = useState<{
+    classCode: string | null;
+    levelTitle: string | null;
+  }>({ classCode: null, levelTitle: null });
   const [avatarsById, setAvatarsById] = useState<Record<string, string | null>>(
     {}
   );
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [uploadingSelfAvatar, setUploadingSelfAvatar] = useState(false);
+
   const [showSiteAssets, setShowSiteAssets] = useState(false);
   const [showProfileModules, setShowProfileModules] = useState(false);
   const [showTermsManager, setShowTermsManager] = useState(false);
+  const [showHomeDrills, setShowHomeDrills] = useState(false);
+  const [showPayroll, setShowPayroll] = useState(false);
 
   useEffect(() => {
     try {
@@ -234,11 +271,12 @@ export default function DashboardPage() {
         return;
       }
       setUser(parsed);
-      loadRoleData(parsed);
+      void loadRoleData(parsed);
     } catch {
       localStorage.removeItem("kasra_user");
       router.push("/login");
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
   async function loadRoleData(session: UserSession) {
@@ -261,7 +299,7 @@ export default function DashboardPage() {
       }
 
       if (session.role === "admin" || session.role === "manager") {
-        const [finRes, plRes, payRes, athRes] = await Promise.all([
+        const [finRes, plRes, payRes, athRes, parRes] = await Promise.all([
           supabase
             .from("class_financial_summary_view")
             .select("*")
@@ -276,14 +314,18 @@ export default function DashboardPage() {
             .select(
               "id, athlete_id, parent_id, class_id, amount, payment_method, tracking_code, receipt_url, status, created_at"
             )
-            .eq("status", "pending")
             .order("created_at", { ascending: false })
-            .limit(30),
+            .limit(100),
           supabase
             .from("profiles")
-            .select("id, full_name, phone")
+            .select("id, full_name, phone, parent_id")
             .eq("role", "athlete")
             .order("full_name", { ascending: true }),
+          supabase
+            .from("profiles")
+            .select("id, phone")
+            .eq("role", "parent")
+            .eq("is_active", true),
         ]);
 
         if (!finRes.error && finRes.data) {
@@ -293,6 +335,14 @@ export default function DashboardPage() {
           setPlacements(plRes.data as PlacementRow[]);
         }
 
+        const parentPhoneMap: Record<string, string> = {};
+        if (!parRes.error && parRes.data) {
+          for (const p of parRes.data as { id: string; phone: string | null }[]) {
+            const clean = normalizeIranPhoneForSms(p.phone);
+            if (clean.length >= 10) parentPhoneMap[p.id] = clean;
+          }
+        }
+
         const nameMap: Record<string, string> = {};
         const phoneMap: Record<string, string | null> = {};
         if (!athRes.error && athRes.data) {
@@ -300,6 +350,7 @@ export default function DashboardPage() {
             id: string;
             full_name: string;
             phone?: string | null;
+            parent_id?: string | null;
           }[];
           setAdminAthletes(
             athleteList.map((a) => ({
@@ -312,30 +363,34 @@ export default function DashboardPage() {
           }
           for (const a of athleteList) {
             nameMap[a.id] = a.full_name;
-            phoneMap[a.id] = a.phone || null;
+            phoneMap[a.id] =
+              (a.parent_id && parentPhoneMap[a.parent_id]) ||
+              normalizeIranPhoneForSms(a.phone) ||
+              null;
           }
         }
 
         if (!payRes.error && payRes.data) {
-          const enriched = (payRes.data as PendingPaymentRow[]).map((item) => ({
+          const enriched = (payRes.data as PaymentRow[]).map((item) => ({
             ...item,
             athlete_name: nameMap[item.athlete_id] || "ورزشکار",
-            athlete_phone: phoneMap[item.athlete_id] || null,
+            contact_phone:
+              (item.parent_id && parentPhoneMap[item.parent_id]) ||
+              phoneMap[item.athlete_id] ||
+              null,
           }));
-          setPendingPayments(enriched);
+          setAllPayments(enriched);
         }
-      } else if (session.role === "coach") {
+      } else if (session.role === "coach" || session.role === "instructor") {
         const { data: myClasses, error: clsErr } = await supabase
           .from("classes")
           .select("id, class_code, title")
           .or(`coach_id.eq.${session.id},assistant_coach_id.eq.${session.id}`);
 
         const allowedClasses =
-          !clsErr && myClasses
-            ? (myClasses as CoachClassItem[])
-            : [];
+          !clsErr && myClasses ? (myClasses as CoachClassItem[]) : [];
         setCoachClasses(allowedClasses);
-        const allowedIds = allowedClasses.map((c) => c.id);
+        const allowedIds = new Set(allowedClasses.map((c) => c.id));
 
         const [briefRes, profRes] = await Promise.all([
           supabase
@@ -352,12 +407,13 @@ export default function DashboardPage() {
           !briefRes.error && briefRes.data
             ? (briefRes.data as BriefingRow[])
             : [];
-        const filteredBriefing =
-          allowedIds.length > 0
-            ? allBriefing.filter((row) => allowedIds.includes(row.class_id))
-            : [];
-
-        setBriefing(filteredBriefing);
+        const deduped = new Map<string, BriefingRow>();
+        for (const row of allBriefing) {
+          if (allowedIds.has(row.class_id)) {
+            deduped.set(`${row.class_id}::${row.athlete_id}`, row);
+          }
+        }
+        setBriefing(Array.from(deduped.values()));
 
         if (!profRes.error && profRes.data) {
           const map: Record<string, string | null> = {};
@@ -373,9 +429,7 @@ export default function DashboardPage() {
         const [viewRes, childrenRes] = await Promise.all([
           supabase
             .from("parent_athlete_dashboard_view")
-            .select(
-              "athlete_id, athlete_name, current_level_id, level_title, class_code, class_title, remaining_tuition, payment_status, last_attendance_status, total_xp"
-            )
+            .select("*")
             .eq("parent_id", session.id),
           supabase
             .from("profiles")
@@ -406,6 +460,7 @@ export default function DashboardPage() {
               payment_status: null,
               last_attendance_status: null,
               total_xp: 0,
+              tuition_amount: null,
             });
           }
         }
@@ -418,6 +473,29 @@ export default function DashboardPage() {
 
         setAvatarsById(avatarMap);
         setParentChildren(Array.from(merged.values()));
+      } else if (session.role === "athlete") {
+        const { data: enr } = await supabase
+          .from("enrollments")
+          .select("classes(class_code, level_id)")
+          .eq("athlete_id", session.id)
+          .eq("enrollment_status", "active")
+          .order("enrolled_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (enr) {
+          const row = enr as {
+            classes?:
+              | { class_code?: string | null; level_id?: number | null }
+              | Array<{ class_code?: string | null; level_id?: number | null }>
+              | null;
+          };
+          const cls = Array.isArray(row.classes) ? row.classes[0] : row.classes;
+          setAthleteMeta({
+            classCode: cls?.class_code ?? null,
+            levelTitle: cls?.level_id ? `سطح ${cls.level_id}` : null,
+          });
+        }
       }
     } catch (err) {
       console.error("Dashboard load error:", err);
@@ -425,7 +503,12 @@ export default function DashboardPage() {
     }
   }
 
-  async function handleVerifyPayment(payment: PendingPaymentRow) {
+  async function refreshFinanceAndPayments() {
+    if (!user) return;
+    await loadRoleData(user);
+  }
+
+  async function handleVerifyPayment(payment: PaymentRow) {
     setStatusMsg(null);
     const { error } = await supabase
       .from("tuition_payments")
@@ -438,25 +521,16 @@ export default function DashboardPage() {
     if (error) {
       setStatusMsg("خطا در تأیید پرداخت: " + error.message);
     } else {
-      setPendingPayments((prev) => prev.filter((p) => p.id !== payment.id));
       setStatusMsg(
         `پرداخت ${Number(payment.amount).toLocaleString("fa-IR")} تومان برای «${
           payment.athlete_name || "ورزشکار"
-        }» تأیید و حساب شهریه به‌روزرسانی شد.`
+        }» تأیید شد.`
       );
-      if (user) {
-        const [finRes] = await Promise.all([
-          supabase
-            .from("class_financial_summary_view")
-            .select("*")
-            .order("class_code"),
-        ]);
-        if (finRes.data) setClassSummary(finRes.data as ClassFinanceRow[]);
-      }
+      await refreshFinanceAndPayments();
     }
   }
 
-  async function handleRejectPayment(payment: PendingPaymentRow) {
+  async function handleRejectPayment(payment: PaymentRow) {
     const ok = window.confirm(
       `آیا از رد پرداخت ${Number(payment.amount).toLocaleString(
         "fa-IR"
@@ -473,8 +547,8 @@ export default function DashboardPage() {
     if (error) {
       setStatusMsg("خطا در رد پرداخت: " + error.message);
     } else {
-      setPendingPayments((prev) => prev.filter((p) => p.id !== payment.id));
       setStatusMsg("پرداخت مورد نظر رد شد.");
+      await refreshFinanceAndPayments();
     }
   }
 
@@ -548,9 +622,41 @@ export default function DashboardPage() {
     router.push("/login");
   }
 
+  const paymentCounts = useMemo(() => {
+    let pending = 0;
+    let verified = 0;
+    let verifiedSum = 0;
+    let rejected = 0;
+    for (const p of allPayments) {
+      if (p.status === "pending") pending += 1;
+      else if (p.status === "verified" || p.status === "approved") {
+        verified += 1;
+        verifiedSum += Number(p.amount || 0);
+      } else if (p.status === "rejected") rejected += 1;
+    }
+    return { pending, verified, verifiedSum, rejected };
+  }, [allPayments]);
+
+  const filteredPayments = useMemo(() => {
+    if (paymentFilter === "all") return allPayments;
+    if (paymentFilter === "verified") {
+      return allPayments.filter(
+        (p) => p.status === "verified" || p.status === "approved"
+      );
+    }
+    return allPayments.filter((p) => p.status === paymentFilter);
+  }, [allPayments, paymentFilter]);
+
+  const coachClassIdMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const c of coachClasses) map[c.class_code] = c.id;
+    return map;
+  }, [coachClasses]);
+
   if (!user) return null;
 
   const isAdmin = user.role === "admin" || user.role === "manager";
+  const isCoach = user.role === "coach" || user.role === "instructor";
 
   return (
     <main className="min-h-screen bg-slate-50 pb-16">
@@ -565,7 +671,7 @@ export default function DashboardPage() {
             <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
               {isAdmin
                 ? "پنل مدیر آکادمی"
-                : user.role === "coach"
+                : isCoach
                 ? "پنل مربی سالن"
                 : user.role === "athlete"
                 ? "پنل ورزشکار"
@@ -650,7 +756,7 @@ export default function DashboardPage() {
                       مدیریت کلاس‌بندی و جابه‌جایی
                     </div>
                     <div className="text-[11px] text-rose-100 mt-0.5">
-                      کلاس ۵۳۱ تا ۵۳۶، ظرفیت و شهریه
+                      مدیریت کلاس‌ها، ظرفیت و شهریه
                     </div>
                   </div>
                 </div>
@@ -738,7 +844,54 @@ export default function DashboardPage() {
               </Link>
             </section>
 
-            {/* دکمه باز و بسته کردن مدیریت فعال و غیرفعال کردن ترم‌ها */}
+            {/* مدیریت تکالیف خانگی */}
+            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Dumbbell className="h-4 w-4 text-rose-800" />
+                  <h2 className="text-sm font-extrabold text-slate-900">
+                    مدیریت تکالیف و تمرین‌های خانگی
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowHomeDrills((prev) => !prev)}
+                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition"
+                >
+                  {showHomeDrills
+                    ? "بستن تکالیف خانگی"
+                    : "باز کردن تکالیف خانگی"}
+                </button>
+              </div>
+              {showHomeDrills && <AdminHomeDrillManager />}
+            </section>
+
+            {/* مدیریت حق‌الزحمه مربیان */}
+            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Wallet className="h-4 w-4 text-rose-800" />
+                  <h2 className="text-sm font-extrabold text-slate-900">
+                    حق‌الزحمه مربیان بر اساس جلسات برگزارشده
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPayroll((prev) => !prev)}
+                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition"
+                >
+                  {showPayroll ? "بستن حق‌الزحمه" : "باز کردن حق‌الزحمه مربیان"}
+                </button>
+              </div>
+              {showPayroll && (
+                <CoachPayrollPanel
+                  actorProfileId={user.id}
+                  role={user.role as "admin" | "manager"}
+                />
+              )}
+            </section>
+
+            {/* مدیریت فعال و غیرفعال کردن ترم‌ها */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -760,7 +913,7 @@ export default function DashboardPage() {
               {showTermsManager && <AdminTermsManager />}
             </section>
 
-            {/* دکمه باز و بسته کردن مدیریت تصاویر و تنظیمات صفحه اصلی */}
+            {/* مدیریت تصاویر و تنظیمات صفحه اصلی */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -782,7 +935,7 @@ export default function DashboardPage() {
               {showSiteAssets && <AdminSiteAssetsManager />}
             </section>
 
-            {/* دکمه باز و بسته کردن کنترل ماژول‌های پروفایل استاندارد بازیکن */}
+            {/* کنترل ماژول‌های پروفایل استاندارد بازیکن */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -851,92 +1004,162 @@ export default function DashboardPage() {
               )}
             </section>
 
-            {/* هشدار بیمه ورزشی و لیست بدهکاران شهریه */}
             <AdminInsuranceAlert />
             <TuitionDebtorsList />
 
-            {/* رسیدها و پرداخت‌های شهریه در انتظار تأیید */}
+            {/* تمام پرداخت‌ها و رسیدهای شهریه با فیلتر وضعیت */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-              <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                <CreditCard className="h-4 w-4 text-emerald-700" />
-                پرداخت‌های شهریه در انتظار تأیید ({pendingPayments.length} مورد)
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                  <CreditCard className="h-4 w-4 text-emerald-700" />
+                  <span>پرداخت‌ها و رسیدهای شهریه</span>
+                </h2>
+                <span className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
+                  جمع تأییدشده:{" "}
+                  {paymentCounts.verifiedSum.toLocaleString("fa-IR")} تومان
+                </span>
+              </div>
 
-              {pendingPayments.length === 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    {
+                      key: "all",
+                      label: `همه (${allPayments.length.toLocaleString("fa-IR")})`,
+                    },
+                    {
+                      key: "pending",
+                      label: `در انتظار (${paymentCounts.pending.toLocaleString("fa-IR")})`,
+                    },
+                    {
+                      key: "verified",
+                      label: `تأییدشده (${paymentCounts.verified.toLocaleString("fa-IR")})`,
+                    },
+                    {
+                      key: "rejected",
+                      label: `ردشده (${paymentCounts.rejected.toLocaleString("fa-IR")})`,
+                    },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setPaymentFilter(t.key)}
+                    className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition ${
+                      paymentFilter === t.key
+                        ? "bg-slate-900 text-amber-300"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {filteredPayments.length === 0 ? (
                 <p className="text-xs text-slate-500">
-                  در حال حاضر پرداخت یا رسیدی در انتظار تأیید وجود ندارد.
+                  در این فیلتر رکورد پرداختی ثبت نشده است.
                 </p>
               ) : (
                 <div className="space-y-2.5">
-                  {pendingPayments.map((pay) => (
-                    <div
-                      key={pay.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-emerald-50/50 p-3 text-xs border border-emerald-200/70"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-black text-slate-900">
-                            {pay.athlete_name || "ورزشکار"}
-                          </span>
-                          <span className="rounded-md bg-slate-900 text-amber-300 px-2 py-0.5 text-[11px] font-bold">
-                            {Number(pay.amount).toLocaleString("fa-IR")} تومان
-                          </span>
-                          <span className="rounded-md bg-amber-100 text-amber-900 px-2 py-0.5 text-[10px] font-bold">
-                            {pay.payment_method === "card_receipt"
-                              ? "رسید کارت‌به‌کارت"
-                              : "درگاه آنلاین"}
-                          </span>
-                        </div>
+                  {filteredPayments.map((pay) => {
+                    const isPending = pay.status === "pending";
+                    const isVerified =
+                      pay.status === "verified" || pay.status === "approved";
 
-                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
-                          {pay.tracking_code && (
-                            <span>
-                              کد پیگیری: <strong>{pay.tracking_code}</strong>
+                    return (
+                      <div
+                        key={pay.id}
+                        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl p-3 text-xs border ${
+                          isVerified
+                            ? "bg-emerald-50/60 border-emerald-200"
+                            : isPending
+                            ? "bg-amber-50/60 border-amber-200"
+                            : "bg-rose-50/50 border-rose-200"
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-black text-slate-900">
+                              {pay.athlete_name || "ورزشکار"}
                             </span>
-                          )}
-                          {pay.receipt_url && (
-                            <a
-                              href={pay.receipt_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 font-bold text-rose-800 hover:underline"
+                            <span className="rounded-md bg-slate-900 text-amber-300 px-2 py-0.5 text-[11px] font-bold">
+                              {Number(pay.amount).toLocaleString("fa-IR")} تومان
+                            </span>
+                            <span
+                              className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                isVerified
+                                  ? "bg-emerald-600 text-white"
+                                  : isPending
+                                  ? "bg-amber-200 text-amber-950"
+                                  : "bg-rose-200 text-rose-900"
+                              }`}
                             >
-                              <ExternalLink className="h-3 w-3" />
-                              مشاهده رسید
-                            </a>
+                              {isVerified
+                                ? "تأییدشده"
+                                : isPending
+                                ? "در انتظار تأیید"
+                                : "ردشده"}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+                            {pay.tracking_code && (
+                              <span>
+                                کد پیگیری: <strong>{pay.tracking_code}</strong>
+                              </span>
+                            )}
+                            {pay.receipt_url && (
+                              <a
+                                href={resolveMediaUrl(pay.receipt_url) || pay.receipt_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 font-bold text-rose-800 hover:underline"
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                                مشاهده رسید
+                              </a>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <TuitionReminderButtons
+                            athleteName={pay.athlete_name || "ورزشکار"}
+                            phone={pay.contact_phone}
+                            remainingAmount={
+                              isPending ? Number(pay.amount || 0) : undefined
+                            }
+                          />
+                          {isPending && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleVerifyPayment(pay)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white transition"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                <span>تأیید پرداخت</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRejectPayment(pay)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-rose-100 hover:bg-rose-200 px-2.5 py-1.5 text-[11px] font-bold text-rose-800 transition"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                                <span>رد</span>
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        <TuitionReminderButtons
-                          athleteName={pay.athlete_name || "ورزشکار"}
-                          phone={pay.athlete_phone}
-                          remainingAmount={Number(pay.amount || 0)}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleVerifyPayment(pay)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white transition"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                          <span>تأیید پرداخت</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRejectPayment(pay)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-rose-100 hover:bg-rose-200 px-2.5 py-1.5 text-[11px] font-bold text-rose-800 transition"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          <span>رد</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
 
+            {/* وضعیت ظرفیت و مالی کلاس‌ها */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200">
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
@@ -952,8 +1175,7 @@ export default function DashboardPage() {
               </div>
               {classSummary.length === 0 ? (
                 <p className="text-xs text-slate-500">
-                  داده‌ای یافت نشد. مطمئن شوید فایل SQL در Supabase اجرا شده
-                  است.
+                  داده‌ای یافت نشد. مطمئن شوید ویوی مالی در Supabase ایجاد شده است.
                 </p>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -994,6 +1216,7 @@ export default function DashboardPage() {
               )}
             </section>
 
+            {/* درخواست‌های تعیین سطح */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200">
               <h2 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-slate-900">
                 <Users className="h-4 w-4 text-amber-600" />
@@ -1007,6 +1230,7 @@ export default function DashboardPage() {
                 <div className="space-y-2.5">
                   {placements.map((p) => {
                     const st = formatPlacementStatus(p.status);
+                    const cleanPhone = normalizeIranPhoneForSms(p.parent_phone);
                     return (
                       <div
                         key={p.id}
@@ -1025,10 +1249,11 @@ export default function DashboardPage() {
                             </span>
                           </div>
                           <a
-                            href={`tel:${p.parent_phone}`}
+                            href={`tel:${cleanPhone || p.parent_phone}`}
+                            dir="ltr"
                             className="mt-1 inline-block text-slate-600 hover:text-rose-800 font-medium"
                           >
-                            {p.parent_phone}
+                            {cleanPhone || p.parent_phone}
                           </a>
                         </div>
 
@@ -1076,7 +1301,6 @@ export default function DashboardPage() {
               )}
             </section>
 
-            {/* پنجره بازشونده گزارش جامع ۳۶۰ درجه برای مدیر */}
             {adminReportAthlete && (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm print:static print:bg-white print:p-0 print:block">
                 <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-slate-50 p-4 sm:p-6 shadow-2xl border border-slate-200 space-y-4 print:max-h-none print:overflow-visible print:border-0 print:shadow-none print:bg-white print:p-0">
@@ -1092,7 +1316,6 @@ export default function DashboardPage() {
                       بستن ✕
                     </button>
                   </div>
-
                   <AthleteReport360
                     athleteId={adminReportAthlete.id}
                     athleteName={adminReportAthlete.name}
@@ -1104,7 +1327,7 @@ export default function DashboardPage() {
         )}
 
         {/* نمای مربی سالن */}
-        {user.role === "coach" && (
+        {isCoach && (
           <div className="space-y-4">
             <CoachCourtPanel
               coachClasses={coachClasses}
@@ -1114,7 +1337,55 @@ export default function DashboardPage() {
               onOpenAthlete={(athlete) => setSelectedAthlete(athlete)}
             />
 
-            {/* پنجره بازشونده پروفایل استاندارد بازیکن و گزارش ۳۶۰ درجه برای مربی */}
+            {!user.is_demo && (
+              <>
+                <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                      <Dumbbell className="h-4 w-4 text-rose-800" />
+                      <span>تکالیف خانگی و تأیید ارسال‌ها</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowHomeDrills((prev) => !prev)}
+                      className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 text-xs font-bold transition"
+                    >
+                      {showHomeDrills ? "بستن" : "مدیریت تکالیف"}
+                    </button>
+                  </div>
+                  {showHomeDrills && (
+                    <CoachHomeDrillQuickBar
+                      selectedClassCode={coachClasses[0]?.class_code}
+                      classIdMap={coachClassIdMap}
+                      actorProfileId={user.id}
+                    />
+                  )}
+                </section>
+
+                <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                      <Wallet className="h-4 w-4 text-rose-800" />
+                      <span>جلسات و حق‌الزحمه من</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPayroll((prev) => !prev)}
+                      className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 text-xs font-bold transition"
+                    >
+                      {showPayroll ? "بستن" : "مشاهده حق‌الزحمه"}
+                    </button>
+                  </div>
+                  {showPayroll && (
+                    <CoachPayrollPanel
+                      actorProfileId={user.id}
+                      role={user.role as "coach" | "instructor"}
+                    />
+                  )}
+                </section>
+              </>
+            )}
+
             {selectedAthlete && (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm print:static print:bg-white print:p-0 print:block">
                 <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-slate-50 p-4 sm:p-6 shadow-2xl border border-slate-200 space-y-4 print:max-h-none print:overflow-visible print:border-0 print:shadow-none print:bg-white print:p-0">
@@ -1169,15 +1440,10 @@ export default function DashboardPage() {
                   <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
                     <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                       <div className="flex items-center gap-3">
-                        <img
-                          src={
-                            avatarsById[child.athlete_id] || "/kasra-logo.jpg"
-                          }
-                          alt={child.athlete_name}
-                          onError={(e) => {
-                            e.currentTarget.style.display = "none";
-                          }}
-                          className="h-12 w-12 rounded-full object-cover border border-slate-200"
+                        <UserAvatar
+                          name={child.athlete_name}
+                          avatarUrl={avatarsById[child.athlete_id]}
+                          size="md"
                         />
                         <div>
                           <div className="text-base font-extrabold text-slate-900">
@@ -1218,7 +1484,10 @@ export default function DashboardPage() {
                           وضعیت شهریه
                         </div>
                         <div className="font-bold text-slate-800 mt-0.5">
-                          {formatPaymentStatus(child.payment_status)}
+                          {formatPaymentStatus(
+                            child.payment_status,
+                            child.tuition_amount
+                          )}
                         </div>
                       </div>
                       <div className="rounded-xl bg-slate-50 p-2.5">
@@ -1226,7 +1495,11 @@ export default function DashboardPage() {
                           مانده شهریه
                         </div>
                         <div className="font-bold text-rose-800 mt-0.5">
-                          {child.remaining_tuition !== null
+                          {child.tuition_amount !== undefined &&
+                          child.tuition_amount !== null &&
+                          Number(child.tuition_amount) <= 0
+                            ? "—"
+                            : child.remaining_tuition !== null
                             ? Number(child.remaining_tuition).toLocaleString(
                                 "fa-IR"
                               ) + " تومان"
@@ -1236,29 +1509,38 @@ export default function DashboardPage() {
                     </div>
                   </div>
 
-                  {/* شماره کارت و پرداخت/ثبت رسید شهریه توسط والدین */}
+                  {/* باکس کشویی شهریه و بیمه ورزشی */}
                   <ParentTuitionPaymentBox
                     athleteId={child.athlete_id}
                     parentId={user.id}
                     remainingTuition={child.remaining_tuition}
-                    onSuccess={() => loadRoleData(user)}
+                    tuitionAmount={child.tuition_amount}
+                    paymentStatus={child.payment_status}
+                    onSuccess={() => void loadRoleData(user)}
                   />
 
-                  {/* وضعیت، تاریخ انقضا و لینک ورود به سامانه بیمه ورزشی */}
                   <AthleteInsuranceCard
                     athleteId={child.athlete_id}
                     title={`کارت بیمه ورزشی — ${child.athlete_name}`}
                   />
 
-                  {/* کارنامه تحلیلی ۳۶۰ درجه فرزند */}
+                  {/* کارت ترکیبی عضویت+XP + باکس هفتگی تکالیف + کارنامه */}
                   <AthleteReportCard
                     athleteId={child.athlete_id}
                     athleteName={child.athlete_name}
+                    classCode={child.class_code}
+                    levelTitle={child.level_title}
                     viewerRole="parent"
                     isAthleteView={false}
+                    topSlot={
+                      <WeeklyHomeDrillsBox
+                        athleteId={child.athlete_id}
+                        actorProfileId={user.id}
+                        canSubmit={false}
+                      />
+                    }
                   />
 
-                  {/* گزارش جامع ۳۶۰ درجه قابل چاپ */}
                   <AthleteReport360
                     athleteId={child.athlete_id}
                     athleteName={child.athlete_name}
@@ -1271,21 +1553,29 @@ export default function DashboardPage() {
 
         {/* نمای ورزشکار */}
         {user.role === "athlete" && (
-          <div className="space-y-5">
-            <AthleteInsuranceCard athleteId={user.id} />
-
-            <AthleteCurriculumView athleteId={user.id} />
-
+          <div className="space-y-4">
             <AthleteReportCard
               athleteId={user.id}
               athleteName={user.full_name}
+              classCode={athleteMeta.classCode}
+              levelTitle={athleteMeta.levelTitle}
               isAthleteView={true}
               viewerRole="athlete"
+              topSlot={
+                <div className="space-y-4">
+                  <WeeklyHomeDrillsBox
+                    athleteId={user.id}
+                    actorProfileId={user.id}
+                    canSubmit={true}
+                  />
+                  <AthleteInsuranceCard athleteId={user.id} />
+                  <AthleteCurriculumView athleteId={user.id} />
+                </div>
+              }
             />
           </div>
         )}
 
-        {/* فرم تغییر رمز عبور برای همه کاربران */}
         {!user.is_demo && (
           <section className="pt-2">
             <ChangePasswordCard profileId={user.id} />
