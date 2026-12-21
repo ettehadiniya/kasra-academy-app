@@ -29,7 +29,11 @@ interface DrillItem {
   due_date_jalali: string | null;
   day_of_week: string | null;
   source: "assignment" | "general";
-  submission_status: "assigned" | "completed_by_athlete" | "approved_by_coach" | string;
+  submission_status:
+    | "assigned"
+    | "completed_by_athlete"
+    | "approved_by_coach"
+    | string;
 }
 
 function toJalaliLabel(dateStr: string): string {
@@ -134,9 +138,26 @@ export default function WeeklyHomeDrillsBox({
     }
   }
 
+  const approvedCount = useMemo(
+    () => items.filter((i) => i.submission_status === "approved_by_coach").length,
+    [items]
+  );
+
+  const completedCount = useMemo(
+    () =>
+      items.filter((i) => i.submission_status === "completed_by_athlete").length,
+    [items]
+  );
+
+  // فقط تمرین‌های تأییدنشده در لیست نمایش داده می‌شوند
+  const visibleItems = useMemo(
+    () => items.filter((i) => i.submission_status !== "approved_by_coach"),
+    [items]
+  );
+
   const groupedByWeek = useMemo(() => {
     const map = new Map<string, DrillItem[]>();
-    for (const item of items) {
+    for (const item of visibleItems) {
       const groupTitle = item.due_date
         ? getIranWeekRangeLabel(item.due_date)
         : "تمرین‌های فعال این هفته";
@@ -144,14 +165,7 @@ export default function WeeklyHomeDrillsBox({
       map.get(groupTitle)!.push(item);
     }
     return Array.from(map.entries());
-  }, [items]);
-
-  const approvedCount = items.filter(
-    (i) => i.submission_status === "approved_by_coach"
-  ).length;
-  const completedCount = items.filter(
-    (i) => i.submission_status === "completed_by_athlete"
-  ).length;
+  }, [visibleItems]);
 
   return (
     <section
@@ -174,8 +188,9 @@ export default function WeeklyHomeDrillsBox({
         </div>
 
         <div className="flex items-center gap-2 text-[11px] font-bold">
-          <span className="rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 px-2.5 py-1">
-            تأییدشده: {approvedCount.toLocaleString("fa-IR")}
+          <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 px-2.5 py-1">
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            <span>تأییدشده مربی: {approvedCount.toLocaleString("fa-IR")}</span>
           </span>
           {completedCount > 0 && (
             <span className="rounded-xl bg-amber-400/20 border border-amber-300/40 text-amber-200 px-2.5 py-1">
@@ -197,10 +212,19 @@ export default function WeeklyHomeDrillsBox({
             <Loader2 className="h-4 w-4 animate-spin" />
             <span>در حال بارگذاری تمرین‌های هفتگی...</span>
           </div>
-        ) : items.length === 0 ? (
-          <div className="rounded-2xl bg-slate-50 border border-dashed border-slate-300 p-5 text-center text-xs text-slate-500">
-            هنوز تمرین خانگی فعالی برای این هفته ثبت نشده است.
-          </div>
+        ) : visibleItems.length === 0 ? (
+          approvedCount > 0 ? (
+            <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-5 text-center text-xs font-bold text-emerald-800 flex flex-col items-center gap-1.5">
+              <CheckCircle2 className="h-6 w-6 text-emerald-600" />
+              <span>
+                آفرین! تمام تمرین‌های خانگی این هفته انجام و توسط مربی تأیید شده‌اند ({approvedCount.toLocaleString("fa-IR")} تمرین).
+              </span>
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-slate-50 border border-dashed border-slate-300 p-5 text-center text-xs text-slate-500">
+              هنوز تمرین خانگی فعالی برای این هفته ثبت نشده است.
+            </div>
+          )
         ) : (
           groupedByWeek.map(([weekLabel, groupItems]) => (
             <div key={weekLabel} className="space-y-2.5">
@@ -211,8 +235,6 @@ export default function WeeklyHomeDrillsBox({
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {groupItems.map((item) => {
-                  const isApproved =
-                    item.submission_status === "approved_by_coach";
                   const isWaiting =
                     item.submission_status === "completed_by_athlete";
                   const dateLabel = item.due_date
@@ -223,9 +245,7 @@ export default function WeeklyHomeDrillsBox({
                     <div
                       key={item.key}
                       className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition ${
-                        isApproved
-                          ? "bg-emerald-50/50 border-emerald-200"
-                          : isWaiting
+                        isWaiting
                           ? "bg-amber-50/40 border-amber-200"
                           : "bg-slate-50/70 border-slate-200 hover:border-rose-300"
                       }`}
@@ -276,12 +296,7 @@ export default function WeeklyHomeDrillsBox({
                           <span />
                         )}
 
-                        {isApproved ? (
-                          <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 text-white px-3 py-1.5 text-[11px] font-black">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span>تأیید مربی</span>
-                          </span>
-                        ) : isWaiting ? (
+                        {isWaiting ? (
                           <span className="inline-flex items-center gap-1 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 px-3 py-1.5 text-[11px] font-black">
                             <Clock className="h-3.5 w-3.5" />
                             <span>در انتظار تأیید</span>
