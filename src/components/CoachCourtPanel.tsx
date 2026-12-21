@@ -17,6 +17,7 @@ import {
   BarChart3,
   UserCheck,
   User,
+  CalendarDays,
 } from "lucide-react";
 
 export interface CoachClassItem {
@@ -43,6 +44,54 @@ interface CoachCourtPanelProps {
   avatarsById: Record<string, string | null>;
   recordedBy: string | null;
   onOpenAthlete: (athlete: { id: string; name: string }) => void;
+}
+
+function getTodayIso(): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Tehran",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function toJalaliReadable(isoDate: string): string {
+  if (!isoDate) return "—";
+  try {
+    const d = new Date(`${isoDate}T12:00:00Z`);
+    if (Number.isNaN(d.getTime())) return isoDate;
+    return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+      timeZone: "Asia/Tehran",
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    }).format(d);
+  } catch {
+    return isoDate;
+  }
+}
+
+function toJalaliNumeric(isoDate: string): string {
+  if (!isoDate) return "";
+  try {
+    const d = new Date(`${isoDate}T12:00:00Z`);
+    if (Number.isNaN(d.getTime())) return "";
+    return new Intl.DateTimeFormat("en-US-u-ca-persian", {
+      timeZone: "Asia/Tehran",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    })
+      .format(d)
+      .replace(/\s*AP$/i, "");
+  } catch {
+    return "";
+  }
 }
 
 function PlayerAvatar({
@@ -86,6 +135,7 @@ export default function CoachCourtPanel({
 }: CoachCourtPanelProps) {
   const [selectedClassId, setSelectedClassId] = useState<string>("");
   const [sessionNumber, setSessionNumber] = useState<number>(1);
+  const [sessionDate, setSessionDate] = useState<string>(() => getTodayIso());
   const [attendanceMap, setAttendanceMap] = useState<
     Record<string, AttendanceStatus>
   >({});
@@ -174,8 +224,13 @@ export default function CoachCourtPanel({
         if (!mounted || controller.signal.aborted) return;
 
         const nextMap: Record<string, AttendanceStatus> = {};
+        let existingDate: string | null = null;
         const rows = Array.isArray(data?.attendance) ? data.attendance : [];
-        for (const row of rows as { athlete_id?: string; status?: string }[]) {
+        for (const row of rows as {
+          athlete_id?: string;
+          status?: string;
+          session_date?: string | null;
+        }[]) {
           if (
             row.athlete_id &&
             (row.status === "present" ||
@@ -184,8 +239,12 @@ export default function CoachCourtPanel({
           ) {
             nextMap[row.athlete_id] = row.status;
           }
+          if (!existingDate && row.session_date) {
+            existingDate = String(row.session_date).slice(0, 10);
+          }
         }
         setAttendanceMap(nextMap);
+        setSessionDate(existingDate || getTodayIso());
       } catch (err: unknown) {
         if (!mounted || controller.signal.aborted) return;
         setErrorMsg(
@@ -278,6 +337,8 @@ export default function CoachCourtPanel({
           class_id: selectedClassId,
           athlete_id: row.athlete_id,
           session_number: sessionNumber,
+          session_date: sessionDate || getTodayIso(),
+          session_date_jalali: toJalaliNumeric(sessionDate || getTodayIso()),
           status,
         }),
       });
@@ -331,7 +392,7 @@ export default function CoachCourtPanel({
     if (unmarkedRows.length === 0) return;
 
     const ok = window.confirm(
-      `آیا همهٔ ${unmarkedRows.length.toLocaleString("fa-IR")} بازیکن ثبت‌نشده در جلسه ${sessionNumber.toLocaleString("fa-IR")} به‌عنوان «حاضر» ثبت شوند؟`
+      `آیا همهٔ ${unmarkedRows.length.toLocaleString("fa-IR")} بازیکن ثبت‌نشده در جلسه ${sessionNumber.toLocaleString("fa-IR")} (${toJalaliReadable(sessionDate)}) به‌عنوان «حاضر» ثبت شوند؟`
     );
     if (!ok) return;
 
@@ -349,6 +410,8 @@ export default function CoachCourtPanel({
           actorProfileId: actorId,
           class_id: selectedClassId,
           session_number: sessionNumber,
+          session_date: sessionDate || getTodayIso(),
+          session_date_jalali: toJalaliNumeric(sessionDate || getTodayIso()),
           records: unmarkedRows.map((a) => ({
             athlete_id: a.athlete_id,
             status: "present",
@@ -502,6 +565,7 @@ export default function CoachCourtPanel({
           )}
         </div>
 
+        {/* انتخاب شماره جلسه */}
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -536,8 +600,26 @@ export default function CoachCourtPanel({
           </button>
         </div>
 
+        {/* انتخاب تاریخ جلسه */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/10 border border-white/15 px-3 py-2">
+          <div className="flex items-center gap-2 text-xs font-bold text-amber-200">
+            <CalendarDays className="h-4 w-4 shrink-0" />
+            <span>تاریخ جلسه:</span>
+            <span className="text-white">{toJalaliReadable(sessionDate)}</span>
+          </div>
+          <input
+            type="date"
+            value={sessionDate}
+            onChange={(e) => setSessionDate(e.target.value || getTodayIso())}
+            className="rounded-lg bg-white text-slate-900 px-2.5 py-1.5 text-xs font-bold outline-none"
+            aria-label="تاریخ برگزاری جلسه"
+          />
+        </div>
+
         <Link
-          href={`/dashboard/coach?classId=${selectedClass.id}&session=${sessionNumber}`}
+          href={`/dashboard/coach?classId=${selectedClass.id}&session=${sessionNumber}&date=${encodeURIComponent(
+            sessionDate
+          )}`}
           className="min-h-[48px] w-full rounded-xl bg-rose-700 hover:bg-rose-600 text-white px-4 flex items-center justify-between gap-2 text-xs sm:text-sm font-black transition"
         >
           <span className="inline-flex items-center gap-2">
