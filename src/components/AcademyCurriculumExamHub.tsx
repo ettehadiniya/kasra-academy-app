@@ -1,79 +1,65 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Award, CheckCircle2, Loader2, Plus, Save, Trash2 } from "lucide-react";
+import {
+  Award,
+  CheckCircle2,
+  Loader2,
+  Plus,
+  Save,
+  Trash2,
+} from "lucide-react";
 
 const FALLBACK_TERM_ID = "0a446fac-ab7e-47c0-b21e-38a62aab3226";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const LEVELS = [
-  { id: 1, label: "سطح ۱: مقدماتی" },
-  { id: 2, label: "سطح ۲: مبتدی" },
-  { id: 3, label: "سطح ۳: نیمه‌پیشرفته" },
-  { id: 4, label: "سطح ۴: پیشرفته" },
-  { id: 5, label: "سطح ۵: حرفه‌ای" },
-];
-
-type ExamType = "midterm" | "final";
-
-interface ClassOption {
-  id: string;
-  class_code: string;
-  title: string;
-  level_id?: number | null;
-}
-
 interface ExamItem {
   id: string;
   level_id: number;
-  exam_type: ExamType;
+  exam_type: "midterm" | "final";
   title: string;
   max_score: number;
-  description?: string | null;
-  sort_order?: number | null;
+  sort_order: number;
 }
 
 interface AthleteOption {
   id: string;
   full_name: string;
-  class_id: string;
-  class_code: string;
-  level_id: number;
+  phone?: string | null;
 }
 
 interface ExamScoreRow {
   id: string;
+  term_id: string;
   athlete_id: string;
   exam_item_id: string;
   score: number;
   notes?: string | null;
 }
 
+interface ScoreDraft {
+  score: string;
+  notes: string;
+}
+
 export default function AcademyCurriculumExamHub() {
   const [termId, setTermId] = useState<string>(FALLBACK_TERM_ID);
   const [levelId, setLevelId] = useState<number>(1);
-  const [examType, setExamType] = useState<ExamType>("midterm");
-  const [activeTab, setActiveTab] = useState<"scoring" | "items">("scoring");
+  const [examType, setExamType] = useState<"midterm" | "final">("midterm");
 
-  const [classes, setClasses] = useState<ClassOption[]>([]);
-  const [selectedClassId, setSelectedClassId] = useState<string>("all");
-  const [examItems, setExamItems] = useState<ExamItem[]>([]);
+  const [items, setItems] = useState<ExamItem[]>([]);
   const [athletes, setAthletes] = useState<AthleteOption[]>([]);
   const [scores, setScores] = useState<ExamScoreRow[]>([]);
-
   const [selectedAthleteId, setSelectedAthleteId] = useState<string>("");
-  const [draftScores, setDraftScores] = useState<
-    Record<string, { score: string; notes: string }>
-  >({});
+  const [draftScores, setDraftScores] = useState<Record<string, ScoreDraft>>({});
 
-  // فرم افزودن آیتم آزمون جدید
   const [newTitle, setNewTitle] = useState<string>("");
   const [newMaxScore, setNewMaxScore] = useState<number>(20);
-  const [newDescription, setNewDescription] = useState<string>("");
 
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
+  const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     text: string;
     type: "ok" | "err";
@@ -96,7 +82,7 @@ export default function AcademyCurriculumExamHub() {
     if (!actorProfileId) {
       setLoading(false);
       setFeedback({
-        text: "شناسه کاربر یافت نشد. لطفاً مجدداً وارد شوید.",
+        text: "شناسه کاربری یافت نشد. لطفاً مجدداً وارد شوید.",
         type: "err",
       });
       return;
@@ -110,23 +96,32 @@ export default function AcademyCurriculumExamHub() {
         level_id: String(levelId),
         exam_type: examType,
       });
-
       const res = await fetch(`/api/exams?${qs.toString()}`, {
         cache: "no-store",
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data?.error || "خطا در دریافت اطلاعات آزمون");
+        throw new Error(data?.error || "خطا در دریافت اطلاعات آزمون.");
       }
 
       if (data.term_id) setTermId(String(data.term_id));
-      setClasses((data.classes ?? []) as ClassOption[]);
-      setExamItems((data.examItems ?? []) as ExamItem[]);
-      setAthletes((data.athletes ?? []) as AthleteOption[]);
-      setScores((data.scores ?? []) as ExamScoreRow[]);
+
+      const fetchedItems = (data.items ?? []) as ExamItem[];
+      const fetchedAthletes = (data.athletes ?? []) as AthleteOption[];
+      const fetchedScores = (data.scores ?? []) as ExamScoreRow[];
+
+      setItems(fetchedItems);
+      setAthletes(fetchedAthletes);
+      setScores(fetchedScores);
+
+      setSelectedAthleteId((prev) =>
+        prev && fetchedAthletes.some((a) => a.id === prev)
+          ? prev
+          : fetchedAthletes[0]?.id || ""
+      );
     } catch (err: unknown) {
       setFeedback({
-        text: err instanceof Error ? err.message : "خطا در بارگذاری بخش آزمون.",
+        text: err instanceof Error ? err.message : "خطا در بارگذاری آزمون‌ها.",
         type: "err",
       });
     } finally {
@@ -138,62 +133,32 @@ export default function AcademyCurriculumExamHub() {
     void loadData();
   }, [loadData]);
 
-  const filteredAthletes = useMemo(() => {
-    return athletes.filter((a) => {
-      if (selectedClassId !== "all" && a.class_id !== selectedClassId) {
-        return false;
+  const existingScoreByItemId = useMemo(() => {
+    const map = new Map<string, ExamScoreRow>();
+    if (!selectedAthleteId) return map;
+    for (const s of scores) {
+      if (s.athlete_id === selectedAthleteId) {
+        map.set(s.exam_item_id, s);
       }
-      return true;
-    });
-  }, [athletes, selectedClassId]);
+    }
+    return map;
+  }, [scores, selectedAthleteId]);
 
   useEffect(() => {
-    if (
-      filteredAthletes.length > 0 &&
-      !filteredAthletes.some((a) => a.id === selectedAthleteId)
-    ) {
-      setSelectedAthleteId(filteredAthletes[0].id);
-    } else if (filteredAthletes.length === 0) {
-      setSelectedAthleteId("");
-    }
-  }, [filteredAthletes, selectedAthleteId]);
-
-  useEffect(() => {
-    if (!selectedAthleteId) {
-      setDraftScores({});
-      return;
-    }
-    const nextDraft: Record<string, { score: string; notes: string }> = {};
-    for (const item of examItems) {
-      const existing = scores.find(
-        (s) => s.athlete_id === selectedAthleteId && s.exam_item_id === item.id
-      );
-      nextDraft[item.id] = {
-        score: existing ? String(existing.score) : "",
-        notes: existing?.notes || "",
+    const nextDrafts: Record<string, ScoreDraft> = {};
+    for (const item of items) {
+      const existing = existingScoreByItemId.get(item.id);
+      nextDrafts[item.id] = {
+        score: existing != null ? String(existing.score) : "",
+        notes: existing?.notes ? String(existing.notes) : "",
       };
     }
-    setDraftScores(nextDraft);
-  }, [selectedAthleteId, examItems, scores]);
+    setDraftScores(nextDrafts);
+  }, [items, existingScoreByItemId]);
 
-  const scoreSummary = useMemo(() => {
-    let earned = 0;
-    let totalMax = 0;
-    for (const item of examItems) {
-      totalMax += Number(item.max_score || 0);
-      const val = Number(draftScores[item.id]?.score);
-      if (!Number.isNaN(val) && val > 0) earned += val;
-    }
-    const pct = totalMax > 0 ? Math.round((earned / totalMax) * 100) : 0;
-    return { earned, totalMax, pct };
-  }, [examItems, draftScores]);
-
-  async function handleSaveItem(e: React.FormEvent) {
+  async function handleCreateItem(e: React.FormEvent) {
     e.preventDefault();
-    if (!actorProfileId || !newTitle.trim()) {
-      setFeedback({ text: "عنوان آیتم آزمون الزامی است.", type: "err" });
-      return;
-    }
+    if (!actorProfileId || !newTitle.trim()) return;
 
     setSaving(true);
     setFeedback(null);
@@ -203,26 +168,22 @@ export default function AcademyCurriculumExamHub() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           actorProfileId,
-          action: "save_item",
+          action: "create_item",
           level_id: levelId,
           exam_type: examType,
           title: newTitle.trim(),
           max_score: Math.max(1, Number(newMaxScore) || 20),
-          description: newDescription.trim() || null,
-          sort_order: examItems.length + 1,
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error || "خطا در ثبت آیتم آزمون.");
+      if (!res.ok) throw new Error(data?.error || "خطا در افزودن آیتم آزمون.");
 
       setNewTitle("");
-      setNewDescription("");
-      setNewMaxScore(20);
-      setFeedback({ text: "آیتم آزمون با موفقیت اضافه شد.", type: "ok" });
+      setFeedback({ text: "آیتم آزمون جدید اضافه شد.", type: "ok" });
       await loadData();
     } catch (err: unknown) {
       setFeedback({
-        text: err instanceof Error ? err.message : "خطا در ثبت آیتم آزمون.",
+        text: err instanceof Error ? err.message : "خطا در افزودن آیتم آزمون.",
         type: "err",
       });
     } finally {
@@ -230,11 +191,11 @@ export default function AcademyCurriculumExamHub() {
     }
   }
 
-  async function handleDeleteItem(item: ExamItem) {
+  async function handleDeleteItem(itemId: string, title: string) {
     if (!actorProfileId) return;
-    if (!window.confirm(`آیا آیتم «${item.title}» حذف شود؟`)) return;
+    if (!window.confirm(`آیتم آزمون «${title}» حذف شود؟`)) return;
 
-    setSaving(true);
+    setBusyItemId(`cat_${itemId}`);
     setFeedback(null);
     try {
       const res = await fetch("/api/exams", {
@@ -243,7 +204,7 @@ export default function AcademyCurriculumExamHub() {
         body: JSON.stringify({
           actorProfileId,
           action: "delete_item",
-          id: item.id,
+          id: itemId,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -257,31 +218,190 @@ export default function AcademyCurriculumExamHub() {
         type: "err",
       });
     } finally {
+      setBusyItemId(null);
+    }
+  }
+
+  async function persistScores(entries: {
+    exam_item_id: string;
+    score: number;
+    notes: string | null;
+  }[]) {
+    if (!actorProfileId || !selectedAthleteId || entries.length === 0) return;
+
+    const res = await fetch("/api/exams", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        actorProfileId,
+        action: "save_scores_bulk",
+        term_id: termId,
+        athlete_id: selectedAthleteId,
+        scores: entries,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || "خطا در ذخیره نمرات.");
+  }
+
+  async function handleSaveSingleItemScore(item: ExamItem) {
+    if (!actorProfileId || !selectedAthleteId) return;
+    const draft = draftScores[item.id];
+    if (!draft || draft.score.trim() === "") {
+      setFeedback({
+        text: `ابتدا نمرهٔ «${item.title}» را وارد کنید.`,
+        type: "err",
+      });
+      return;
+    }
+
+    const numeric = Number(draft.score);
+    if (!Number.isFinite(numeric) || numeric < 0 || numeric > item.max_score) {
+      setFeedback({
+        text: `نمرهٔ «${item.title}» باید بین ۰ تا ${item.max_score} باشد.`,
+        type: "err",
+      });
+      return;
+    }
+
+    setBusyItemId(`save_${item.id}`);
+    setFeedback(null);
+    try {
+      await persistScores([
+        {
+          exam_item_id: item.id,
+          score: numeric,
+          notes: draft.notes.trim() || null,
+        },
+      ]);
+      setFeedback({
+        text: `نمرهٔ «${item.title}» ذخیره / ویرایش شد.`,
+        type: "ok",
+      });
+      await loadData();
+    } catch (err: unknown) {
+      setFeedback({
+        text: err instanceof Error ? err.message : "خطا در ویرایش نمره.",
+        type: "err",
+      });
+    } finally {
+      setBusyItemId(null);
+    }
+  }
+
+  async function handleSaveAllScores() {
+    if (!actorProfileId || !selectedAthleteId) return;
+
+    const payload: {
+      exam_item_id: string;
+      score: number;
+      notes: string | null;
+    }[] = [];
+
+    for (const item of items) {
+      const draft = draftScores[item.id];
+      if (!draft || draft.score.trim() === "") continue;
+      const numeric = Number(draft.score);
+      if (!Number.isFinite(numeric) || numeric < 0 || numeric > item.max_score) {
+        setFeedback({
+          text: `نمرهٔ «${item.title}» باید بین ۰ تا ${item.max_score} باشد.`,
+          type: "err",
+        });
+        return;
+      }
+      payload.push({
+        exam_item_id: item.id,
+        score: numeric,
+        notes: draft.notes.trim() || null,
+      });
+    }
+
+    if (payload.length === 0) {
+      setFeedback({
+        text: "حداقل برای یک آیتم نمره وارد کنید.",
+        type: "err",
+      });
+      return;
+    }
+
+    setSaving(true);
+    setFeedback(null);
+    try {
+      await persistScores(payload);
+      setFeedback({
+        text: "نمرات این ورزشکار با موفقیت ذخیره / ویرایش شدند.",
+        type: "ok",
+      });
+      await loadData();
+    } catch (err: unknown) {
+      setFeedback({
+        text: err instanceof Error ? err.message : "خطا در ذخیره نمرات.",
+        type: "err",
+      });
+    } finally {
       setSaving(false);
     }
   }
 
-  async function handleSaveAthleteScores(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleDeleteAthleteItemScore(item: ExamItem) {
     if (!actorProfileId || !selectedAthleteId) return;
+    const existing = existingScoreByItemId.get(item.id);
+    if (!existing) {
+      setDraftScores((prev) => ({
+        ...prev,
+        [item.id]: { score: "", notes: "" },
+      }));
+      return;
+    }
 
-    const entries = examItems
-      .map((item) => {
-        const draft = draftScores[item.id];
-        if (!draft || draft.score.trim() === "") return null;
-        const numeric = Number(draft.score);
-        if (Number.isNaN(numeric) || numeric < 0) return null;
-        return {
+    if (!window.confirm(`نمرهٔ ثبت‌شده برای «${item.title}» حذف شود؟`)) {
+      return;
+    }
+
+    setBusyItemId(`del_${item.id}`);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/exams", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId,
+          action: "delete_score",
+          id: existing.id,
+          term_id: termId,
           athlete_id: selectedAthleteId,
           exam_item_id: item.id,
-          score: Math.min(item.max_score, numeric),
-          notes: draft.notes.trim() || null,
-        };
-      })
-      .filter(Boolean);
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || "خطا در حذف نمره.");
 
-    if (entries.length === 0) {
-      setFeedback({ text: "حداقل یک نمره معتبر وارد کنید.", type: "err" });
+      setFeedback({
+        text: `نمرهٔ «${item.title}» حذف شد.`,
+        type: "ok",
+      });
+      await loadData();
+    } catch (err: unknown) {
+      setFeedback({
+        text: err instanceof Error ? err.message : "خطا در حذف نمره.",
+        type: "err",
+      });
+    } finally {
+      setBusyItemId(null);
+    }
+  }
+
+  async function handleClearAthleteExam() {
+    if (!actorProfileId || !selectedAthleteId) return;
+    const athleteName =
+      athletes.find((a) => a.id === selectedAthleteId)?.full_name || "ورزشکار";
+    const label = examType === "midterm" ? "میان‌ترم" : "پایان‌ترم";
+
+    if (
+      !window.confirm(
+        `همهٔ نمرات ${label} «${athleteName}» در این ترم حذف شوند؟`
+      )
+    ) {
       return;
     }
 
@@ -293,22 +413,23 @@ export default function AcademyCurriculumExamHub() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           actorProfileId,
-          action: "save_scores_bulk",
+          action: "clear_athlete_scores",
           term_id: termId,
-          entries,
+          athlete_id: selectedAthleteId,
+          exam_type: examType,
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error || "خطا در ذخیره نمرات آزمون.");
+      if (!res.ok) throw new Error(data?.error || "خطا در حذف نمرات آزمون.");
 
       setFeedback({
-        text: `نمرات آزمون (${data?.savedCount ?? entries.length} مورد) با موفقیت ثبت شد.`,
+        text: `تمام نمرات ${label} «${athleteName}» پاک شد.`,
         type: "ok",
       });
       await loadData();
     } catch (err: unknown) {
       setFeedback({
-        text: err instanceof Error ? err.message : "خطا در ثبت نمرات.",
+        text: err instanceof Error ? err.message : "خطا در حذف نمرات.",
         type: "err",
       });
     } finally {
@@ -316,94 +437,50 @@ export default function AcademyCurriculumExamHub() {
     }
   }
 
+  const hasAnySavedScoreForAthlete = existingScoreByItemId.size > 0;
+
   return (
-    <div dir="rtl" className="space-y-5 rounded-2xl bg-white border border-slate-200 p-5 shadow-sm">
-      {/* هدر و فیلترهای اصلی */}
+    <div
+      dir="rtl"
+      className="space-y-5 rounded-2xl bg-white border border-slate-200 p-5 shadow-sm"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
         <div className="flex items-center gap-2">
           <Award className="h-5 w-5 text-rose-800" />
-          <h2 className="text-base font-black text-slate-900">
-            مدیریت و ثبت آزمون‌های میان‌ترم و پایان‌ترم
-          </h2>
+          <div>
+            <h2 className="text-base font-black text-slate-900">
+              آزمون‌های میان‌ترم و پایان‌ترم سطوح
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              تعریف آیتم‌ها، ثبت و ویرایش نمرهٔ هر ورزشکار، حذف تکی یا پاک‌سازی کل آزمون
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveTab("scoring")}
-            className={`rounded-xl px-3.5 py-1.5 text-xs font-black transition ${
-              activeTab === "scoring"
-                ? "bg-slate-900 text-white"
-                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-            }`}
+          <select
+            value={levelId}
+            onChange={(e) => setLevelId(Number(e.target.value))}
+            className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold"
           >
-            ثبت نمرات ورزشکاران
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("items")}
-            className={`rounded-xl px-3.5 py-1.5 text-xs font-black transition ${
-              activeTab === "items"
-                ? "bg-rose-900 text-white"
-                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-            }`}
+            <option value={1}>سطح ۱</option>
+            <option value={2}>سطح ۲</option>
+            <option value={3}>سطح ۳</option>
+            <option value={4}>سطح ۴</option>
+            <option value={5}>سطح ۵</option>
+          </select>
+
+          <select
+            value={examType}
+            onChange={(e) =>
+              setExamType(e.target.value as "midterm" | "final")
+            }
+            className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold"
           >
-            تعریف آیتم‌های آزمون ({examItems.length.toLocaleString("fa-IR")})
-          </button>
+            <option value="midterm">آزمون میان‌ترم</option>
+            <option value="final">آزمون پایان‌ترم</option>
+          </select>
         </div>
-      </div>
-
-      {/* انتخاب سطح و نوع آزمون */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <select
-          value={levelId}
-          onChange={(e) => setLevelId(Number(e.target.value))}
-          className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold"
-        >
-          {LEVELS.map((lv) => (
-            <option key={lv.id} value={lv.id}>
-              {lv.label}
-            </option>
-          ))}
-        </select>
-
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
-          <button
-            type="button"
-            onClick={() => setExamType("midterm")}
-            className={`rounded-lg py-1.5 text-xs font-black transition ${
-              examType === "midterm"
-                ? "bg-white text-rose-900 shadow-sm"
-                : "text-slate-600"
-            }`}
-          >
-            آزمون میان‌ترم
-          </button>
-          <button
-            type="button"
-            onClick={() => setExamType("final")}
-            className={`rounded-lg py-1.5 text-xs font-black transition ${
-              examType === "final"
-                ? "bg-white text-rose-900 shadow-sm"
-                : "text-slate-600"
-            }`}
-          >
-            آزمون پایان‌ترم
-          </button>
-        </div>
-
-        <select
-          value={selectedClassId}
-          onChange={(e) => setSelectedClassId(e.target.value)}
-          className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold"
-        >
-          <option value="all">همه کلاس‌های مجاز</option>
-          {classes.map((c) => (
-            <option key={c.id} value={c.id}>
-              کد {c.class_code} — {c.title}
-            </option>
-          ))}
-        </select>
       </div>
 
       {feedback && (
@@ -418,199 +495,232 @@ export default function AcademyCurriculumExamHub() {
         </div>
       )}
 
+      {/* فرم افزودن آیتم آزمون جدید */}
+      <form
+        onSubmit={handleCreateItem}
+        className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-2.5"
+      >
+        <input
+          type="text"
+          required
+          value={newTitle}
+          onChange={(e) => setNewTitle(e.target.value)}
+          placeholder="عنوان آیتم آزمون جدید..."
+          className="sm:col-span-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+        />
+        <input
+          type="number"
+          min={1}
+          max={1000}
+          value={newMaxScore}
+          onChange={(e) => setNewMaxScore(Number(e.target.value))}
+          placeholder="سقف نمره"
+          className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+        />
+        <button
+          type="submit"
+          disabled={saving}
+          className="inline-flex items-center justify-center gap-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 text-xs font-black transition disabled:opacity-50"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>افزودن آیتم</span>
+        </button>
+      </form>
+
       {loading ? (
         <div className="flex items-center justify-center gap-2 py-8 text-xs font-bold text-slate-500">
           <Loader2 className="h-4 w-4 animate-spin" />
-          <span>در حال بارگذاری اطلاعات آزمون...</span>
-        </div>
-      ) : activeTab === "items" ? (
-        <div className="space-y-4">
-          <form
-            onSubmit={handleSaveItem}
-            className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-3"
-          >
-            <div className="text-xs font-black text-slate-800">
-              افزودن آیتم جدید برای {examType === "midterm" ? "میان‌ترم" : "پایان‌ترم"} (سطح {levelId})
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <input
-                type="text"
-                required
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="عنوان مهارت یا ایستگاه آزمون *"
-                className="sm:col-span-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
-              />
-              <input
-                type="number"
-                min={1}
-                max={100}
-                value={newMaxScore}
-                onChange={(e) => setNewMaxScore(Number(e.target.value))}
-                placeholder="حداکثر نمره"
-                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                value={newDescription}
-                onChange={(e) => setNewDescription(e.target.value)}
-                placeholder="شرح معیار نمره‌دهی (اختیاری)"
-                className="flex-1 min-w-[200px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
-              />
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-1 rounded-xl bg-rose-900 hover:bg-rose-800 text-white px-4 py-2 text-xs font-black transition disabled:opacity-50"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{saving ? "در حال ثبت..." : "افزودن آیتم"}</span>
-              </button>
-            </div>
-          </form>
-
-          {examItems.length === 0 ? (
-            <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs font-bold text-amber-900">
-              هنوز آیتمی برای این سطح و نوع آزمون تعریف نشده است. از فرم بالا اضافه کنید.
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {examItems.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 text-xs"
-                >
-                  <div>
-                    <div className="font-black text-slate-900">
-                      {item.title}{" "}
-                      <span className="mr-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
-                        سقف نمره: {item.max_score}
-                      </span>
-                    </div>
-                    {item.description && (
-                      <div className="text-slate-500 mt-0.5">{item.description}</div>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => handleDeleteItem(item)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>حذف</span>
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+          <span>در حال بارگذاری آزمون‌ها...</span>
         </div>
       ) : (
-        <form onSubmit={handleSaveAthleteScores} className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-50 border border-slate-200 p-3.5">
-            <div className="flex-1 min-w-[220px]">
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                انتخاب ورزشکار:
-              </label>
+        <div className="space-y-4">
+          {/* انتخاب ورزشکار */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-amber-50/70 border border-amber-200 p-3.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-black text-slate-800">
+                ورزشکار:
+              </span>
               <select
                 value={selectedAthleteId}
                 onChange={(e) => setSelectedAthleteId(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+                className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold min-w-[200px]"
               >
-                {filteredAthletes.length === 0 ? (
-                  <option value="">ورزشکار فعالی در این کلاس یافت نشد</option>
-                ) : (
-                  filteredAthletes.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.full_name} (کد {a.class_code})
-                    </option>
-                  ))
-                )}
+                {athletes.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.full_name}
+                  </option>
+                ))}
               </select>
+              {hasAnySavedScoreForAthlete && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-[11px] font-bold">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>
+                    {existingScoreByItemId.size.toLocaleString("fa-IR")} نمره ثبت‌شده
+                  </span>
+                </span>
+              )}
             </div>
 
-            <div className="rounded-xl bg-white border border-slate-200 px-4 py-2 text-center">
-              <div className="text-[11px] text-slate-500 font-bold">جمع نمره فعلی</div>
-              <div className="text-base font-black text-rose-900">
-                {scoreSummary.earned} از {scoreSummary.totalMax} ({scoreSummary.pct}%)
-              </div>
-            </div>
+            <button
+              type="button"
+              disabled={saving || !selectedAthleteId || !hasAnySavedScoreForAthlete}
+              onClick={handleClearAthleteExam}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 px-3.5 py-2 text-xs font-black transition disabled:opacity-40"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>پاک کردن کل آزمون ورزشکار</span>
+            </button>
           </div>
 
-          {examItems.length === 0 ? (
-            <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs font-bold text-amber-900">
-              ابتدا از تب «تعریف آیتم‌های آزمون» حداقل یک ایستگاه/مهارت برای این آزمون ثبت کنید.
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {examItems.map((item) => {
-                const draft = draftScores[item.id] || { score: "", notes: "" };
-                return (
-                  <div
-                    key={item.id}
-                    className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center rounded-xl border border-slate-200 p-3"
-                  >
-                    <div className="md:col-span-5">
-                      <div className="text-xs font-black text-slate-900">{item.title}</div>
-                      {item.description && (
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          {item.description}
-                        </div>
-                      )}
-                    </div>
-                    <div className="md:col-span-3">
-                      <input
-                        type="number"
-                        step="0.5"
-                        min={0}
-                        max={item.max_score}
-                        value={draft.score}
-                        onChange={(e) =>
-                          setDraftScores((prev) => ({
-                            ...prev,
-                            [item.id]: { ...draft, score: e.target.value },
-                          }))
-                        }
-                        placeholder={`نمره از ${item.max_score}`}
-                        className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold"
-                      />
-                    </div>
-                    <div className="md:col-span-4">
-                      <input
-                        type="text"
-                        value={draft.notes}
-                        onChange={(e) =>
-                          setDraftScores((prev) => ({
-                            ...prev,
-                            [item.id]: { ...draft, notes: e.target.value },
-                          }))
-                        }
-                        placeholder="یادداشت مربی (اختیاری)"
-                        className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs"
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+          {/* جدول آیتم‌ها، ویرایش و حذف تکی */}
+          <div className="overflow-x-auto rounded-2xl border border-slate-200">
+            <table className="w-full text-right text-xs">
+              <thead className="bg-slate-100 text-slate-700">
+                <tr>
+                  <th className="p-3">آیتم آزمون</th>
+                  <th className="p-3">سقف</th>
+                  <th className="p-3">نمره ورزشکار</th>
+                  <th className="p-3">یادداشت / توضیح</th>
+                  <th className="p-3 text-center">عملیات</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {items.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="p-5 text-center text-slate-500">
+                      آیتمی برای این سطح و نوع آزمون ثبت نشده است.
+                    </td>
+                  </tr>
+                ) : (
+                  items.map((item) => {
+                    const draft = draftScores[item.id] || {
+                      score: "",
+                      notes: "",
+                    };
+                    const existing = existingScoreByItemId.get(item.id);
+                    const isSavingRow = busyItemId === `save_${item.id}`;
+                    const isDeletingRow = busyItemId === `del_${item.id}`;
+                    const isDeletingCat = busyItemId === `cat_${item.id}`;
 
-              <div className="flex justify-end pt-2">
-                <button
-                  type="submit"
-                  disabled={saving || !selectedAthleteId}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-5 py-2.5 text-xs font-black transition disabled:opacity-50"
-                >
-                  {saving ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Save className="h-4 w-4" />
-                  )}
-                  <span>{saving ? "در حال ذخیره..." : "ثبت نمرات این ورزشکار"}</span>
-                </button>
-              </div>
+                    return (
+                      <tr key={item.id} className="hover:bg-slate-50/70">
+                        <td className="p-3">
+                          <div className="font-black text-slate-900">
+                            {item.title}
+                          </div>
+                          {existing && (
+                            <span className="mt-0.5 inline-block rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                              ثبت‌شده: {existing.score}
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3 font-bold text-slate-600">
+                          {item.max_score}
+                        </td>
+                        <td className="p-3">
+                          <input
+                            type="number"
+                            min={0}
+                            max={item.max_score}
+                            step="any"
+                            value={draft.score}
+                            onChange={(e) =>
+                              setDraftScores((prev) => ({
+                                ...prev,
+                                [item.id]: {
+                                  ...draft,
+                                  score: e.target.value,
+                                },
+                              }))
+                            }
+                            placeholder="نمره"
+                            className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-bold"
+                          />
+                        </td>
+                        <td className="p-3">
+                          <input
+                            type="text"
+                            value={draft.notes}
+                            onChange={(e) =>
+                              setDraftScores((prev) => ({
+                                ...prev,
+                                [item.id]: {
+                                  ...draft,
+                                  notes: e.target.value,
+                                },
+                              }))
+                            }
+                            placeholder="یادداشت مربی (اختیاری)"
+                            className="w-48 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                          />
+                        </td>
+                        <td className="p-3">
+                          <div className="flex flex-wrap items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={saving || isSavingRow || !selectedAthleteId}
+                              onClick={() => handleSaveSingleItemScore(item)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50"
+                            >
+                              {isSavingRow ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Save className="h-3 w-3" />
+                              )}
+                              <span>{existing ? "ویرایش" : "ثبت"}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={saving || isDeletingRow || !selectedAthleteId}
+                              onClick={() => handleDeleteAthleteItemScore(item)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50"
+                            >
+                              {isDeletingRow ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Trash2 className="h-3 w-3" />
+                              )}
+                              <span>حذف نمره</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={saving || isDeletingCat}
+                              onClick={() => handleDeleteItem(item.id, item.title)}
+                              title="حذف آیتم از کاتالوگ آزمون"
+                              className="rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-500 px-2 py-1.5 text-[11px] font-bold transition disabled:opacity-50"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {items.length > 0 && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={saving || !selectedAthleteId}
+                onClick={handleSaveAllScores}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-900 hover:bg-rose-800 text-white px-5 py-2.5 text-xs font-black transition disabled:opacity-50"
+              >
+                {saving ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                <span>ثبت / ویرایش همهٔ نمرات این ورزشکار</span>
+              </button>
             </div>
           )}
-        </form>
+        </div>
       )}
     </div>
   );
