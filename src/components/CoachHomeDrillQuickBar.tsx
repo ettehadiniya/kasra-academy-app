@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ClipboardList, RotateCcw, Loader2 } from "lucide-react";
+import { CheckCircle2, ClipboardList, RotateCcw, Loader2, Plus } from "lucide-react";
 
 const WINTER_1405_TERM_ID = "0a446fac-ab7e-47c0-b21e-38a62aab3226";
 const UUID_REGEX =
@@ -69,6 +69,12 @@ export default function CoachHomeDrillQuickBar({
   const [msg, setMsg] = useState<{ text: string; type: "ok" | "err" } | null>(
     null
   );
+
+  // فرم ایجاد تمرین جدید توسط مربی
+  const [showCreate, setShowCreate] = useState<boolean>(false);
+  const [newTitle, setNewTitle] = useState<string>("");
+  const [newXp, setNewXp] = useState<number>(20);
+  const [newInstructions, setNewInstructions] = useState<string>("");
 
   useEffect(() => {
     if (selectedClassCode) setActiveClassCode(selectedClassCode);
@@ -139,6 +145,50 @@ export default function CoachHomeDrillQuickBar({
     () => new Map(drills.map((d) => [d.id, d.title])),
     [drills]
   );
+
+  async function handleCreateDrill(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resolvedCoachId || !newTitle.trim()) return;
+    setBusyId("create_drill");
+    setMsg(null);
+    try {
+      const res = await fetch("/api/drills", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId: resolvedCoachId,
+          action: "create_drill",
+          title: newTitle.trim(),
+          xp_reward: Math.max(5, Number(newXp) || 20),
+          instructions: newInstructions.trim() || null,
+          term_id: termId,
+          class_id: resolvedClassId || null,
+          target_reps: 25,
+          due_date: dueDate || null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || "خطا در ساخت تمرین جدید.");
+
+      setNewTitle("");
+      setNewInstructions("");
+      setShowCreate(false);
+      setMsg({
+        text: data?.assigned
+          ? `تمرین جدید ساخته و به کد ${activeClassCode} تخصیص یافت.`
+          : "تمرین جدید به لیست اضافه شد.",
+        type: "ok",
+      });
+      await loadData();
+    } catch (err: unknown) {
+      setMsg({
+        text: err instanceof Error ? err.message : "خطا در ساخت تمرین جدید.",
+        type: "err",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function assignDrill(drill: DrillOption) {
     if (!resolvedClassId || !resolvedCoachId) {
@@ -240,16 +290,69 @@ export default function CoachHomeDrillQuickBar({
             </select>
           )}
         </div>
-        <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
-          <span>مهلت:</span>
-          <input
-            type="date"
-            value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
-            className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
-          />
-        </label>
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600">
+            <span>مهلت:</span>
+            <input
+              type="date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+              className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => setShowCreate((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-lg bg-rose-900 hover:bg-rose-800 text-white px-2.5 py-1 text-xs font-bold transition"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>{showCreate ? "بستن" : "تمرین جدید"}</span>
+          </button>
+        </div>
       </div>
+
+      {showCreate && (
+        <form
+          onSubmit={handleCreateDrill}
+          className="rounded-xl bg-rose-50/50 border border-rose-200 p-3 space-y-2.5"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input
+              type="text"
+              required
+              placeholder="عنوان تمرین جدید *"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              className="sm:col-span-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+            />
+            <input
+              type="number"
+              min={5}
+              max={500}
+              value={newXp}
+              onChange={(e) => setNewXp(Number(e.target.value))}
+              placeholder="XP"
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              placeholder="توضیح کوتاه (اختیاری)"
+              value={newInstructions}
+              onChange={(e) => setNewInstructions(e.target.value)}
+              className="flex-1 min-w-[180px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+            />
+            <button
+              type="submit"
+              disabled={busyId === "create_drill"}
+              className="rounded-lg bg-[#262B30] hover:bg-[#E12626] text-white px-3.5 py-1.5 text-xs font-black transition disabled:opacity-50"
+            >
+              {busyId === "create_drill" ? "در حال ثبت..." : "ساخت و تخصیص"}
+            </button>
+          </div>
+        </form>
+      )}
 
       {loading ? (
         <div className="flex items-center justify-center gap-2 py-4 text-xs text-slate-500">
@@ -258,7 +361,7 @@ export default function CoachHomeDrillQuickBar({
         </div>
       ) : drills.length === 0 ? (
         <div className="rounded-xl bg-slate-50 border border-dashed border-slate-300 p-3 text-xs text-slate-500">
-          تمرینی در جدول <code>home_drills</code> یافت نشد.
+          تمرینی در جدول <code>home_drills</code> یافت نشد. از دکمه «تمرین جدید» اضافه کنید.
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
