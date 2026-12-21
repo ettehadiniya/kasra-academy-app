@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import AcademyCurriculumExamHub from "@/components/AcademyCurriculumExamHub";
 import {
   ArrowRight,
   ClipboardList,
@@ -19,6 +20,7 @@ import {
   Minus,
   Plus,
   Loader2,
+  Award,
 } from "lucide-react";
 
 type ClassRow = {
@@ -112,7 +114,7 @@ function toEnglishDigits(str: string): string {
 export default function CoachPanelPage() {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [activeTab, setActiveTab] = useState<"session" | "eval">("session");
+  const [activeTab, setActiveTab] = useState<"session" | "eval" | "exams">("session");
   const [evalSubTab, setEvalSubTab] = useState<"technical" | "fitness" | "behavior">("technical");
   const [coachId, setCoachId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -695,7 +697,7 @@ export default function CoachPanelPage() {
         <div className="mx-auto max-w-3xl flex items-center justify-between gap-2">
           <div className="min-w-0">
             <h1 className="text-base sm:text-lg font-black truncate">
-              محتوای جلسه و ارزیابی فنی
+              محتوای جلسه، ارزیابی و آزمون‌ها
             </h1>
           </div>
           <Link
@@ -742,7 +744,7 @@ export default function CoachPanelPage() {
                 ابتدا کلاس را انتخاب کنید
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                کلاس مورد نظر را لمس کنید تا طرح‌درس همان جلسه و ارزیابی باز شود.
+                کلاس مورد نظر را لمس کنید تا طرح‌درس همان جلسه، ارزیابی و آزمون‌ها باز شود.
               </p>
             </div>
 
@@ -855,12 +857,12 @@ export default function CoachPanelPage() {
               </div>
             </section>
 
-            {/* ۲ تب اصلی (بدون فرم حضورغیاب تکراری) */}
-            <nav className="grid grid-cols-2 gap-2 rounded-2xl bg-white p-1.5 shadow-sm border border-slate-200">
+            {/* ۳ تب اصلی (بدون فرم حضورغیاب تکراری) */}
+            <nav className="grid grid-cols-3 gap-1.5 rounded-2xl bg-white p-1.5 shadow-sm border border-slate-200">
               <button
                 type="button"
                 onClick={() => setActiveTab("session")}
-                className={`min-h-[50px] flex items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-black transition ${
+                className={`min-h-[50px] flex items-center justify-center gap-1.5 rounded-xl px-2 text-[11px] sm:text-xs font-black transition ${
                   activeTab === "session"
                     ? "bg-rose-900 text-white shadow-sm"
                     : "text-slate-600 hover:bg-slate-100"
@@ -878,7 +880,7 @@ export default function CoachPanelPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab("eval")}
-                className={`min-h-[50px] flex items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-black transition ${
+                className={`min-h-[50px] flex items-center justify-center gap-1.5 rounded-xl px-2 text-[11px] sm:text-xs font-black transition ${
                   activeTab === "eval"
                     ? "bg-rose-900 text-white shadow-sm"
                     : "text-slate-600 hover:bg-slate-100"
@@ -886,6 +888,19 @@ export default function CoachPanelPage() {
               >
                 <ClipboardList className="h-4 w-4 shrink-0" />
                 <span>ارزیابی و رفتار</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab("exams")}
+                className={`min-h-[50px] flex items-center justify-center gap-1.5 rounded-xl px-2 text-[11px] sm:text-xs font-black transition ${
+                  activeTab === "exams"
+                    ? "bg-rose-900 text-white shadow-sm"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                <Award className="h-4 w-4 shrink-0" />
+                <span>آزمون میان‌ترم و پایان‌ترم</span>
               </button>
             </nav>
 
@@ -1338,6 +1353,9 @@ export default function CoachPanelPage() {
                 )}
               </div>
             )}
+
+            {/* ================= تب ۳: آزمون‌های میان‌ترم و پایان‌ترم ================= */}
+            {activeTab === "exams" && <AcademyCurriculumExamHub />}
           </>
         )}
       </div>
