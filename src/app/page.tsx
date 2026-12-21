@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { resolveMediaUrl } from "@/lib/media";
 import {
   UserPlus,
   CalendarDays,
@@ -556,7 +557,6 @@ export default function HomePage() {
     setVerifying(false);
   }
 
-  // ثبت مستقیم درخواست در placement_requests برای نمایش فوری در داشبورد مدیر
   async function handleQuickRegister(e: React.FormEvent) {
     e.preventDefault();
     if (!regForm.full_name.trim() || !regForm.phone.trim()) return;
@@ -628,12 +628,15 @@ export default function HomePage() {
       ? "در حال دریافت..."
       : "برنامه و ظرفیت زنده";
 
+  const logoSrc = resolveMediaUrl(settings.logo_url);
+  const heroBgSrc = resolveMediaUrl(settings.hero_bg_url);
+  const promoBgSrc = resolveMediaUrl(settings.promo_banner_url);
+
   return (
     <div
       dir="rtl"
       className="min-h-screen bg-[#F3F4F6] text-[#1F2429] flex flex-col"
     >
-      {/* نوار اطلاع‌رسانی فوری بالای سایت */}
       {settings.announcement_enabled && settings.announcement_text.trim() && (
         <div className="bg-amber-400 text-slate-950 px-4 py-2 text-center text-xs font-black flex items-center justify-center gap-2 shadow-sm">
           <Megaphone className="h-4 w-4 shrink-0 text-rose-900" />
@@ -641,14 +644,16 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* هدر اصلی */}
       <header className="sticky top-0 z-40 bg-[#262B30] text-white border-b-2 border-[#E12626] shadow-md">
         <div className="mx-auto max-w-6xl px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            {settings.logo_url ? (
+            {logoSrc ? (
               <img
-                src={settings.logo_url}
+                src={logoSrc}
                 alt={settings.academy_title}
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
                 className="h-11 w-11 rounded-2xl object-contain bg-white/10 p-1 border border-white/20 shadow-inner shrink-0"
               />
             ) : (
@@ -695,17 +700,19 @@ export default function HomePage() {
       </header>
 
       <main className="mx-auto w-full max-w-6xl px-4 py-5 space-y-6 flex-1">
-        {/* اسلایدر بنرهای تبلیغاتی */}
         <section
           onMouseEnter={() => setIsPaused(true)}
           onMouseLeave={() => setIsPaused(false)}
           className={`relative overflow-hidden rounded-3xl bg-gradient-to-l ${currentBanner.gradient} text-white p-6 sm:p-9 shadow-lg border border-white/10 transition-all duration-500`}
         >
-          {settings.hero_bg_url && (
+          {heroBgSrc && (
             <>
               <img
-                src={settings.hero_bg_url}
+                src={heroBgSrc}
                 alt={displayTitle}
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
                 className="absolute inset-0 h-full w-full object-cover z-0"
               />
               <div className="absolute inset-0 bg-gradient-to-l from-slate-950/85 via-slate-950/65 to-rose-950/55 z-0" />
@@ -806,7 +813,6 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* ردیف ۶ کلید دسترسی عمومی */}
         <section className="space-y-2.5">
           <h2 className="text-sm font-black text-[#262B30] px-1">
             دسترسی سریع عمومی
@@ -911,17 +917,22 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* بنرهای منتشرشده از بخش مدیریت محتوا (/dashboard/content) */}
         {promoCards.length > 0 && (
           <section className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {promoCards.map((card) => {
+              const cardImg = resolveMediaUrl(card.image_url);
               const inner = (
                 <div className="overflow-hidden rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow transition flex flex-col">
-                  <img
-                    src={card.image_url}
-                    alt={card.title}
-                    className="h-44 w-full object-cover"
-                  />
+                  {cardImg && (
+                    <img
+                      src={cardImg}
+                      alt={card.title}
+                      onError={(e) => {
+                        e.currentTarget.style.display = "none";
+                      }}
+                      className="h-44 w-full object-cover"
+                    />
+                  )}
                   <div className="p-3.5 space-y-1">
                     <div className="text-xs font-black text-[#262B30]">
                       {card.title}
@@ -957,14 +968,16 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* بنر اطلاع‌رسانی میانی سامانه */}
         {settings.show_promo_banner && (
           <section className="relative overflow-hidden rounded-3xl bg-[#262B30] text-white p-5 sm:p-6 border-r-4 border-[#E12626] flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-            {settings.promo_banner_url && (
+            {promoBgSrc && (
               <>
                 <img
-                  src={settings.promo_banner_url}
+                  src={promoBgSrc}
                   alt={settings.mid_banner_title}
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                  }}
                   className="absolute inset-0 h-full w-full object-cover z-0"
                 />
                 <div className="absolute inset-0 bg-slate-950/75 z-0" />
@@ -994,7 +1007,6 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* بخش کادر فنی */}
         <section id="coaches" className="space-y-3">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-sm font-black text-[#262B30]">
@@ -1006,40 +1018,45 @@ export default function HomePage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-            {coaches.map((c) => (
-              <div
-                key={c.name}
-                className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm flex items-start gap-3.5"
-              >
-                {c.avatarUrl ? (
-                  <img
-                    src={c.avatarUrl}
-                    alt={c.name}
-                    className="h-12 w-12 rounded-2xl object-cover shrink-0 shadow border border-slate-200"
-                  />
-                ) : (
-                  <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#262B30] to-[#E12626] text-white flex items-center justify-center text-lg font-black shrink-0 shadow">
-                    {c.initials}
+            {coaches.map((c) => {
+              const coachAvatar = resolveMediaUrl(c.avatarUrl);
+              return (
+                <div
+                  key={c.name}
+                  className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm flex items-start gap-3.5"
+                >
+                  {coachAvatar ? (
+                    <img
+                      src={coachAvatar}
+                      alt={c.name}
+                      onError={(e) => {
+                        e.currentTarget.style.display = "none";
+                      }}
+                      className="h-12 w-12 rounded-2xl object-cover shrink-0 shadow border border-slate-200"
+                    />
+                  ) : (
+                    <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#262B30] to-[#E12626] text-white flex items-center justify-center text-lg font-black shrink-0 shadow">
+                      {c.initials}
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    <div className="text-xs font-black text-[#262B30]">
+                      {c.name}
+                    </div>
+                    <div className="text-[11px] font-bold text-[#E12626]">
+                      {c.role}
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-5">
+                      {c.specialty}
+                    </p>
                   </div>
-                )}
-                <div className="space-y-1">
-                  <div className="text-xs font-black text-[#262B30]">
-                    {c.name}
-                  </div>
-                  <div className="text-[11px] font-bold text-[#E12626]">
-                    {c.role}
-                  </div>
-                  <p className="text-[11px] text-slate-600 leading-5">
-                    {c.specialty}
-                  </p>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       </main>
 
-      {/* فوتر */}
       <footer className="bg-[#262B30] text-slate-200 border-t-4 border-[#E12626] mt-8">
         <div className="mx-auto max-w-6xl px-4 py-7 space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1122,7 +1139,6 @@ export default function HomePage() {
         </div>
       </footer>
 
-      {/* پنجره بازشونده */}
       {activeModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4">
@@ -1293,41 +1309,47 @@ export default function HomePage() {
                   </p>
                 ) : (
                   <div className="space-y-2">
-                    {topXp.map((ath, index) => (
-                      <div
-                        key={ath.athlete_id}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <span
-                            className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-black ${
-                              index === 0
-                                ? "bg-amber-400 text-slate-950"
-                                : index === 1
-                                ? "bg-slate-300 text-slate-900"
-                                : index === 2
-                                ? "bg-amber-700 text-white"
-                                : "bg-slate-200 text-slate-700"
-                            }`}
-                          >
-                            {index + 1}
-                          </span>
-                          {ath.avatar_url ? (
-                            <img
-                              src={ath.avatar_url}
-                              alt={ath.full_name}
-                              className="h-8 w-8 rounded-full object-cover border border-slate-200"
-                            />
-                          ) : null}
-                          <span className="font-black text-slate-900">
-                            {ath.full_name}
+                    {topXp.map((ath, index) => {
+                      const xpAvatar = resolveMediaUrl(ath.avatar_url);
+                      return (
+                        <div
+                          key={ath.athlete_id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-black ${
+                                index === 0
+                                  ? "bg-amber-400 text-slate-950"
+                                  : index === 1
+                                  ? "bg-slate-300 text-slate-900"
+                                  : index === 2
+                                  ? "bg-amber-700 text-white"
+                                  : "bg-slate-200 text-slate-700"
+                              }`}
+                            >
+                              {index + 1}
+                            </span>
+                            {xpAvatar ? (
+                              <img
+                                src={xpAvatar}
+                                alt={ath.full_name}
+                                onError={(e) => {
+                                  e.currentTarget.style.display = "none";
+                                }}
+                                className="h-8 w-8 rounded-full object-cover border border-slate-200"
+                              />
+                            ) : null}
+                            <span className="font-black text-slate-900">
+                              {ath.full_name}
+                            </span>
+                          </div>
+                          <span className="rounded-lg bg-slate-900 text-amber-300 px-2.5 py-1 text-[11px] font-black">
+                            {Number(ath.total_xp || 0).toLocaleString("fa-IR")} XP
                           </span>
                         </div>
-                        <span className="rounded-lg bg-slate-900 text-amber-300 px-2.5 py-1 text-[11px] font-black">
-                          {Number(ath.total_xp || 0).toLocaleString("fa-IR")} XP
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1346,44 +1368,48 @@ export default function HomePage() {
                       اینجا قابل پخش خواهد بود.
                     </p>
                   ) : (
-                    podcasts.map((pod) => (
-                      <div
-                        key={pod.id}
-                        className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-black text-[#262B30]">
-                            {pod.title}
-                          </span>
-                          <span className="rounded-md bg-slate-900 text-amber-300 px-2 py-0.5 text-[10px] font-bold shrink-0">
-                            {pod.duration_label || pod.category}
-                          </span>
+                    podcasts.map((pod) => {
+                      const audioSrc =
+                        resolveMediaUrl(pod.audio_url) || pod.audio_url;
+                      return (
+                        <div
+                          key={pod.id}
+                          className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-black text-[#262B30]">
+                              {pod.title}
+                            </span>
+                            <span className="rounded-md bg-slate-900 text-amber-300 px-2 py-0.5 text-[10px] font-bold shrink-0">
+                              {pod.duration_label || pod.category}
+                            </span>
+                          </div>
+                          {pod.description && (
+                            <p className="text-[11px] text-slate-600">
+                              {pod.description}
+                            </p>
+                          )}
+                          {isDirectAudioUrl(pod.audio_url) ? (
+                            <audio
+                              controls
+                              preload="none"
+                              src={audioSrc}
+                              className="w-full h-9"
+                            />
+                          ) : (
+                            <a
+                              href={pod.audio_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#E12626] hover:underline"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                              <span>شنیدن پادکست</span>
+                            </a>
+                          )}
                         </div>
-                        {pod.description && (
-                          <p className="text-[11px] text-slate-600">
-                            {pod.description}
-                          </p>
-                        )}
-                        {isDirectAudioUrl(pod.audio_url) ? (
-                          <audio
-                            controls
-                            preload="none"
-                            src={pod.audio_url}
-                            className="w-full h-9"
-                          />
-                        ) : (
-                          <a
-                            href={pod.audio_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#E12626] hover:underline"
-                          >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                            <span>شنیدن پادکست</span>
-                          </a>
-                        )}
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
 
