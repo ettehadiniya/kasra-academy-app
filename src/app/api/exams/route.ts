@@ -3,7 +3,6 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
 
-const FALLBACK_TERM_ID = "0a446fac-ab7e-47c0-b21e-38a62aab3226";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ALLOWED_ROLES = new Set(["admin", "manager", "coach", "instructor"]);
@@ -19,37 +18,6 @@ function getSupabaseAdmin(): SupabaseClient | null {
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-}
-
-async function resolveTermId(
-  supabaseAdmin: SupabaseClient,
-  rawTermId?: string | null
-): Promise<string> {
-  const candidate = String(rawTermId ?? "").trim();
-  if (candidate && UUID_REGEX.test(candidate)) {
-    return candidate;
-  }
-
-  const { data: activeTerm } = await supabaseAdmin
-    .from("terms")
-    .select("id")
-    .eq("is_active", true)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (activeTerm?.id && UUID_REGEX.test(String(activeTerm.id))) {
-    return String(activeTerm.id);
-  }
-
-  const { data: anyTerm } = await supabaseAdmin
-    .from("terms")
-    .select("id")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  return anyTerm?.id ? String(anyTerm.id) : FALLBACK_TERM_ID;
 }
 
 async function verifyActor(
@@ -101,26 +69,31 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: auth.error }, { status: 403 });
     }
 
-    const levelId = Math.min(
+    const levelNumber = Math.min(
       5,
-      Math.max(1, Number(searchParams.get("level_id") ?? 1) || 1)
+      Math.max(
+        1,
+        Number(
+          searchParams.get("level_number") ??
+            searchParams.get("level_id") ??
+            1
+        ) || 1
+      )
     );
     const rawExamType = String(searchParams.get("exam_type") ?? "midterm");
     const examType: "midterm" | "final" =
       rawExamType === "final" ? "final" : "midterm";
-    const termId = await resolveTermId(
-      supabaseAdmin,
-      searchParams.get("term_id")
-    );
 
     const [itemsRes, athletesRes] = await Promise.all([
       supabaseAdmin
         .from("level_exam_items")
-        .select("id, level_id, exam_type, title, max_score, sort_order")
-        .eq("level_id", levelId)
+        .select(
+          "id, level_number, exam_type, station_name, skill_code, skill_title, rubric_guide, max_score, sort_order"
+        )
+        .eq("level_number", levelNumber)
         .eq("exam_type", examType)
         .order("sort_order", { ascending: true })
-        .order("title", { ascending: true }),
+        .order("skill_title", { ascending: true }),
       supabaseAdmin
         .from("profiles")
         .select("id, full_name, phone")
@@ -143,15 +116,28 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const items = itemsRes.data ?? [];
-    const itemIds = items.map((i: { id: string }) => i.id);
+    const rawItems = itemsRes.data ?? [];
+    const items = rawItems.map((row) => ({
+      id: row.id,
+      level_id: row.level_number,
+      level_number: row.level_number,
+      exam_type: row.exam_type,
+      title: row.skill_title,
+      skill_title: row.skill_title,
+      station_name: row.station_name,
+      skill_code: row.skill_code,
+      rubric_guide: row.rubric_guide,
+      max_score: row.max_score,
+      sort_order: row.sort_order,
+    }));
+
+    const itemIds = items.map((i) => i.id);
 
     let scores: unknown[] = [];
     if (itemIds.length > 0) {
       const scoresRes = await supabaseAdmin
         .from("athlete_exam_scores")
-        .select("id, term_id, athlete_id, exam_item_id, score, notes")
-        .eq("term_id", termId)
+        .select("id, athlete_id, exam_item_id, score, recorded_at")
         .in("exam_item_id", itemIds);
 
       if (scoresRes.error) {
@@ -164,8 +150,7 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json({
-      term_id: termId,
-      level_id: levelId,
+      level_number: levelNumber,
       exam_type: examType,
       items,
       athletes: athletesRes.data ?? [],
@@ -212,16 +197,35 @@ export async function POST(req: NextRequest) {
     const action = String(body.action ?? "").trim();
 
     if (action === "create_item") {
-      const title = String(body.title ?? "").trim();
-      const levelId = Math.min(
+      const title = String(
+        body.skill_title ?? body.title ?? ""
+      ).trim();
+      const levelNumber = Math.min(
         5,
-        Math.max(1, Number(body.level_id ?? 1) || 1)
+        Math.max(
+          1,
+          Number(body.level_number ?? body.level_id ?? 1) || 1
+        )
       );
       const examType = body.exam_type === "final" ? "final" : "midterm";
       const maxScore = Math.min(
         1000,
-        Math.max(1, Number(body.max_score ?? 20) || 20)
+        Math.max(1, Math.round(Number(body.max_score ?? 20) || 20))
       );
+      const stationName =
+        typeof body.station_name === "string" && body.station_name.trim()
+          ? body.station_name.trim()
+          : examType === "final"
+          ? "ایستگاه پایان‌ترم"
+          : "ایستگاه میان‌ترم";
+      const skillCode =
+        typeof body.skill_code === "string" && body.skill_code.trim()
+          ? body.skill_code.trim()
+          : `L${levelNumber}-EXAM`;
+      const rubricGuide =
+        typeof body.rubric_guide === "string" && body.rubric_guide.trim()
+          ? body.rubric_guide.trim()
+          : null;
 
       if (!title) {
         return NextResponse.json(
@@ -233,19 +237,32 @@ export async function POST(req: NextRequest) {
       const { data, error } = await supabaseAdmin
         .from("level_exam_items")
         .insert({
-          level_id: levelId,
+          level_number: levelNumber,
           exam_type: examType,
-          title,
+          station_name: stationName,
+          skill_code: skillCode,
+          skill_title: title,
+          rubric_guide: rubricGuide,
           max_score: maxScore,
           sort_order: 0,
         })
-        .select("id, level_id, exam_type, title, max_score, sort_order")
+        .select(
+          "id, level_number, exam_type, station_name, skill_code, skill_title, rubric_guide, max_score, sort_order"
+        )
         .single();
 
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 500 });
       }
-      return NextResponse.json({ ok: true, item: data });
+
+      return NextResponse.json({
+        ok: true,
+        item: {
+          ...data,
+          level_id: data.level_number,
+          title: data.skill_title,
+        },
+      });
     }
 
     if (action === "delete_item") {
@@ -269,10 +286,6 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "save_scores_bulk") {
-      const termId = await resolveTermId(
-        supabaseAdmin,
-        String(body.term_id ?? "")
-      );
       const athleteId = String(body.athlete_id ?? "").trim();
       const rawScores = Array.isArray(body.scores) ? body.scores : [];
 
@@ -283,35 +296,28 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      const nowIso = new Date().toISOString();
       const validEntries = rawScores
         .map((row) => {
           const r = (row ?? {}) as Record<string, unknown>;
           const examItemId = String(r.exam_item_id ?? "").trim();
-          const score = Number(r.score);
-          const notes =
-            typeof r.notes === "string" && r.notes.trim()
-              ? r.notes.trim()
-              : null;
+          const score = Math.round(Number(r.score));
 
           if (!UUID_REGEX.test(examItemId) || !Number.isFinite(score) || score < 0) {
             return null;
           }
           return {
-            term_id: termId,
             athlete_id: athleteId,
             exam_item_id: examItemId,
             score,
-            notes,
-            graded_by: actorProfileId,
+            recorded_at: nowIso,
           };
         })
         .filter(Boolean) as {
-        term_id: string;
         athlete_id: string;
         exam_item_id: string;
         score: number;
-        notes: string | null;
-        graded_by: string;
+        recorded_at: string;
       }[];
 
       if (validEntries.length === 0) {
@@ -324,7 +330,7 @@ export async function POST(req: NextRequest) {
       const { error } = await supabaseAdmin
         .from("athlete_exam_scores")
         .upsert(validEntries, {
-          onConflict: "term_id,athlete_id,exam_item_id",
+          onConflict: "athlete_id,exam_item_id",
         });
 
       if (error) {
@@ -335,10 +341,6 @@ export async function POST(req: NextRequest) {
 
     if (action === "delete_score") {
       const scoreId = String(body.id ?? "").trim();
-      const termId = await resolveTermId(
-        supabaseAdmin,
-        String(body.term_id ?? "")
-      );
       const athleteId = String(body.athlete_id ?? "").trim();
       const examItemId = String(body.exam_item_id ?? "").trim();
 
@@ -364,7 +366,6 @@ export async function POST(req: NextRequest) {
       const { error } = await supabaseAdmin
         .from("athlete_exam_scores")
         .delete()
-        .eq("term_id", termId)
         .eq("athlete_id", athleteId)
         .eq("exam_item_id", examItemId);
 
@@ -375,10 +376,6 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "clear_athlete_scores") {
-      const termId = await resolveTermId(
-        supabaseAdmin,
-        String(body.term_id ?? "")
-      );
       const athleteId = String(body.athlete_id ?? "").trim();
       const examType = String(body.exam_type ?? "").trim();
 
@@ -404,7 +401,6 @@ export async function POST(req: NextRequest) {
           const { error } = await supabaseAdmin
             .from("athlete_exam_scores")
             .delete()
-            .eq("term_id", termId)
             .eq("athlete_id", athleteId)
             .in("exam_item_id", itemIds);
 
@@ -418,7 +414,6 @@ export async function POST(req: NextRequest) {
       const { error } = await supabaseAdmin
         .from("athlete_exam_scores")
         .delete()
-        .eq("term_id", termId)
         .eq("athlete_id", athleteId);
 
       if (error) {
