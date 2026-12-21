@@ -264,7 +264,6 @@ export async function POST(req: NextRequest) {
     const auth = await authorizeStaff(supabaseAdmin, actorProfileId);
     if (!auth.ok) return auth.response;
 
-    // ساخت تمرین جدید در home_drills (و تخصیص اختیاری هم‌زمان به کلاس)
     if (action === "create_drill") {
       const title = String(body.title ?? "").trim();
       const instructions = String(body.instructions ?? "").trim() || null;
@@ -308,7 +307,7 @@ export async function POST(req: NextRequest) {
           day_of_week: dayOfWeek,
           is_active: true,
         })
-        .select("id, title, xp_reward")
+        .select("id, title, xp_reward, day_of_week")
         .single();
 
       if (drillErr || !createdDrill) {
@@ -436,6 +435,81 @@ export async function POST(req: NextRequest) {
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 500 });
       }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "delete_assignment") {
+      const id = String(body.id ?? "").trim();
+      if (!UUID_REGEX.test(id)) {
+        return NextResponse.json(
+          { error: "شناسه تخصیص نامعتبر است." },
+          { status: 400 }
+        );
+      }
+
+      const { data: existing } = await supabaseAdmin
+        .from("home_drill_assignments")
+        .select("class_id")
+        .eq("id", id)
+        .maybeSingle();
+
+      if (!existing) {
+        return NextResponse.json(
+          { error: "تخصیص موردنظر یافت نشد." },
+          { status: 404 }
+        );
+      }
+
+      const accessErr = await checkClassAccess(
+        supabaseAdmin,
+        existing.class_id,
+        actorProfileId,
+        auth.role
+      );
+      if (accessErr) return accessErr;
+
+      const { error } = await supabaseAdmin
+        .from("home_drill_assignments")
+        .delete()
+        .eq("id", id);
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "delete_drill") {
+      const drillId = String(body.drill_id ?? "").trim();
+      if (!UUID_REGEX.test(drillId)) {
+        return NextResponse.json(
+          { error: "شناسه تمرین نامعتبر است." },
+          { status: 400 }
+        );
+      }
+
+      await supabaseAdmin
+        .from("home_drill_assignments")
+        .delete()
+        .eq("drill_id", drillId);
+
+      const { error: delErr } = await supabaseAdmin
+        .from("home_drills")
+        .delete()
+        .eq("id", drillId);
+
+      if (delErr) {
+        const { error: softErr } = await supabaseAdmin
+          .from("home_drills")
+          .update({ is_active: false })
+          .eq("id", drillId);
+
+        if (softErr) {
+          return NextResponse.json({ error: softErr.message }, { status: 500 });
+        }
+        return NextResponse.json({ ok: true, softDeleted: true });
+      }
+
       return NextResponse.json({ ok: true });
     }
 
