@@ -110,6 +110,11 @@ async function checkClassAccess(
   return null;
 }
 
+function normalizeDueDate(raw: unknown): string | null {
+  const value = String(raw ?? "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+}
+
 export async function GET(req: NextRequest) {
   try {
     const supabaseAdmin = getServiceClient();
@@ -144,16 +149,17 @@ export async function GET(req: NextRequest) {
 
     const [clsRes, drillRes, asgRes, subRes] = await Promise.all([
       clsQuery,
-      supabase
+      supabaseAdmin
         .from("home_drills")
-        .select("id, title, xp_reward")
+        .select("id, title, instructions, video_url, xp_reward, day_of_week, is_active")
+        .eq("is_active", true)
         .order("title", { ascending: true }),
-      supabase
+      supabaseAdmin
         .from("home_drill_assignments")
         .select("id, class_id, drill_id, coach_id, target_reps, due_date, is_active")
         .eq("term_id", termId)
         .order("created_at", { ascending: false }),
-      supabase
+      supabaseAdmin
         .from("athlete_drill_submissions")
         .select("id, athlete_id, drill_id, status, athlete_note, completed_at")
         .order("completed_at", { ascending: false })
@@ -258,6 +264,100 @@ export async function POST(req: NextRequest) {
     const auth = await authorizeStaff(supabaseAdmin, actorProfileId);
     if (!auth.ok) return auth.response;
 
+    // ساخت تمرین جدید در home_drills (و تخصیص اختیاری هم‌زمان به کلاس)
+    if (action === "create_drill") {
+      const title = String(body.title ?? "").trim();
+      const instructions = String(body.instructions ?? "").trim() || null;
+      const videoUrl = String(body.video_url ?? "").trim() || null;
+      const dayOfWeek = String(body.day_of_week ?? "").trim() || null;
+      const xpReward = Math.max(5, Math.min(500, Number(body.xp_reward) || 20));
+      const classId = String(body.class_id ?? "").trim();
+      const targetReps = Math.max(1, Math.min(1000, Number(body.target_reps) || 25));
+      const dueDate = normalizeDueDate(body.due_date);
+
+      if (!title) {
+        return NextResponse.json(
+          { error: "عنوان تمرین الزامی است." },
+          { status: 400 }
+        );
+      }
+
+      if (classId) {
+        if (!UUID_REGEX.test(classId)) {
+          return NextResponse.json(
+            { error: "شناسه کلاس نامعتبر است." },
+            { status: 400 }
+          );
+        }
+        const accessErr = await checkClassAccess(
+          supabaseAdmin,
+          classId,
+          actorProfileId,
+          auth.role
+        );
+        if (accessErr) return accessErr;
+      }
+
+      const { data: createdDrill, error: drillErr } = await supabaseAdmin
+        .from("home_drills")
+        .insert({
+          title,
+          instructions,
+          video_url: videoUrl,
+          xp_reward: xpReward,
+          day_of_week: dayOfWeek,
+          is_active: true,
+        })
+        .select("id, title, xp_reward")
+        .single();
+
+      if (drillErr || !createdDrill) {
+        return NextResponse.json(
+          { error: drillErr?.message || "خطا در ثبت تمرین جدید." },
+          { status: 500 }
+        );
+      }
+
+      let assigned = false;
+      if (classId) {
+        const termId = await resolveTermId(
+          supabaseAdmin,
+          String(body.term_id ?? "").trim()
+        );
+        const { error: asgErr } = await supabaseAdmin
+          .from("home_drill_assignments")
+          .upsert(
+            {
+              term_id: termId,
+              class_id: classId,
+              drill_id: createdDrill.id,
+              coach_id: actorProfileId,
+              target_reps: targetReps,
+              due_date: dueDate,
+              is_active: true,
+            },
+            { onConflict: "term_id,class_id,drill_id" }
+          );
+
+        if (asgErr) {
+          return NextResponse.json(
+            {
+              error: `تمرین ساخته شد اما تخصیص به کلاس خطا داد: ${asgErr.message}`,
+              drill: createdDrill,
+            },
+            { status: 500 }
+          );
+        }
+        assigned = true;
+      }
+
+      return NextResponse.json({
+        ok: true,
+        drill: createdDrill,
+        assigned,
+      });
+    }
+
     if (action === "assign") {
       const termId = await resolveTermId(
         supabaseAdmin,
@@ -266,8 +366,7 @@ export async function POST(req: NextRequest) {
       const classId = String(body.class_id ?? "").trim();
       const drillId = String(body.drill_id ?? "").trim();
       const targetReps = Math.max(1, Math.min(1000, Number(body.target_reps) || 25));
-      const dueDateRaw = String(body.due_date ?? "").trim();
-      const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(dueDateRaw) ? dueDateRaw : null;
+      const dueDate = normalizeDueDate(body.due_date);
 
       if (!UUID_REGEX.test(classId) || !UUID_REGEX.test(drillId)) {
         return NextResponse.json(
