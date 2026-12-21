@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import { uploadProfileAvatar, removeProfileAvatar } from "@/lib/avatar";
+import { resolveMediaUrl } from "@/lib/media";
 
 type Role = "athlete" | "coach" | "parent" | "admin";
 
@@ -78,6 +78,17 @@ function needsPhoneFix(phone: string): boolean {
   return phone.startsWith("pending-") || !/^09\d{9}$/.test(phone);
 }
 
+function getAdminActorId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const raw = localStorage.getItem("kasra_user");
+    const parsed = raw ? JSON.parse(raw) : null;
+    return typeof parsed?.id === "string" ? parsed.id.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
 function AvatarCircle({
   name,
   avatarUrl,
@@ -87,6 +98,13 @@ function AvatarCircle({
   avatarUrl?: string | null;
   size?: "sm" | "md" | "lg";
 }) {
+  const [failed, setFailed] = useState(false);
+  const resolved = resolveMediaUrl(avatarUrl);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [resolved]);
+
   const dimensions =
     size === "lg"
       ? "h-16 w-16 text-lg"
@@ -96,11 +114,12 @@ function AvatarCircle({
 
   const initial = name.trim().charAt(0) || "ک";
 
-  if (avatarUrl) {
+  if (resolved && !failed) {
     return (
       <img
-        src={avatarUrl}
+        src={resolved}
         alt={name}
+        onError={() => setFailed(true)}
         className={`${dimensions} shrink-0 rounded-full object-cover border-2 border-rose-900/20 shadow-sm bg-slate-100`}
       />
     );
@@ -431,39 +450,102 @@ export default function MembersManagementPage() {
 
   async function handleAdminAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file || !editing) return;
+
+    const actorProfileId = getAdminActorId();
+    if (!actorProfileId) {
+      setMessage({
+        type: "error",
+        text: "شناسه مدیر یافت نشد. لطفاً مجدداً وارد شوید.",
+      });
+      return;
+    }
+
     setUploadingAvatar(true);
     setMessage(null);
 
-    const res = await uploadProfileAvatar(editing.id, file);
-    if (res.error || !res.url) {
-      setMessage({ type: "error", text: res.error || "خطا در آپلود عکس" });
-    } else {
-      setEditAvatarUrl(res.url);
-      setProfiles((prev) =>
-        prev.map((p) => (p.id === editing.id ? { ...p, avatar_url: res.url } : p))
-      );
-      setMessage({ type: "success", text: "عکس پروفایل با موفقیت ذخیره شد." });
+    try {
+      const formData = new FormData();
+      formData.append("actorProfileId", actorProfileId);
+      formData.append("targetProfileId", editing.id);
+      formData.append("file", file);
+
+      const res = await fetch("/api/admin/members/avatar", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data?.url) {
+        setMessage({
+          type: "error",
+          text: data?.error || "خطا در آپلود و ثبت عکس پروفایل.",
+        });
+      } else {
+        const nextUrl = String(data.url);
+        setEditAvatarUrl(nextUrl);
+        setProfiles((prev) =>
+          prev.map((p) => (p.id === editing.id ? { ...p, avatar_url: nextUrl } : p))
+        );
+        setMessage({ type: "success", text: "عکس پروفایل با موفقیت ذخیره شد." });
+      }
+    } catch {
+      setMessage({
+        type: "error",
+        text: "خطای ارتباط با سرور هنگام آپلود عکس.",
+      });
+    } finally {
+      setUploadingAvatar(false);
     }
-    setUploadingAvatar(false);
-    e.target.value = "";
   }
 
   async function handleAdminAvatarRemove() {
     if (!editing) return;
+
+    const actorProfileId = getAdminActorId();
+    if (!actorProfileId) {
+      setMessage({
+        type: "error",
+        text: "شناسه مدیر یافت نشد. لطفاً مجدداً وارد شوید.",
+      });
+      return;
+    }
+
     setUploadingAvatar(true);
     setMessage(null);
-    const res = await removeProfileAvatar(editing.id);
-    if (res.error) {
-      setMessage({ type: "error", text: res.error });
-    } else {
-      setEditAvatarUrl(null);
-      setProfiles((prev) =>
-        prev.map((p) => (p.id === editing.id ? { ...p, avatar_url: null } : p))
-      );
-      setMessage({ type: "success", text: "عکس پروفایل حذف شد." });
+
+    try {
+      const res = await fetch("/api/admin/members/avatar", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId,
+          targetProfileId: editing.id,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        setMessage({
+          type: "error",
+          text: data?.error || "خطا در حذف عکس پروفایل.",
+        });
+      } else {
+        setEditAvatarUrl(null);
+        setProfiles((prev) =>
+          prev.map((p) => (p.id === editing.id ? { ...p, avatar_url: null } : p))
+        );
+        setMessage({ type: "success", text: "عکس پروفایل حذف شد." });
+      }
+    } catch {
+      setMessage({
+        type: "error",
+        text: "خطای ارتباط با سرور هنگام حذف عکس.",
+      });
+    } finally {
+      setUploadingAvatar(false);
     }
-    setUploadingAvatar(false);
   }
 
   async function handleSaveEdit(e: React.FormEvent) {
