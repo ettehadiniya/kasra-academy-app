@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, RotateCcw, Loader2 } from "lucide-react";
+import { CheckCircle2, RotateCcw, Loader2, Plus } from "lucide-react";
 
 const WINTER_1405_TERM_ID = "0a446fac-ab7e-47c0-b21e-38a62aab3226";
 const UUID_REGEX =
@@ -64,6 +64,15 @@ export default function AdminHomeDrillManager() {
     completed: 0,
     approved: 0,
   });
+
+  // فرم ایجاد تمرین جدید در کاتالوگ
+  const [showNewDrillForm, setShowNewDrillForm] = useState<boolean>(false);
+  const [newTitle, setNewTitle] = useState<string>("");
+  const [newXp, setNewXp] = useState<number>(20);
+  const [newDay, setNewDay] = useState<string>("شنبه");
+  const [newInstructions, setNewInstructions] = useState<string>("");
+  const [newVideoUrl, setNewVideoUrl] = useState<string>("");
+  const [assignNewToClass, setAssignNewToClass] = useState<boolean>(true);
 
   const actorProfileId = useMemo(() => {
     if (typeof window === "undefined") return "";
@@ -143,6 +152,64 @@ export default function AdminHomeDrillManager() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  async function createNewDrill(e: React.FormEvent) {
+    e.preventDefault();
+    setFeedback(null);
+
+    if (!actorProfileId || !newTitle.trim()) {
+      setFeedback({ text: "عنوان تمرین جدید الزامی است.", type: "err" });
+      return;
+    }
+
+    setBusyId("create_drill");
+    try {
+      const res = await fetch("/api/drills", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId,
+          action: "create_drill",
+          title: newTitle.trim(),
+          xp_reward: Math.max(5, Number(newXp) || 20),
+          day_of_week: newDay.trim() || null,
+          instructions: newInstructions.trim() || null,
+          video_url: newVideoUrl.trim() || null,
+          term_id: termId,
+          class_id: assignNewToClass ? classId || null : null,
+          target_reps: Math.max(1, Number(reps) || 25),
+          due_date: dueDate || null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "خطا در ساخت تمرین جدید.");
+      }
+
+      setNewTitle("");
+      setNewInstructions("");
+      setNewVideoUrl("");
+      setShowNewDrillForm(false);
+      setFeedback({
+        text: data?.assigned
+          ? "تمرین جدید ساخته شد و به کلاس انتخابی تخصیص یافت."
+          : "تمرین جدید به کاتالوگ اضافه شد.",
+        type: "ok",
+      });
+
+      if (data?.drill?.id) {
+        setSelectedDrillId(String(data.drill.id));
+      }
+      await loadAll();
+    } catch (err: unknown) {
+      setFeedback({
+        text: err instanceof Error ? err.message : "خطا در ساخت تمرین جدید.",
+        type: "err",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function createAssignment(e: React.FormEvent) {
     e.preventDefault();
@@ -296,6 +363,92 @@ export default function AdminHomeDrillManager() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-black text-slate-700">
+          تخصیص تمرین موجود یا ساخت تمرین جدید
+        </span>
+        <button
+          type="button"
+          onClick={() => setShowNewDrillForm((v) => !v)}
+          className="inline-flex items-center gap-1 rounded-xl bg-rose-900 hover:bg-rose-800 text-white px-3.5 py-1.5 text-xs font-black transition"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>{showNewDrillForm ? "بستن فرم تمرین جدید" : "ساخت تمرین جدید"}</span>
+        </button>
+      </div>
+
+      {showNewDrillForm && (
+        <form
+          onSubmit={createNewDrill}
+          className="rounded-2xl bg-rose-50/50 border border-rose-200 p-4 space-y-3"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <input
+              type="text"
+              required
+              placeholder="عنوان تمرین جدید *"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              className="sm:col-span-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+            />
+            <input
+              type="number"
+              min={5}
+              max={500}
+              value={newXp}
+              onChange={(e) => setNewXp(Number(e.target.value))}
+              placeholder="امتیاز XP"
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <input
+              type="text"
+              value={newDay}
+              onChange={(e) => setNewDay(e.target.value)}
+              placeholder="روز پیشنهادی (مثلاً شنبه)"
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+            />
+            <input
+              type="url"
+              value={newVideoUrl}
+              onChange={(e) => setNewVideoUrl(e.target.value)}
+              placeholder="لینک ویدیو آموزشی (اختیاری)"
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+            />
+          </div>
+
+          <input
+            type="text"
+            value={newInstructions}
+            onChange={(e) => setNewInstructions(e.target.value)}
+            placeholder="توضیحات یا نحوه اجرای تمرین در خانه..."
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={assignNewToClass}
+                onChange={(e) => setAssignNewToClass(e.target.checked)}
+                className="h-4 w-4 accent-rose-800"
+              />
+              <span>هم‌زمان به کلاس انتخاب‌شده تخصیص داده شود</span>
+            </label>
+
+            <button
+              type="submit"
+              disabled={busyId === "create_drill"}
+              className="rounded-xl bg-[#262B30] hover:bg-[#E12626] text-white px-4 py-2 text-xs font-black transition disabled:opacity-50"
+            >
+              {busyId === "create_drill" ? "در حال ساخت..." : "ذخیره تمرین جدید"}
+            </button>
+          </div>
+        </form>
+      )}
+
       <form
         onSubmit={createAssignment}
         className="rounded-2xl bg-slate-50 border border-slate-200 p-4 grid grid-cols-1 md:grid-cols-5 gap-3"
@@ -353,7 +506,7 @@ export default function AdminHomeDrillManager() {
 
       {drills.length === 0 && (
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs font-bold text-amber-900">
-          هنوز تمرینی در جدول <code>home_drills</code> ثبت نشده است.
+          هنوز تمرینی در جدول <code>home_drills</code> ثبت نشده است. از دکمه «ساخت تمرین جدید» تمرین اول را اضافه کنید.
         </div>
       )}
 
