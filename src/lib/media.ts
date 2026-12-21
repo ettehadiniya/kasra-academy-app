@@ -20,7 +20,10 @@ export function normalizeIranPhoneForSms(raw?: string | null): string {
   if (ascii.startsWith("pending-")) return "";
 
   let digits = ascii.replace(/\D/g, "");
-  if (digits.startsWith("0098")) {
+  // رفع پیشوند اضافه «2» روی شماره‌های والدین (مثل 209153520134 -> 09153520134)
+  if (/^209\d{9}$/.test(digits)) {
+    digits = digits.slice(1);
+  } else if (digits.startsWith("0098")) {
     digits = "0" + digits.slice(4);
   } else if (digits.startsWith("98") && digits.length >= 12) {
     digits = "0" + digits.slice(2);
@@ -31,4 +34,9 @@ export function normalizeIranPhoneForSms(raw?: string | null): string {
   }
 
   return digits;
+}
+
+export function formatPhoneDisplay(raw?: string | null): string {
+  const normalized = normalizeIranPhoneForSms(raw);
+  return normalized || (raw ?? "").trim();
 }
