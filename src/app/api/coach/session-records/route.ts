@@ -14,7 +14,7 @@ const VALID_BEHAVIOR_TYPES = [
   "health_readiness",
 ] as const;
 const VALID_ATTENDANCE_STATUSES = ["present", "late", "absent"] as const;
-const ALLOWED_ACTOR_ROLES = ["coach", "admin", "manager"] as const;
+const ALLOWED_ACTOR_ROLES = ["coach", "instructor", "admin", "manager"] as const;
 
 type AttendanceStatus = (typeof VALID_ATTENDANCE_STATUSES)[number];
 type ActorRole = (typeof ALLOWED_ACTOR_ROLES)[number];
@@ -23,8 +23,8 @@ const MAX_SESSION_NUMBER = 24;
 const MAX_BULK_RECORDS = 200;
 
 function getServiceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
 
   if (!url || !serviceKey) {
     return null;
@@ -111,7 +111,7 @@ async function ensureClassAccess(
   }
 
   if (
-    role === "coach" &&
+    (role === "coach" || role === "instructor") &&
     cls.coach_id !== actorProfileId &&
     cls.assistant_coach_id !== actorProfileId
   ) {
