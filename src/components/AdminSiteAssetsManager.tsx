@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { resolveMediaUrl } from "@/lib/media";
 import {
   Image as ImageIcon,
   Upload,
@@ -102,6 +103,17 @@ const ASSET_SLOTS: AssetConfig[] = [
   },
 ];
 
+function getActorId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const raw = localStorage.getItem("kasra_user");
+    const parsed = raw ? JSON.parse(raw) : null;
+    return typeof parsed?.id === "string" ? parsed.id.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
 export default function AdminSiteAssetsManager() {
   const [settings, setSettings] = useState<SiteSettingsState>(DEFAULT_SETTINGS);
   const [activeTab, setActiveTab] = useState<"assets" | "content" | "contact">(
@@ -154,7 +166,7 @@ export default function AdminSiteAssetsManager() {
   }
 
   useEffect(() => {
-    loadSettings();
+    void loadSettings();
   }, []);
 
   async function handleFileUpload(
@@ -164,6 +176,15 @@ export default function AdminSiteAssetsManager() {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+
+    const actorProfileId = getActorId();
+    if (!actorProfileId) {
+      setFeedback({
+        type: "error",
+        text: "شناسه مدیر یافت نشد. لطفاً مجدداً وارد شوید.",
+      });
+      return;
+    }
 
     if (!file.type.startsWith("image/")) {
       setFeedback({
@@ -185,41 +206,32 @@ export default function AdminSiteAssetsManager() {
     setFeedback(null);
 
     try {
-      const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
-      const filePath = `${key}-${Date.now()}.${ext}`;
+      const formData = new FormData();
+      formData.append("actorProfileId", actorProfileId);
+      formData.append("assetKey", key);
+      formData.append("file", file);
 
-      const { error: uploadError } = await supabase.storage
-        .from("site-assets")
-        .upload(filePath, file, { cacheControl: "3600", upsert: true });
-
-      if (uploadError) {
-        throw new Error("خطا در آپلود تصویر: " + uploadError.message);
+      const res = await fetch("/api/admin/site-settings", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.url) {
+        throw new Error(data?.error || "خطا در آپلود تصویر.");
       }
 
-      const { data: publicData } = supabase.storage
-        .from("site-assets")
-        .getPublicUrl(filePath);
-
-      const publicUrl = publicData.publicUrl;
-
-      const { error: dbError } = await supabase
-        .from("site_settings")
-        .update({ [key]: publicUrl, updated_at: new Date().toISOString() })
-        .eq("id", 1);
-
-      if (dbError) {
-        throw new Error("خطا در ذخیره لینک در دیتابیس: " + dbError.message);
-      }
-
-      setSettings((prev) => ({ ...prev, [key]: publicUrl }));
+      setSettings((prev) => ({ ...prev, [key]: String(data.url) }));
       setFeedback({
         type: "success",
         text: "تصویر با موفقیت آپلود و روی سایت فعال شد.",
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       setFeedback({
         type: "error",
-        text: err?.message || "خطای غیرمنتظره هنگام آپلود تصویر.",
+        text:
+          err instanceof Error
+            ? err.message
+            : "خطای غیرمنتظره هنگام آپلود تصویر.",
       });
     } finally {
       setBusyAsset(null);
@@ -227,70 +239,101 @@ export default function AdminSiteAssetsManager() {
   }
 
   async function handleRemoveAsset(key: AssetKey) {
-    setBusyAsset(key);
-    setFeedback(null);
-
-    const { error } = await supabase
-      .from("site_settings")
-      .update({ [key]: null, updated_at: new Date().toISOString() })
-      .eq("id", 1);
-
-    setBusyAsset(null);
-
-    if (error) {
+    const actorProfileId = getActorId();
+    if (!actorProfileId) {
       setFeedback({
         type: "error",
-        text: "خطا در حذف تصویر: " + error.message,
+        text: "شناسه مدیر یافت نشد. لطفاً مجدداً وارد شوید.",
       });
       return;
     }
 
-    setSettings((prev) => ({ ...prev, [key]: null }));
-    setFeedback({
-      type: "success",
-      text: "تصویر حذف شد و به حالت پیش‌فرض آکادمی بازگشت.",
-    });
+    setBusyAsset(key);
+    setFeedback(null);
+
+    try {
+      const res = await fetch("/api/admin/site-settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId,
+          updates: { [key]: null },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "خطا در حذف تصویر.");
+      }
+
+      setSettings((prev) => ({ ...prev, [key]: null }));
+      setFeedback({
+        type: "success",
+        text: "تصویر حذف شد و به حالت پیش‌فرض آکادمی بازگشت.",
+      });
+    } catch (err: unknown) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "خطا در حذف تصویر.",
+      });
+    } finally {
+      setBusyAsset(null);
+    }
   }
 
   async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
-    setSavingText(true);
-    setFeedback(null);
-
-    const { error } = await supabase
-      .from("site_settings")
-      .update({
-        announcement_enabled: settings.announcement_enabled,
-        announcement_text: settings.announcement_text.trim(),
-        hero_badge: settings.hero_badge.trim(),
-        hero_title: settings.hero_title.trim(),
-        hero_subtitle: settings.hero_subtitle.trim(),
-        hero_cta_text: settings.hero_cta_text.trim(),
-        hero_cta_link: settings.hero_cta_link.trim() || "/register",
-        show_promo_banner: settings.show_promo_banner,
-        registration_open: settings.registration_open,
-        contact_phone: settings.contact_phone.trim(),
-        telegram_url: settings.telegram_url.trim(),
-        instagram_url: settings.instagram_url.trim(),
-        gym_address: settings.gym_address.trim(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", 1);
-
-    setSavingText(false);
-
-    if (error) {
+    const actorProfileId = getActorId();
+    if (!actorProfileId) {
       setFeedback({
         type: "error",
-        text: "خطا در ذخیره تنظیمات: " + error.message,
+        text: "شناسه مدیر یافت نشد. لطفاً مجدداً وارد شوید.",
       });
       return;
     }
 
-    setFeedback({
-      type: "success",
-      text: "تمام تنظیمات صفحه اصلی با موفقیت ذخیره و منتشر شد.",
-    });
+    setSavingText(true);
+    setFeedback(null);
+
+    try {
+      const res = await fetch("/api/admin/site-settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId,
+          updates: {
+            announcement_enabled: settings.announcement_enabled,
+            announcement_text: settings.announcement_text.trim(),
+            hero_badge: settings.hero_badge.trim(),
+            hero_title: settings.hero_title.trim(),
+            hero_subtitle: settings.hero_subtitle.trim(),
+            hero_cta_text: settings.hero_cta_text.trim(),
+            hero_cta_link: settings.hero_cta_link.trim() || "/register",
+            show_promo_banner: settings.show_promo_banner,
+            registration_open: settings.registration_open,
+            contact_phone: settings.contact_phone.trim(),
+            telegram_url: settings.telegram_url.trim(),
+            instagram_url: settings.instagram_url.trim(),
+            gym_address: settings.gym_address.trim(),
+          },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "خطا در ذخیره تنظیمات.");
+      }
+
+      setFeedback({
+        type: "success",
+        text: "تمام تنظیمات صفحه اصلی با موفقیت ذخیره و منتشر شد.",
+      });
+    } catch (err: unknown) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "خطا در ذخیره تنظیمات.",
+      });
+    } finally {
+      setSavingText(false);
+    }
   }
 
   if (loading) {
@@ -303,7 +346,6 @@ export default function AdminSiteAssetsManager() {
 
   return (
     <section className="rounded-2xl bg-white p-5 shadow-sm border border-slate-200 space-y-5">
-      {/* هدر پنل */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
         <div>
           <h3 className="flex items-center gap-2 text-base font-black text-slate-900">
@@ -311,7 +353,7 @@ export default function AdminSiteAssetsManager() {
             مرکز کنترل ظاهر و محتوای صفحه اصلی سایت
           </h3>
           <p className="text-[11px] text-slate-500 mt-1">
-            مدیریت کامل تصاویر، بنرها، اطلاعیه فوری، متون هدر و اطلاعات تماس بدون نیاز به تغییر کد
+            مدیریت کامل تصاویر، بنرها، اطلاعیه فوری، متون هدر و اطلاعات تماس از مسیر امن سروری
           </p>
         </div>
         <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-[11px] font-bold text-amber-900">
@@ -320,7 +362,6 @@ export default function AdminSiteAssetsManager() {
         </span>
       </div>
 
-      {/* تب‌های مدیریت */}
       <div className="inline-flex flex-wrap gap-1.5 rounded-xl bg-slate-100 p-1">
         <button
           type="button"
@@ -362,7 +403,6 @@ export default function AdminSiteAssetsManager() {
         </button>
       </div>
 
-      {/* پیام وضعیت */}
       {feedback && (
         <div
           className={`flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-bold border ${
@@ -380,11 +420,11 @@ export default function AdminSiteAssetsManager() {
         </div>
       )}
 
-      {/* تب ۱: تصاویر و بنرها */}
       {activeTab === "assets" && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {ASSET_SLOTS.map((slot) => {
-            const currentUrl = settings[slot.key];
+            const rawUrl = settings[slot.key];
+            const previewUrl = resolveMediaUrl(rawUrl);
             const isBusy = busyAsset === slot.key;
 
             return (
@@ -405,11 +445,14 @@ export default function AdminSiteAssetsManager() {
                   <div
                     className={`relative w-full ${slot.aspectClass} rounded-xl overflow-hidden border border-slate-200 bg-gradient-to-bl from-slate-950 via-rose-950 to-slate-900 flex items-center justify-center`}
                   >
-                    {currentUrl ? (
+                    {previewUrl ? (
                       <>
                         <img
-                          src={currentUrl}
+                          src={previewUrl}
                           alt={slot.title}
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
                           className={`h-full w-full ${
                             slot.key === "logo_url"
                               ? "object-contain p-3"
@@ -451,7 +494,7 @@ export default function AdminSiteAssetsManager() {
                     ) : (
                       <>
                         <Upload className="h-3.5 w-3.5" />
-                        <span>{currentUrl ? "تعویض عکس" : "آپلود عکس"}</span>
+                        <span>{rawUrl ? "تعویض عکس" : "آپلود عکس"}</span>
                       </>
                     )}
                     <input
@@ -463,7 +506,7 @@ export default function AdminSiteAssetsManager() {
                     />
                   </label>
 
-                  {currentUrl && (
+                  {rawUrl && (
                     <button
                       type="button"
                       disabled={isBusy}
@@ -481,10 +524,8 @@ export default function AdminSiteAssetsManager() {
         </div>
       )}
 
-      {/* تب ۲: متون هدر و اطلاعیه فوری */}
       {activeTab === "content" && (
         <form onSubmit={handleSaveSettings} className="space-y-4">
-          {/* نوار اطلاعیه فوری */}
           <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-black text-amber-950">
@@ -520,7 +561,6 @@ export default function AdminSiteAssetsManager() {
             />
           </div>
 
-          {/* متون هدر اصلی */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -605,10 +645,8 @@ export default function AdminSiteAssetsManager() {
         </form>
       )}
 
-      {/* تب ۳: تماس، آدرس و وضعیت نمایش بخش‌ها */}
       {activeTab === "contact" && (
         <form onSubmit={handleSaveSettings} className="space-y-4">
-          {/* سوئیچ‌های کنترلی */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3.5 cursor-pointer">
               <div>
@@ -655,7 +693,6 @@ export default function AdminSiteAssetsManager() {
             </label>
           </div>
 
-          {/* اطلاعات تماس و شبکه‌های اجتماعی */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -727,7 +764,9 @@ export default function AdminSiteAssetsManager() {
             className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 text-xs font-bold transition disabled:opacity-50"
           >
             <Save className="h-4 w-4" />
-            <span>{savingText ? "در حال ذخیره..." : "ذخیره اطلاعات تماس و وضعیت‌ها"}</span>
+            <span>
+              {savingText ? "در حال ذخیره..." : "ذخیره اطلاعات تماس و وضعیت‌ها"}
+            </span>
           </button>
         </form>
       )}
