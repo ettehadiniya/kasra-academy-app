@@ -13,6 +13,12 @@ import {
 const FALLBACK_TERM_ID = "0a446fac-ab7e-47c0-b21e-38a62aab3226";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const QUICK_SCORES = [1, 2, 3, 4, 5] as const;
+
+function mapQuickScoreToMax(scaleValue: number, maxScore: number): number {
+  if (maxScore <= 5) return Math.min(maxScore, scaleValue);
+  return Math.round((scaleValue / 5) * maxScore);
+}
 
 interface ExamItem {
   id: string;
@@ -55,7 +61,7 @@ export default function AcademyCurriculumExamHub() {
   const [draftScores, setDraftScores] = useState<Record<string, ScoreDraft>>({});
 
   const [newTitle, setNewTitle] = useState<string>("");
-  const [newMaxScore, setNewMaxScore] = useState<number>(20);
+  const [newMaxScore, setNewMaxScore] = useState<number>(5);
 
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
@@ -172,7 +178,7 @@ export default function AcademyCurriculumExamHub() {
           level_id: levelId,
           exam_type: examType,
           title: newTitle.trim(),
-          max_score: Math.max(1, Number(newMaxScore) || 20),
+          max_score: Math.max(1, Number(newMaxScore) || 5),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -222,11 +228,13 @@ export default function AcademyCurriculumExamHub() {
     }
   }
 
-  async function persistScores(entries: {
-    exam_item_id: string;
-    score: number;
-    notes: string | null;
-  }[]) {
+  async function persistScores(
+    entries: {
+      exam_item_id: string;
+      score: number;
+      notes: string | null;
+    }[]
+  ) {
     if (!actorProfileId || !selectedAthleteId || entries.length === 0) return;
 
     const res = await fetch("/api/exams", {
@@ -249,7 +257,7 @@ export default function AcademyCurriculumExamHub() {
     const draft = draftScores[item.id];
     if (!draft || draft.score.trim() === "") {
       setFeedback({
-        text: `ابتدا نمرهٔ «${item.title}» را وارد کنید.`,
+        text: `ابتدا نمرهٔ «${item.title}» را انتخاب کنید.`,
         type: "err",
       });
       return;
@@ -318,7 +326,7 @@ export default function AcademyCurriculumExamHub() {
 
     if (payload.length === 0) {
       setFeedback({
-        text: "حداقل برای یک آیتم نمره وارد کنید.",
+        text: "حداقل برای یک آیتم نمره انتخاب کنید.",
         type: "err",
       });
       return;
@@ -452,7 +460,7 @@ export default function AcademyCurriculumExamHub() {
               آزمون‌های میان‌ترم و پایان‌ترم سطوح
             </h2>
             <p className="text-[11px] text-slate-500">
-              تعریف آیتم‌ها، ثبت و ویرایش نمرهٔ هر ورزشکار، حذف تکی یا پاک‌سازی کل آزمون
+              تعریف آیتم‌ها، ثبت و ویرایش نمرهٔ هر ورزشکار با انتخاب سریع ۱ تا ۵، حذف تکی یا پاک‌سازی کل آزمون
             </p>
           </div>
         </div>
@@ -572,14 +580,14 @@ export default function AcademyCurriculumExamHub() {
             </button>
           </div>
 
-          {/* جدول آیتم‌ها، ویرایش و حذف تکی */}
+          {/* جدول آیتم‌ها، دکمه‌های ۱ تا ۵، ویرایش و حذف تکی */}
           <div className="overflow-x-auto rounded-2xl border border-slate-200">
             <table className="w-full text-right text-xs">
               <thead className="bg-slate-100 text-slate-700">
                 <tr>
                   <th className="p-3">آیتم آزمون</th>
                   <th className="p-3">سقف</th>
-                  <th className="p-3">نمره ورزشکار</th>
+                  <th className="p-3">نمره ورزشکار (۱ تا ۵)</th>
                   <th className="p-3">یادداشت / توضیح</th>
                   <th className="p-3 text-center">عملیات</th>
                 </tr>
@@ -618,24 +626,58 @@ export default function AcademyCurriculumExamHub() {
                           {item.max_score}
                         </td>
                         <td className="p-3">
-                          <input
-                            type="number"
-                            min={0}
-                            max={item.max_score}
-                            step="any"
-                            value={draft.score}
-                            onChange={(e) =>
-                              setDraftScores((prev) => ({
-                                ...prev,
-                                [item.id]: {
-                                  ...draft,
-                                  score: e.target.value,
-                                },
-                              }))
-                            }
-                            placeholder="نمره"
-                            className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-bold"
-                          />
+                          <div className="space-y-1.5">
+                            <div className="flex items-center gap-1" dir="ltr">
+                              {QUICK_SCORES.map((val) => {
+                                const mappedScore = mapQuickScoreToMax(
+                                  val,
+                                  item.max_score
+                                );
+                                const isSelected =
+                                  draft.score !== "" &&
+                                  Number(draft.score) === mappedScore;
+
+                                return (
+                                  <button
+                                    key={val}
+                                    type="button"
+                                    disabled={saving || !selectedAthleteId}
+                                    onClick={() =>
+                                      setDraftScores((prev) => ({
+                                        ...prev,
+                                        [item.id]: {
+                                          ...draft,
+                                          score: String(mappedScore),
+                                        },
+                                      }))
+                                    }
+                                    title={
+                                      item.max_score > 5
+                                        ? `سطح ${val} از ۵ (معادل ${mappedScore} از ${item.max_score})`
+                                        : `${val} از ${item.max_score}`
+                                    }
+                                    className={`h-9 w-9 rounded-lg text-xs font-black border transition active:scale-95 disabled:opacity-40 ${
+                                      isSelected
+                                        ? "bg-rose-900 text-white border-rose-900 shadow-sm"
+                                        : "bg-slate-50 text-slate-800 border-slate-300 hover:border-rose-400"
+                                    }`}
+                                  >
+                                    {val}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <div className="flex items-center justify-between text-[10px] text-slate-500">
+                              <span>
+                                انتخاب‌شده:{" "}
+                                <strong className="text-slate-800">
+                                  {draft.score || "—"}
+                                </strong>{" "}
+                                / {item.max_score}
+                              </span>
+                              {item.max_score > 5 && <span>مقیاس ۱ تا ۵</span>}
+                            </div>
+                          </div>
                         </td>
                         <td className="p-3">
                           <input
