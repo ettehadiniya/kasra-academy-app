@@ -79,7 +79,6 @@ export default function AcademyCurriculumExamHub() {
   const [activeTab, setActiveTab] = useState<HubTab>("curriculum");
   const [levelId, setLevelId] = useState<number>(1);
 
-  // --- وضعیت سرفصل‌ها و کتابخانه (curriculum_items) ---
   const [curriculumItems, setCurriculumItems] = useState<CurriculumItem[]>([]);
   const [curriculumLoading, setCurriculumLoading] = useState<boolean>(true);
   const [curriculumSaving, setCurriculumSaving] = useState<boolean>(false);
@@ -93,21 +92,18 @@ export default function AcademyCurriculumExamHub() {
     hasCategory: true,
   });
 
-  // فرم افزودن / ویرایش سرفصل
   const [editingCurrId, setEditingCurrId] = useState<string | null>(null);
   const [currTitle, setCurrTitle] = useState<string>("");
   const [currCategory, setCurrCategory] = useState<string>("");
   const [currDescription, setCurrDescription] = useState<string>("");
   const [currVideoUrl, setCurrVideoUrl] = useState<string>("");
 
-  // فرم افزودن سریع ویدیو به کتابخانه
   const [libTitle, setLibTitle] = useState<string>("");
   const [libVideoUrl, setLibVideoUrl] = useState<string>("");
   const [libDescription, setLibDescription] = useState<string>("");
   const [attachItemId, setAttachItemId] = useState<string>("");
   const [attachVideoUrl, setAttachVideoUrl] = useState<string>("");
 
-  // --- وضعیت آزمون‌های استاندارد (/api/exams) ---
   const [termId, setTermId] = useState<string>(FALLBACK_TERM_ID);
   const [examType, setExamType] = useState<"midterm" | "final">("midterm");
   const [examItems, setExamItems] = useState<ExamItem[]>([]);
@@ -139,7 +135,6 @@ export default function AcademyCurriculumExamHub() {
     }
   }, []);
 
-  // --- بارگذاری سرفصل‌ها و کتابخانه ---
   const loadCurriculum = useCallback(async () => {
     setCurriculumLoading(true);
     try {
@@ -209,7 +204,6 @@ export default function AcademyCurriculumExamHub() {
     void loadCurriculum();
   }, [loadCurriculum]);
 
-  // ذخیره ایمن در curriculum_items (در صورت نبود ستون اختیاری، با حداقل ستون‌ها تکرار می‌کند)
   async function writeCurriculumRow(
     mode: "insert" | "update",
     payload: {
@@ -431,7 +425,6 @@ export default function AcademyCurriculumExamHub() {
     [curriculumItems]
   );
 
-  // --- بارگذاری آزمون‌ها ---
   const loadExamsData = useCallback(async () => {
     if (!actorProfileId) {
       setExamsLoading(false);
@@ -578,75 +571,6 @@ export default function AcademyCurriculumExamHub() {
     }
   }
 
-  async function persistScores(
-    entries: {
-      exam_item_id: string;
-      score: number;
-      notes: string | null;
-    }[]
-  ) {
-    if (!actorProfileId || !selectedAthleteId || entries.length === 0) return;
-
-    const res = await fetch("/api/exams", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        actorProfileId,
-        action: "save_scores_bulk",
-        term_id: termId,
-        athlete_id: selectedAthleteId,
-        scores: entries,
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data?.error || "خطا در ذخیره نمرات.");
-  }
-
-  async function handleSaveSingleItemScore(item: ExamItem) {
-    if (!actorProfileId || !selectedAthleteId) return;
-    const draft = draftScores[item.id];
-    if (!draft || draft.score.trim() === "") {
-      setFeedback({
-        text: `ابتدا نمرهٔ «${item.title}» را انتخاب کنید.`,
-        type: "err",
-      });
-      return;
-    }
-
-    const numeric = Number(draft.score);
-    if (!Number.isFinite(numeric) || numeric < 0 || numeric > item.max_score) {
-      setFeedback({
-        text: `نمرهٔ «${item.title}» باید بین ۰ تا ${item.max_score} باشد.`,
-        type: "err",
-      });
-      return;
-    }
-
-    setBusyItemId(`save_${item.id}`);
-    setFeedback(null);
-    try {
-      await persistScores([
-        {
-          exam_item_id: item.id,
-          score: numeric,
-          notes: draft.notes.trim() || null,
-        },
-      ]);
-      setFeedback({
-        text: `نمرهٔ «${item.title}» ذخیره / ویرایش شد.`,
-        type: "ok",
-      });
-      await loadExamsData();
-    } catch (err: unknown) {
-      setFeedback({
-        text: err instanceof Error ? err.message : "خطا در ویرایش نمره.",
-        type: "err",
-      });
-    } finally {
-      setBusyItemId(null);
-    }
-  }
-
   async function handleSaveAllScores() {
     if (!actorProfileId || !selectedAthleteId) return;
 
@@ -685,9 +609,23 @@ export default function AcademyCurriculumExamHub() {
     setExamsSaving(true);
     setFeedback(null);
     try {
-      await persistScores(payload);
+      const res = await fetch("/api/exams", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId,
+          action: "save_scores_bulk",
+          finalize_all: true,
+          term_id: termId,
+          athlete_id: selectedAthleteId,
+          scores: payload,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || "خطا در ذخیره نمرات.");
+
       setFeedback({
-        text: "نمرات این ورزشکار با موفقیت ذخیره / ویرایش شدند.",
+        text: `همهٔ نمرات (${payload.length.toLocaleString("fa-IR")} مورد) ثبت و تأیید نهایی شدند.`,
         type: "ok",
       });
       await loadExamsData();
@@ -796,6 +734,12 @@ export default function AcademyCurriculumExamHub() {
   }
 
   const hasAnySavedScoreForAthlete = existingScoreByItemId.size > 0;
+  const draftFilledCount = useMemo(
+    () =>
+      examItems.filter((item) => (draftScores[item.id]?.score ?? "").trim() !== "")
+        .length,
+    [examItems, draftScores]
+  );
 
   function renderQuickScoreButtons(item: ExamItem, draft: ScoreDraft) {
     return (
@@ -850,7 +794,6 @@ export default function AcademyCurriculumExamHub() {
 
   return (
     <div dir="rtl" className="space-y-5">
-      {/* نوار انتخاب تب‌های اصلی و سطح مهارتی */}
       <div className="rounded-2xl bg-white border border-slate-200 p-3.5 sm:p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="grid grid-cols-3 sm:flex items-center gap-1.5">
           {[
@@ -930,7 +873,6 @@ export default function AcademyCurriculumExamHub() {
         </div>
       )}
 
-      {/* ==================== تب ۱: سرفصل‌های آموزشی ==================== */}
       {activeTab === "curriculum" && (
         <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 shadow-sm space-y-5">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -1098,7 +1040,6 @@ export default function AcademyCurriculumExamHub() {
         </div>
       )}
 
-      {/* ==================== تب ۲: کتابخانه ویدیویی و منابع ==================== */}
       {activeTab === "library" && (
         <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 shadow-sm space-y-5">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -1120,7 +1061,6 @@ export default function AcademyCurriculumExamHub() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            {/* افزودن ویدیوی جدید */}
             <form
               onSubmit={handleAddLibraryVideo}
               className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5"
@@ -1162,7 +1102,6 @@ export default function AcademyCurriculumExamHub() {
               </button>
             </form>
 
-            {/* اتصال لینک ویدیو به سرفصل‌های موجود */}
             <form
               onSubmit={handleAttachVideoToExisting}
               className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5"
@@ -1259,7 +1198,6 @@ export default function AcademyCurriculumExamHub() {
         </div>
       )}
 
-      {/* ==================== تب ۳: آزمون‌های استاندارد (ریسپانسیو موبایل با دکمه‌های ۱ تا ۵) ==================== */}
       {activeTab === "exams" && (
         <div className="space-y-4 rounded-2xl bg-white border border-slate-200 p-3.5 sm:p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
@@ -1270,7 +1208,7 @@ export default function AcademyCurriculumExamHub() {
                   آزمون‌های میان‌ترم و پایان‌ترم سطوح
                 </h2>
                 <p className="text-[11px] text-slate-500">
-                  ثبت و ویرایش سریع نمره با دکمه‌های ۱ تا ۵ (سازگار با موبایل)
+                  نمرات را آزادانه ویرایش کنید و در انتها یک‌جا تأیید نهایی بزنید
                 </p>
               </div>
             </div>
@@ -1301,7 +1239,6 @@ export default function AcademyCurriculumExamHub() {
             </div>
           </div>
 
-          {/* فرم افزودن آیتم آزمون جدید */}
           <form
             onSubmit={handleCreateExamItem}
             className="rounded-2xl bg-slate-50 border border-slate-200 p-3 grid grid-cols-1 sm:grid-cols-4 gap-2"
@@ -1340,7 +1277,6 @@ export default function AcademyCurriculumExamHub() {
             </div>
           ) : (
             <div className="space-y-4">
-              {/* انتخاب ورزشکار */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl bg-amber-50/70 border border-amber-200 p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-black text-slate-800">
@@ -1389,7 +1325,6 @@ export default function AcademyCurriculumExamHub() {
                 </div>
               ) : (
                 <>
-                  {/* نمای موبایل: کارت عمودی تمام‌عرض (هر ۵ دکمه کامل دیده می‌شوند) */}
                   <div className="space-y-3 md:hidden">
                     {examItems.map((item) => {
                       const draft = draftScores[item.id] || {
@@ -1397,7 +1332,6 @@ export default function AcademyCurriculumExamHub() {
                         notes: "",
                       };
                       const existing = existingScoreByItemId.get(item.id);
-                      const isSavingRow = busyItemId === `save_${item.id}`;
                       const isDeletingRow = busyItemId === `del_${item.id}`;
                       const isDeletingCat = busyItemId === `cat_${item.id}`;
 
@@ -1421,17 +1355,37 @@ export default function AcademyCurriculumExamHub() {
                               </div>
                             </div>
 
-                            <button
-                              type="button"
-                              disabled={examsSaving || isDeletingCat}
-                              onClick={() =>
-                                handleDeleteExamItem(item.id, item.title)
-                              }
-                              title="حذف آیتم از کاتالوگ آزمون"
-                              className="rounded-lg border border-slate-200 bg-slate-50 text-slate-500 px-2 py-1 text-xs font-bold"
-                            >
-                              ×
-                            </button>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={
+                                  examsSaving ||
+                                  isDeletingRow ||
+                                  !selectedAthleteId
+                                }
+                                onClick={() => handleDeleteAthleteItemScore(item)}
+                                title="حذف نمره این آیتم"
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 px-2 py-1 text-[10px] font-bold disabled:opacity-40"
+                              >
+                                {isDeletingRow ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Trash2 className="h-3 w-3" />
+                                )}
+                                <span>حذف نمره</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={examsSaving || isDeletingCat}
+                                onClick={() =>
+                                  handleDeleteExamItem(item.id, item.title)
+                                }
+                                title="حذف آیتم از کاتالوگ آزمون"
+                                className="rounded-lg border border-slate-200 bg-slate-50 text-slate-500 px-2 py-1 text-xs font-bold"
+                              >
+                                ×
+                              </button>
+                            </div>
                           </div>
 
                           {renderQuickScoreButtons(item, draft)}
@@ -1448,50 +1402,11 @@ export default function AcademyCurriculumExamHub() {
                             placeholder="یادداشت مربی (اختیاری)"
                             className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                           />
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              disabled={
-                                examsSaving || isSavingRow || !selectedAthleteId
-                              }
-                              onClick={() => handleSaveSingleItemScore(item)}
-                              className="inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-2 text-xs font-bold transition disabled:opacity-50"
-                            >
-                              {isSavingRow ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Save className="h-3.5 w-3.5" />
-                              )}
-                              <span>
-                                {existing ? "ویرایش نمره" : "ثبت نمره"}
-                              </span>
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={
-                                examsSaving ||
-                                isDeletingRow ||
-                                !selectedAthleteId
-                              }
-                              onClick={() => handleDeleteAthleteItemScore(item)}
-                              className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 px-3 py-2 text-xs font-bold transition disabled:opacity-50"
-                            >
-                              {isDeletingRow ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Trash2 className="h-3.5 w-3.5" />
-                              )}
-                              <span>حذف نمره</span>
-                            </button>
-                          </div>
                         </div>
                       );
                     })}
                   </div>
 
-                  {/* نمای دسکتاپ: جدول */}
                   <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-200">
                     <table className="w-full text-right text-xs">
                       <thead className="bg-slate-100 text-slate-700">
@@ -1502,7 +1417,7 @@ export default function AcademyCurriculumExamHub() {
                             نمره ورزشکار (۱ تا ۵)
                           </th>
                           <th className="p-3">یادداشت / توضیح</th>
-                          <th className="p-3 text-center">عملیات</th>
+                          <th className="p-3 text-center">حذف</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1512,7 +1427,6 @@ export default function AcademyCurriculumExamHub() {
                             notes: "",
                           };
                           const existing = existingScoreByItemId.get(item.id);
-                          const isSavingRow = busyItemId === `save_${item.id}`;
                           const isDeletingRow = busyItemId === `del_${item.id}`;
                           const isDeletingCat = busyItemId === `cat_${item.id}`;
 
@@ -1548,31 +1462,11 @@ export default function AcademyCurriculumExamHub() {
                                     }))
                                   }
                                   placeholder="یادداشت مربی (اختیاری)"
-                                  className="w-44 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                                  className="w-48 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                                 />
                               </td>
                               <td className="p-3">
-                                <div className="flex flex-wrap items-center justify-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={
-                                      examsSaving ||
-                                      isSavingRow ||
-                                      !selectedAthleteId
-                                    }
-                                    onClick={() =>
-                                      handleSaveSingleItemScore(item)
-                                    }
-                                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50"
-                                  >
-                                    {isSavingRow ? (
-                                      <Loader2 className="h-3 w-3 animate-spin" />
-                                    ) : (
-                                      <Save className="h-3 w-3" />
-                                    )}
-                                    <span>{existing ? "ویرایش" : "ثبت"}</span>
-                                  </button>
-
+                                <div className="flex items-center justify-center gap-1.5">
                                   <button
                                     type="button"
                                     disabled={
@@ -1613,7 +1507,12 @@ export default function AcademyCurriculumExamHub() {
                     </table>
                   </div>
 
-                  <div className="flex items-center justify-end">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                    <span className="text-[11px] font-bold text-slate-500">
+                      {draftFilledCount.toLocaleString("fa-IR")} از{" "}
+                      {examItems.length.toLocaleString("fa-IR")} آیتم نمره‌گذاری
+                      شده
+                    </span>
                     <button
                       type="button"
                       disabled={examsSaving || !selectedAthleteId}
@@ -1625,7 +1524,7 @@ export default function AcademyCurriculumExamHub() {
                       ) : (
                         <Save className="h-4 w-4" />
                       )}
-                      <span>ثبت / ویرایش همهٔ نمرات این ورزشکار</span>
+                      <span>ثبت و تأیید نهایی همهٔ نمرات</span>
                     </button>
                   </div>
                 </>
