@@ -7,12 +7,25 @@ interface AthleteReport360Props {
   athleteName?: string;
 }
 
+interface ExamReportRow {
+  id: string;
+  exam_item_id: string;
+  skill_title: string;
+  level_number: number;
+  exam_type: "midterm" | "final" | string;
+  score: number;
+  max_score: number;
+  notes?: string | null;
+  updated_at?: string | null;
+}
+
 interface ReportData {
   profile: { id: string; full_name?: string; username?: string } | null;
   attendance: any[];
   assessments: any[];
   fitness: any[];
   behaviors: any[];
+  exams?: ExamReportRow[];
 }
 
 function getActorProfileId(): string {
@@ -75,7 +88,9 @@ export default function AthleteReport360({
       try {
         const actorId = getActorProfileId();
         if (!actorId) {
-          throw new Error("اطلاعات ورود یافت نشد. لطفاً مجدداً وارد حساب خود شوید.");
+          throw new Error(
+            "اطلاعات ورود یافت نشد. لطفاً مجدداً وارد حساب خود شوید."
+          );
         }
 
         const qs = new URLSearchParams({
@@ -147,11 +162,18 @@ export default function AthleteReport360({
     .filter((n) => !Number.isNaN(n) && n > 0);
   const avgScore =
     numericScores.length > 0
-      ? (numericScores.reduce((a, b) => a + b, 0) / numericScores.length).toFixed(1)
+      ? (
+          numericScores.reduce((a, b) => a + b, 0) / numericScores.length
+        ).toFixed(1)
       : "—";
 
+  const examsList = Array.isArray(data.exams) ? data.exams : [];
+
   const displayName =
-    athleteName || data.profile?.full_name || data.profile?.username || "ورزشکار";
+    athleteName ||
+    data.profile?.full_name ||
+    data.profile?.username ||
+    "ورزشکار";
 
   return (
     <div
@@ -189,7 +211,8 @@ export default function AthleteReport360({
             {attendanceRate}%
           </div>
           <div className="mt-1 text-[11px] text-slate-500">
-            {presentCount} حاضر{lateCount > 0 ? ` / ${lateCount} تأخیر` : ""} / {absentCount} غایب
+            {presentCount} حاضر{lateCount > 0 ? ` / ${lateCount} تأخیر` : ""} /{" "}
+            {absentCount} غایب
           </div>
         </div>
 
@@ -226,7 +249,9 @@ export default function AthleteReport360({
           ۱. سوابق حضور و غیاب (۱۰ جلسه اخیر)
         </h3>
         {data.attendance.length === 0 ? (
-          <p className="text-sm text-slate-400">هنوز سابقه حضورغیابی ثبت نشده است.</p>
+          <p className="text-sm text-slate-400">
+            هنوز سابقه حضورغیابی ثبت نشده است.
+          </p>
         ) : (
           <div className="flex flex-wrap gap-2">
             {data.attendance.slice(0, 10).map((item, idx) => {
@@ -277,14 +302,25 @@ export default function AthleteReport360({
                 {data.assessments.slice(0, 12).map((row, idx) => (
                   <tr key={row.id || idx}>
                     <td className="p-3 font-medium text-slate-800">
-                      {row.skill_title || row.stage || row.curriculum_item_id || "سرفصل فنی"}
+                      {row.skill_title ||
+                        row.stage ||
+                        row.curriculum_item_id ||
+                        "سرفصل فنی"}
                     </td>
                     <td className="p-3 font-bold text-rose-700">
-                      {row.score ?? row.mastery_score ?? row.rating ?? row.level ?? "—"}
+                      {row.score ??
+                        row.mastery_score ??
+                        row.rating ??
+                        row.level ??
+                        "—"}
                     </td>
-                    <td className="p-3 text-slate-600">{row.note || row.notes || "—"}</td>
+                    <td className="p-3 text-slate-600">
+                      {row.note || row.notes || "—"}
+                    </td>
                     <td className="p-3 text-xs text-slate-500">
-                      {formatDate(row.eval_date || row.assessed_at || row.created_at)}
+                      {formatDate(
+                        row.eval_date || row.assessed_at || row.created_at
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -300,7 +336,9 @@ export default function AthleteReport360({
           ۳. رکوردهای آمادگی جسمانی
         </h3>
         {data.fitness.length === 0 ? (
-          <p className="text-sm text-slate-400">هنوز رکورد جسمانی ثبت نشده است.</p>
+          <p className="text-sm text-slate-400">
+            هنوز رکورد جسمانی ثبت نشده است.
+          </p>
         ) : (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {data.fitness.slice(0, 8).map((f, idx) => (
@@ -331,7 +369,9 @@ export default function AthleteReport360({
           ۴. بازخوردهای رفتاری و انضباطی
         </h3>
         {data.behaviors.length === 0 ? (
-          <p className="text-sm text-slate-400">هنوز بازخورد رفتاری ثبت نشده است.</p>
+          <p className="text-sm text-slate-400">
+            هنوز بازخورد رفتاری ثبت نشده است.
+          </p>
         ) : (
           <div className="space-y-2">
             {data.behaviors.slice(0, 8).map((b, idx) => (
@@ -348,6 +388,50 @@ export default function AthleteReport360({
                 </span>
               </div>
             ))}
+          </div>
+        )}
+      </section>
+
+      {/* بخش ۵: نتایج آزمون‌های میان‌ترم و پایان‌ترم */}
+      <section className="space-y-2">
+        <h3 className="text-base font-bold text-[#0f172a]">
+          ۵. نتایج آزمون‌های میان‌ترم و پایان‌ترم
+        </h3>
+        {examsList.length === 0 ? (
+          <p className="text-sm text-slate-400">
+            هنوز نمرهٔ آزمونی ثبت نشده است.
+          </p>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full text-right text-sm">
+              <thead className="bg-slate-50 text-xs text-slate-600">
+                <tr>
+                  <th className="p-3">مهارت آزمون</th>
+                  <th className="p-3">نوع آزمون</th>
+                  <th className="p-3">نمره</th>
+                  <th className="p-3">یادداشت مربی</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {examsList.map((ex, idx) => (
+                  <tr key={ex.id || idx}>
+                    <td className="p-3 font-medium text-slate-800">
+                      {ex.skill_title}
+                      <span className="mr-1.5 text-[11px] text-slate-400">
+                        (سطح {ex.level_number})
+                      </span>
+                    </td>
+                    <td className="p-3 text-xs font-bold text-slate-600">
+                      {ex.exam_type === "final" ? "پایان‌ترم" : "میان‌ترم"}
+                    </td>
+                    <td className="p-3 font-bold text-rose-700">
+                      {ex.score} از {ex.max_score}
+                    </td>
+                    <td className="p-3 text-slate-600">{ex.notes || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </section>
