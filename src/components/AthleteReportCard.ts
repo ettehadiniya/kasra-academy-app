@@ -20,6 +20,7 @@ import {
   QrCode,
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
 } from "lucide-react";
 
 interface AthleteReportCardProps {
@@ -106,7 +107,6 @@ function toJalali(dateInput?: string | null): string {
   if (!dateInput) return "—";
   const trimmed = String(dateInput).trim();
   if (!trimmed) return "—";
-  // اگر تاریخ از قبل شمسی باشد، همان را برگردان
   if (/^1[34]\d{2}[\/\-]\d{1,2}[\/\-]\d{1,2}/.test(toEnglishDigits(trimmed))) {
     return trimmed;
   }
@@ -182,6 +182,7 @@ export default function AthleteReportCard({
   const [measurements, setMeasurements] = useState<MeasurementRow[]>([]);
   const [fitnessRecords, setFitnessRecords] = useState<FitnessResultRow[]>([]);
   const [behaviorLogs, setBehaviorLogs] = useState<BehaviorLogRow[]>([]);
+  const [reportsOpen, setReportsOpen] = useState(false);
   const [memberCode, setMemberCode] = useState<string>("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
@@ -405,7 +406,6 @@ export default function AthleteReportCard({
       if (!fitRes.error && fitRes.data) {
         setFitnessRecords(fitRes.data as FitnessResultRow[]);
       } else if (fitRes.error) {
-        // fallback بدون join در صورت محدودیت RLS روی fitness_test_definitions
         const fallbackFit = await supabase
           .from("athlete_fitness_results")
           .select("id, result_value, eval_period, test_date, note, created_at")
@@ -441,6 +441,7 @@ export default function AthleteReportCard({
 
   useEffect(() => {
     setInfoMsg(null);
+    setReportsOpen(false);
     void loadAll();
   }, [loadAll]);
 
@@ -483,6 +484,8 @@ export default function AthleteReportCard({
   const absentCount = attendance.filter(
     (a) => normalizeAttendanceStatus(a.status) === "absent"
   ).length;
+
+  const totalReportsCount = fitnessRecords.length + behaviorLogs.length;
 
   async function handleSavePersonalInfo(e: React.FormEvent) {
     e.preventDefault();
@@ -580,7 +583,6 @@ export default function AthleteReportCard({
 
   return (
     <div className="space-y-4">
-      {/* کارت ترکیبی عضویت دیجیتال + QR + امتیاز مهارتی XP */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-bl from-slate-950 via-rose-950 to-slate-900 p-4 sm:p-5 text-white shadow-lg border border-amber-400/30">
         {cardBgUrl && !cardBgFailed && (
           <>
@@ -674,10 +676,8 @@ export default function AthleteReportCard({
         </div>
       </section>
 
-      {/* اسلات بالایی (تکالیف هفتگی، بیمه کشویی و سرفصل آموزشی) */}
       {topSlot}
 
-      {/* نمودار رشد قد/وزن و گزارش غیبت/آسیب‌دیدگی بدون کارت عضویت تکراری */}
       <AthleteExtrasPanel
         athleteId={athleteId}
         athleteName={safeName}
@@ -690,7 +690,6 @@ export default function AthleteReportCard({
 
       <AthleteMediaLibrary athleteId={athleteId} />
 
-      {/* جدول ۲۴ خانه‌ای حضور و غیاب */}
       <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
@@ -760,7 +759,6 @@ export default function AthleteReportCard({
         </div>
       </section>
 
-      {/* مشخصات فردی و فیزیکی */}
       <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
         <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
           <Ruler className="h-4 w-4 text-rose-800" />
@@ -940,59 +938,76 @@ export default function AthleteReportCard({
         )}
       </section>
 
-      {/* رکوردهای جسمانی و گزارش‌های رفتاری */}
-      {(fitnessRecords.length > 0 || behaviorLogs.length > 0) && (
-        <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-          <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
-            <Award className="h-4 w-4 text-emerald-600" />
-            گزارش‌ها و رکوردهای ثبت‌شده (با تاریخ شمسی)
-          </h4>
-          <div className="space-y-2">
-            {fitnessRecords.map((r) => {
-              const def = Array.isArray(r.fitness_test_definitions)
-                ? r.fitness_test_definitions[0]
-                : r.fitness_test_definitions;
-              return (
+      {totalReportsCount > 0 && (
+        <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setReportsOpen((prev) => !prev)}
+            aria-expanded={reportsOpen}
+            className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+          >
+            <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
+              <Award className="h-4 w-4 text-emerald-600 shrink-0" />
+              <span>گزارش‌ها و رکوردهای ثبت‌شده</span>
+              <span className="rounded-full bg-emerald-100 text-emerald-900 px-2.5 py-0.5 text-[11px] font-black">
+                {totalReportsCount.toLocaleString("fa-IR")}
+              </span>
+            </h4>
+            <ChevronDown
+              className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
+                reportsOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {reportsOpen && (
+            <div className="px-4 pb-4 pt-1 border-t border-slate-100 space-y-2">
+              {fitnessRecords.map((r) => {
+                const def = Array.isArray(r.fitness_test_definitions)
+                  ? r.fitness_test_definitions[0]
+                  : r.fitness_test_definitions;
+                return (
+                  <div
+                    key={r.id}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-100 px-3 py-2 text-xs"
+                  >
+                    <span className="font-bold text-slate-800">
+                      {def?.title || "آزمون جسمانی"}:{" "}
+                      <strong className="text-rose-800">
+                        {r.result_value ?? "—"} {def?.unit || ""}
+                      </strong>
+                      {r.note ? (
+                        <span className="font-normal text-slate-500">
+                          {" "}
+                          — {r.note}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="text-[11px] text-slate-500 shrink-0">
+                      {toJalali(r.test_date || r.created_at)}
+                    </span>
+                  </div>
+                );
+              })}
+              {behaviorLogs.map((b) => (
                 <div
-                  key={r.id}
-                  className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-100 px-3 py-2 text-xs"
+                  key={b.id}
+                  className="flex items-center justify-between gap-2 rounded-xl bg-amber-50/60 border border-amber-100 px-3 py-2 text-xs"
                 >
-                  <span className="font-bold text-slate-800">
-                    {def?.title || "آزمون جسمانی"}:{" "}
-                    <strong className="text-rose-800">
-                      {r.result_value ?? "—"} {def?.unit || ""}
-                    </strong>
-                    {r.note ? (
-                      <span className="font-normal text-slate-500">
-                        {" "}
-                        — {r.note}
-                      </span>
-                    ) : null}
+                  <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                    <UserCheck className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                    <span>
+                      {b.tag || b.note || "گزارش مربی"}
+                      {b.tag && b.note ? ` — ${b.note}` : ""}
+                    </span>
                   </span>
                   <span className="text-[11px] text-slate-500 shrink-0">
-                    {toJalali(r.test_date || r.created_at)}
+                    {toJalali(b.log_date || b.created_at)}
                   </span>
                 </div>
-              );
-            })}
-            {behaviorLogs.map((b) => (
-              <div
-                key={b.id}
-                className="flex items-center justify-between gap-2 rounded-xl bg-amber-50/60 border border-amber-100 px-3 py-2 text-xs"
-              >
-                <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                  <UserCheck className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                  <span>
-                    {b.tag || b.note || "گزارش مربی"}
-                    {b.tag && b.note ? ` — ${b.note}` : ""}
-                  </span>
-                </span>
-                <span className="text-[11px] text-slate-500 shrink-0">
-                  {toJalali(b.log_date || b.created_at)}
-                </span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
