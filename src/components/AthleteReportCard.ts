@@ -2,8 +2,10 @@
 
 import AthleteMediaLibrary from "@/components/AthleteMediaLibrary";
 import AthleteExtrasPanel from "@/components/AthleteExtrasPanel";
-import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import AthleteAdvancedProfile, {
+  type ViewerRole,
+} from "@/components/AthleteAdvancedProfile";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { resolveMediaUrl } from "@/lib/media";
 import {
@@ -11,32 +13,31 @@ import {
   CalendarDays,
   UserCheck,
   Ruler,
-  Dumbbell,
   Save,
-  CheckCircle2,
   Activity,
   Award,
   IdCard,
-  Clock,
+  QrCode,
+  AlertTriangle,
+  CheckCircle2,
 } from "lucide-react";
-
-type ViewerRole = "coach" | "parent" | "athlete";
 
 interface AthleteReportCardProps {
   athleteId: string;
   athleteName?: string;
-  classCode?: string | null;
-  levelTitle?: string | null;
   isAthleteView?: boolean;
   viewerRole?: ViewerRole;
+  classCode?: string | null;
+  levelTitle?: string | null;
   topSlot?: React.ReactNode;
 }
 
 interface AttendanceRow {
+  class_id?: string | null;
   session_number: number;
+  status: string;
   session_date?: string | null;
   session_date_jalali?: string | null;
-  status: string;
   note?: string | null;
   created_at?: string | null;
 }
@@ -62,37 +63,43 @@ interface MeasurementRow {
   recorded_at: string;
 }
 
-interface DrillRow {
+interface FitnessResultRow {
   id: string;
-  title: string;
-  instructions: string | null;
-  video_url: string | null;
-  xp_reward: number;
-  day_of_week: string | null;
-  due_date_jalali: string | null;
-  is_active: boolean;
-}
-
-interface DrillSubmissionRow {
-  drill_id: string;
-  status: string;
+  result_value: number | string | null;
+  eval_period: string | null;
+  test_date: string | null;
+  note?: string | null;
   created_at?: string | null;
-}
-
-interface FitnessRecordRow {
-  id: string;
-  test_title: string;
-  unit: string;
-  result_value: string | number | null;
-  note: string | null;
-  date_raw: string | null;
+  fitness_test_definitions?:
+    | { title?: string | null; unit?: string | null }
+    | Array<{ title?: string | null; unit?: string | null }>
+    | null;
 }
 
 interface BehaviorLogRow {
   id: string;
+  log_type: string | null;
   tag: string | null;
   note: string | null;
-  date_raw: string | null;
+  log_date: string | null;
+  created_at?: string | null;
+}
+
+const EMPTY_INFO_FORM = {
+  birth_date: "",
+  height_cm: "",
+  weight_kg: "",
+  dominant_hand: "راست‌دست",
+  jersey_size: "M",
+  experience_years: "",
+  medical_notes: "",
+};
+
+function toEnglishDigits(str: string): string {
+  return str
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .trim();
 }
 
 function toJalali(dateInput?: string | null): string {
@@ -100,7 +107,7 @@ function toJalali(dateInput?: string | null): string {
   const trimmed = String(dateInput).trim();
   if (!trimmed) return "—";
   // اگر تاریخ از قبل شمسی باشد، همان را برگردان
-  if (/^1[34]\d{2}[\/\-]\d{1,2}[\/\-]\d{1,2}/.test(trimmed)) {
+  if (/^1[34]\d{2}[\/\-]\d{1,2}[\/\-]\d{1,2}/.test(toEnglishDigits(trimmed))) {
     return trimmed;
   }
   try {
@@ -116,22 +123,36 @@ function toJalali(dateInput?: string | null): string {
   }
 }
 
+function getShortJalaliDate(dateLabel: string): string {
+  if (!dateLabel || dateLabel === "—") return "";
+  const parts = dateLabel
+    .split(/[\/\-]/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 3) {
+    return `${parts[1]}/${parts[2]}`;
+  }
+  return dateLabel.length >= 6 ? dateLabel.slice(5) : dateLabel;
+}
+
 function getTodayJalali(): string {
   return toJalali(new Date().toISOString());
 }
 
-function toEnglishDigits(str: string): string {
-  return str
-    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
-    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
-    .trim();
-}
-
-function parseOptionalNumber(raw: string): number | null {
-  const cleaned = toEnglishDigits(raw);
-  if (!cleaned) return null;
+function parseCheckedNumber(
+  raw: string,
+  label: string
+): { ok: true; value: number | null } | { ok: false; error: string } {
+  const cleaned = toEnglishDigits(raw).replace(/[٫,]/g, ".");
+  if (!cleaned) return { ok: true, value: null };
   const num = Number(cleaned);
-  return Number.isFinite(num) ? num : null;
+  if (!Number.isFinite(num) || num < 0) {
+    return {
+      ok: false,
+      error: `مقدار «${label}» باید یک عدد معتبر و غیرمنفی باشد.`,
+    };
+  }
+  return { ok: true, value: num };
 }
 
 function normalizeAttendanceStatus(
@@ -146,115 +167,150 @@ function normalizeAttendanceStatus(
 export default function AthleteReportCard({
   athleteId,
   athleteName = "ورزشکار",
+  viewerRole = "athlete",
   classCode = null,
   levelTitle = null,
-  isAthleteView = false,
-  viewerRole = "athlete",
-  topSlot,
+  topSlot = null,
 }: AthleteReportCardProps) {
+  const requestIdRef = useRef(0);
+
   const [loading, setLoading] = useState(true);
   const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
-  const [drills, setDrills] = useState<DrillRow[]>([]);
-  const [submissions, setSubmissions] = useState<DrillSubmissionRow[]>([]);
+  const [approvedDrillXp, setApprovedDrillXp] = useState(0);
+  const [ledgerHomeworkXp, setLedgerHomeworkXp] = useState(0);
+  const [ledgerOtherXp, setLedgerOtherXp] = useState(0);
   const [measurements, setMeasurements] = useState<MeasurementRow[]>([]);
-  const [fitnessRecords, setFitnessRecords] = useState<FitnessRecordRow[]>([]);
+  const [fitnessRecords, setFitnessRecords] = useState<FitnessResultRow[]>([]);
   const [behaviorLogs, setBehaviorLogs] = useState<BehaviorLogRow[]>([]);
   const [memberCode, setMemberCode] = useState<string>("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [cardBgUrl, setCardBgUrl] = useState<string | null>(null);
+  const [cardBgFailed, setCardBgFailed] = useState(false);
+  const [resolvedClassCode, setResolvedClassCode] = useState<string | null>(
+    null
+  );
+  const [resolvedLevelTitle, setResolvedLevelTitle] = useState<string | null>(
+    null
+  );
 
-  const safeName = (athleteName || "ورزشکار").trim() || "ورزشکار";
-  const safeInitial = safeName.charAt(0) || "ک";
-  const resolvedAvatarUrl = resolveMediaUrl(avatarUrl);
-
-  useEffect(() => {
-    setAvatarFailed(false);
-  }, [resolvedAvatarUrl]);
-
-  // فرم اطلاعات فردی
-  const [infoForm, setInfoForm] = useState({
-    birth_date: "",
-    height_cm: "",
-    weight_kg: "",
-    dominant_hand: "راست‌دست",
-    jersey_size: "M",
-    experience_years: "",
-    medical_notes: "",
-  });
+  const [infoForm, setInfoForm] = useState(EMPTY_INFO_FORM);
   const [savingInfo, setSavingInfo] = useState(false);
   const [infoMsg, setInfoMsg] = useState<{
     text: string;
     type: "ok" | "err";
   } | null>(null);
-  const [drillMsg, setDrillMsg] = useState<string | null>(null);
-  const [submittingDrillId, setSubmittingDrillId] = useState<string | null>(
-    null
-  );
+
+  const safeName = (athleteName || "ورزشکار").trim() || "ورزشکار";
+  const safeInitial = safeName.charAt(0) || "ک";
+  const displayClassCode = classCode || resolvedClassCode || "ثبت نشده";
+  const displayLevelTitle =
+    levelTitle || resolvedLevelTitle || "بازیکن آکادمی کسری";
 
   const loadAll = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
+
     if (!athleteId) {
+      setAttendance([]);
+      setApprovedDrillXp(0);
+      setLedgerHomeworkXp(0);
+      setLedgerOtherXp(0);
+      setMeasurements([]);
+      setFitnessRecords([]);
+      setBehaviorLogs([]);
+      setMemberCode("");
+      setAvatarUrl(null);
+      setResolvedClassCode(null);
+      setResolvedLevelTitle(null);
+      setInfoForm(EMPTY_INFO_FORM);
       setLoading(false);
       return;
     }
+
     setLoading(true);
+    setAvatarFailed(false);
+    setCardBgFailed(false);
+
     try {
-      const [profRes, attRes, drlRes, subRes, measRes, fitRes, behRes] =
-        await Promise.all([
-          supabase
-            .from("profiles")
-            .select(
-              "birth_date, height_cm, weight_kg, dominant_hand, jersey_size, experience_years, medical_notes, member_code, avatar_url"
-            )
-            .eq("id", athleteId)
-            .maybeSingle(),
-          supabase
-            .from("attendance")
-            .select(
-              "session_number, session_date, session_date_jalali, status, note, created_at"
-            )
-            .eq("athlete_id", athleteId)
-            .order("session_number", { ascending: true }),
-          supabase
-            .from("home_drills")
-            .select(
-              "id, title, instructions, video_url, xp_reward, day_of_week, due_date_jalali, is_active"
-            )
-            .eq("is_active", true)
-            .order("created_at", { ascending: false }),
-          supabase
-            .from("athlete_drill_submissions")
-            .select("drill_id, status, created_at")
-            .eq("athlete_id", athleteId),
-          supabase
-            .from("athlete_measurements")
-            .select(
-              "id, height_cm, weight_kg, bmi, recorded_date_jalali, recorded_at"
-            )
-            .eq("athlete_id", athleteId)
-            .order("recorded_at", { ascending: false })
-            .limit(8),
-          supabase
-            .from("athlete_fitness_results")
-            .select(
-              "id, eval_period, result_value, test_date, note, created_at, fitness_test_definitions(title, unit)"
-            )
-            .eq("athlete_id", athleteId)
-            .order("created_at", { ascending: false })
-            .limit(10),
-          supabase
-            .from("athlete_behavior_logs")
-            .select("id, log_type, tag, note, log_date, created_at")
-            .eq("athlete_id", athleteId)
-            .order("created_at", { ascending: false })
-            .limit(10),
-        ]);
+      const [
+        profRes,
+        enrRes,
+        attRes,
+        subRes,
+        ledgerRes,
+        measRes,
+        fitRes,
+        behRes,
+        siteRes,
+      ] = await Promise.all([
+        supabase
+          .from("profiles")
+          .select(
+            "birth_date, height_cm, weight_kg, dominant_hand, jersey_size, experience_years, medical_notes, member_code, avatar_url"
+          )
+          .eq("id", athleteId)
+          .maybeSingle(),
+        supabase
+          .from("enrollments")
+          .select("class_id, classes(class_code, level_id)")
+          .eq("athlete_id", athleteId)
+          .eq("enrollment_status", "active")
+          .order("enrolled_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from("attendance")
+          .select(
+            "class_id, session_number, status, session_date, session_date_jalali, note, created_at"
+          )
+          .eq("athlete_id", athleteId)
+          .order("session_number", { ascending: true }),
+        supabase
+          .from("athlete_drill_submissions")
+          .select("status, home_drills:drill_id(xp_reward)")
+          .eq("athlete_id", athleteId)
+          .eq("status", "approved_by_coach"),
+        supabase
+          .from("xp_ledger")
+          .select("points, source_type")
+          .eq("athlete_id", athleteId),
+        supabase
+          .from("athlete_measurements")
+          .select(
+            "id, height_cm, weight_kg, bmi, recorded_date_jalali, recorded_at"
+          )
+          .eq("athlete_id", athleteId)
+          .order("recorded_at", { ascending: false })
+          .limit(8),
+        supabase
+          .from("athlete_fitness_results")
+          .select(
+            "id, result_value, eval_period, test_date, note, created_at, fitness_test_definitions(title, unit)"
+          )
+          .eq("athlete_id", athleteId)
+          .order("created_at", { ascending: false })
+          .limit(10),
+        supabase
+          .from("athlete_behavior_logs")
+          .select("id, log_type, tag, note, log_date, created_at")
+          .eq("athlete_id", athleteId)
+          .order("created_at", { ascending: false })
+          .limit(10),
+        supabase
+          .from("site_settings")
+          .select("member_card_bg_url")
+          .eq("id", 1)
+          .maybeSingle(),
+      ]);
+
+      if (reqId !== requestIdRef.current) return;
 
       if (!profRes.error && profRes.data) {
         const p = profRes.data as ProfileInfo;
         setMemberCode(
           p.member_code || `KSR-${athleteId.slice(0, 6).toUpperCase()}`
         );
-        setAvatarUrl(p.avatar_url || null);
+        setAvatarUrl(resolveMediaUrl(p.avatar_url));
         setInfoForm({
           birth_date: p.birth_date || "",
           height_cm: p.height_cm != null ? String(p.height_cm) : "",
@@ -265,115 +321,138 @@ export default function AthleteReportCard({
             p.experience_years != null ? String(p.experience_years) : "",
           medical_notes: p.medical_notes || "",
         });
+      } else {
+        setMemberCode(`KSR-${athleteId.slice(0, 6).toUpperCase()}`);
+        setAvatarUrl(null);
+        setInfoForm(EMPTY_INFO_FORM);
+      }
+
+      const activeClassId =
+        !enrRes.error && enrRes.data
+          ? (enrRes.data as { class_id?: string | null }).class_id || null
+          : null;
+
+      if (!enrRes.error && enrRes.data) {
+        const enrRow = enrRes.data as {
+          classes?:
+            | { class_code?: string | null; level_id?: number | null }
+            | Array<{ class_code?: string | null; level_id?: number | null }>
+            | null;
+        };
+        const cls = Array.isArray(enrRow.classes)
+          ? enrRow.classes[0]
+          : enrRow.classes;
+        setResolvedClassCode(cls?.class_code ?? null);
+        setResolvedLevelTitle(cls?.level_id ? `سطح ${cls.level_id}` : null);
+      } else {
+        setResolvedClassCode(null);
+        setResolvedLevelTitle(null);
       }
 
       if (!attRes.error && attRes.data) {
-        setAttendance(attRes.data as AttendanceRow[]);
+        const allAtt = attRes.data as AttendanceRow[];
+        const classAtt = activeClassId
+          ? allAtt.filter((a) => !a.class_id || a.class_id === activeClassId)
+          : allAtt;
+        setAttendance(classAtt.length > 0 ? classAtt : allAtt);
+      } else {
+        setAttendance([]);
       }
-      if (!drlRes.error && drlRes.data) {
-        setDrills(drlRes.data as DrillRow[]);
-      }
+
       if (!subRes.error && subRes.data) {
-        setSubmissions(subRes.data as DrillSubmissionRow[]);
+        const drillXp = (
+          subRes.data as Array<{
+            home_drills?:
+              | { xp_reward?: number | null }
+              | Array<{ xp_reward?: number | null }>
+              | null;
+          }>
+        ).reduce((sum, row) => {
+          const hd = Array.isArray(row.home_drills)
+            ? row.home_drills[0]
+            : row.home_drills;
+          return sum + Number(hd?.xp_reward ?? 0);
+        }, 0);
+        setApprovedDrillXp(drillXp);
+      } else {
+        setApprovedDrillXp(0);
       }
+
+      if (!ledgerRes.error && ledgerRes.data) {
+        let hw = 0;
+        let other = 0;
+        for (const row of ledgerRes.data as Array<{
+          points: number | null;
+          source_type: string | null;
+        }>) {
+          const pts = Number(row.points || 0);
+          if (row.source_type === "homework") hw += pts;
+          else other += pts;
+        }
+        setLedgerHomeworkXp(hw);
+        setLedgerOtherXp(other);
+      } else {
+        setLedgerHomeworkXp(0);
+        setLedgerOtherXp(0);
+      }
+
       if (!measRes.error && measRes.data) {
         setMeasurements(measRes.data as MeasurementRow[]);
+      } else {
+        setMeasurements([]);
       }
 
       if (!fitRes.error && fitRes.data) {
-        const normalizedFitness: FitnessRecordRow[] = (
-          fitRes.data as Record<string, unknown>[]
-        ).map((row, idx) => {
-          const rawDef = row.fitness_test_definitions as
-            | { title?: string | null; unit?: string | null }
-            | Array<{ title?: string | null; unit?: string | null }>
-            | null
-            | undefined;
-          const def = Array.isArray(rawDef) ? rawDef[0] : rawDef;
-          return {
-            id: String(row.id ?? idx),
-            test_title: String(def?.title || "آزمون جسمانی"),
-            unit: String(def?.unit || ""),
-            result_value:
-              (row.result_value as string | number | null | undefined) ?? null,
-            note: typeof row.note === "string" ? row.note : null,
-            date_raw:
-              (typeof row.test_date === "string" && row.test_date) ||
-              (typeof row.created_at === "string" && row.created_at) ||
-              null,
-          };
-        });
-        setFitnessRecords(normalizedFitness);
+        setFitnessRecords(fitRes.data as FitnessResultRow[]);
       } else if (fitRes.error) {
         // fallback بدون join در صورت محدودیت RLS روی fitness_test_definitions
         const fallbackFit = await supabase
           .from("athlete_fitness_results")
-          .select("id, eval_period, result_value, test_date, note, created_at")
+          .select("id, result_value, eval_period, test_date, note, created_at")
           .eq("athlete_id", athleteId)
           .order("created_at", { ascending: false })
           .limit(10);
 
-        if (!fallbackFit.error && fallbackFit.data) {
-          setFitnessRecords(
-            (fallbackFit.data as Record<string, unknown>[]).map((row, idx) => ({
-              id: String(row.id ?? idx),
-              test_title: "آزمون جسمانی",
-              unit: "",
-              result_value:
-                (row.result_value as string | number | null | undefined) ?? null,
-              note: typeof row.note === "string" ? row.note : null,
-              date_raw:
-                (typeof row.test_date === "string" && row.test_date) ||
-                (typeof row.created_at === "string" && row.created_at) ||
-                null,
-            }))
-          );
-        }
+        if (reqId !== requestIdRef.current) return;
+        setFitnessRecords(
+          !fallbackFit.error && fallbackFit.data
+            ? (fallbackFit.data as FitnessResultRow[])
+            : []
+        );
+      } else {
+        setFitnessRecords([]);
       }
 
       if (!behRes.error && behRes.data) {
-        const normalizedBehaviors: BehaviorLogRow[] = (
-          behRes.data as Record<string, unknown>[]
-        ).map((row, idx) => ({
-          id: String(row.id ?? idx),
-          tag: typeof row.tag === "string" ? row.tag : null,
-          note: typeof row.note === "string" ? row.note : null,
-          date_raw:
-            (typeof row.log_date === "string" && row.log_date) ||
-            (typeof row.created_at === "string" && row.created_at) ||
-            null,
-        }));
-        setBehaviorLogs(normalizedBehaviors);
+        setBehaviorLogs(behRes.data as BehaviorLogRow[]);
+      } else {
+        setBehaviorLogs([]);
+      }
+
+      if (!siteRes.error && siteRes.data?.member_card_bg_url) {
+        setCardBgUrl(resolveMediaUrl(siteRes.data.member_card_bg_url));
       }
     } finally {
-      setLoading(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [athleteId]);
 
   useEffect(() => {
+    setInfoMsg(null);
     void loadAll();
   }, [loadAll]);
 
-  // محاسبه مجموع XP
   const totalXp = useMemo(() => {
     const attXp = attendance.reduce((sum, a) => {
-      const normalized = normalizeAttendanceStatus(a.status);
-      if (normalized === "present") return sum + 15;
-      if (normalized === "late") return sum + 5;
+      const status = normalizeAttendanceStatus(a.status);
+      if (status === "present") return sum + 15;
+      if (status === "late") return sum + 5;
       return sum;
     }, 0);
-
-    const doneDrillIds = new Set(
-      submissions
-        .filter((s) => s.status !== "assigned" && s.status !== "rejected")
-        .map((s) => s.drill_id)
-    );
-    const drillXp = drills
-      .filter((d) => doneDrillIds.has(d.id))
-      .reduce((sum, d) => sum + (d.xp_reward || 0), 0);
-
-    return attXp + drillXp;
-  }, [attendance, drills, submissions]);
+    return attXp + Math.max(approvedDrillXp, ledgerHomeworkXp) + ledgerOtherXp;
+  }, [attendance, approvedDrillXp, ledgerHomeworkXp, ledgerOtherXp]);
 
   const currentRank = useMemo(() => {
     if (totalXp >= 600) return { title: "ستاره طلایی کسری", next: 1000 };
@@ -387,7 +466,6 @@ export default function AthleteReportCard({
     Math.round((totalXp / currentRank.next) * 100)
   );
 
-  // نقشه ۲۴ جلسه حضور و غیاب
   const attendanceBySession = useMemo(() => {
     const map: Record<number, AttendanceRow> = {};
     for (const row of attendance) {
@@ -408,25 +486,27 @@ export default function AthleteReportCard({
 
   async function handleSavePersonalInfo(e: React.FormEvent) {
     e.preventDefault();
-    setSavingInfo(true);
-    setInfoMsg(null);
+    if (!athleteId) return;
 
-    const h = parseOptionalNumber(infoForm.height_cm);
-    const w = parseOptionalNumber(infoForm.weight_kg);
-    const exp = parseOptionalNumber(infoForm.experience_years);
+    const hRes = parseCheckedNumber(infoForm.height_cm, "قد");
+    const wRes = parseCheckedNumber(infoForm.weight_kg, "وزن");
+    const expRes = parseCheckedNumber(
+      infoForm.experience_years,
+      "سابقه بسکتبال"
+    );
 
-    if (
-      (infoForm.height_cm.trim() && h === null) ||
-      (infoForm.weight_kg.trim() && w === null) ||
-      (infoForm.experience_years.trim() && exp === null)
-    ) {
-      setInfoMsg({
-        text: "لطفاً قد، وزن و سابقه را به‌صورت عدد معتبر وارد کنید.",
-        type: "err",
-      });
-      setSavingInfo(false);
+    const invalid = [hRes, wRes, expRes].find((r) => !r.ok);
+    if (invalid && !invalid.ok) {
+      setInfoMsg({ text: invalid.error, type: "err" });
       return;
     }
+
+    const h = hRes.ok ? hRes.value : null;
+    const w = wRes.ok ? wRes.value : null;
+    const exp = expRes.ok ? expRes.value : null;
+
+    setSavingInfo(true);
+    setInfoMsg(null);
 
     const { error } = await supabase
       .from("profiles")
@@ -450,10 +530,9 @@ export default function AthleteReportCard({
       return;
     }
 
-    // ثبت در تاریخچه رشد قد و وزن (BMI) در صورت وارد شدن قد یا وزن
-    if (h || w) {
+    if (h != null || w != null) {
       const bmi =
-        h && w && h > 0
+        h != null && w != null && h > 0
           ? Number((w / ((h / 100) * (h / 100))).toFixed(1))
           : null;
       const { error: measErr } = await supabase
@@ -480,98 +559,113 @@ export default function AthleteReportCard({
     }
 
     setInfoMsg({
-      text: "مشخصات فردی و رکورد قد/وزن با موفقیت ذخیره شد.",
+      text: "مشخصات فردی و رکورد قد/وزن ذخیره شد.",
       type: "ok",
     });
     setSavingInfo(false);
     await loadAll();
   }
 
-  async function handleCompleteDrill(drillId: string) {
-    setSubmittingDrillId(drillId);
-    setDrillMsg(null);
-    const { error } = await supabase.from("athlete_drill_submissions").insert({
-      athlete_id: athleteId,
-      drill_id: drillId,
-      status: "completed_by_athlete",
-    });
-
-    if (error) {
-      setDrillMsg("خطا در ثبت انجام تمرین: " + error.message);
-    }
-    setSubmittingDrillId(null);
-    await loadAll();
-  }
+  const qrPayload = encodeURIComponent(
+    `KASRA-ACADEMY|${memberCode || "—"}|${safeName}|${displayClassCode}`
+  );
 
   if (loading) {
     return (
       <div className="rounded-2xl bg-white p-5 border border-slate-200 text-xs font-bold text-slate-500 text-center">
-        در حال بارگذاری کارنامه ۳۶۰ درجه {safeName}...
+        در حال بارگذاری کارت عضویت و کارنامه {safeName}...
       </div>
     );
   }
 
-  const displayLevelLabel = levelTitle
-    ? `${levelTitle} • ${currentRank.title}`
-    : currentRank.title;
-
   return (
     <div className="space-y-4">
-      {/* ۱. کارت گرافیکی XP + کد عضویت */}
-      <section className="rounded-2xl bg-gradient-to-l from-slate-950 via-slate-900 to-rose-950 p-5 text-white shadow-md">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            {resolvedAvatarUrl && !avatarFailed ? (
+      {/* کارت ترکیبی عضویت دیجیتال + QR + امتیاز مهارتی XP */}
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-bl from-slate-950 via-rose-950 to-slate-900 p-4 sm:p-5 text-white shadow-lg border border-amber-400/30">
+        {cardBgUrl && !cardBgFailed && (
+          <>
+            <img
+              src={cardBgUrl}
+              alt="پس‌زمینه کارت عضویت"
+              onError={() => setCardBgFailed(true)}
+              className="absolute inset-0 h-full w-full object-cover z-0"
+            />
+            <div className="absolute inset-0 bg-slate-950/70 z-0" />
+          </>
+        )}
+
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            {avatarUrl && !avatarFailed ? (
               <img
-                src={resolvedAvatarUrl}
+                src={avatarUrl}
                 alt={safeName}
                 onError={() => setAvatarFailed(true)}
-                className="h-16 w-16 rounded-2xl object-cover border-2 border-amber-300 shadow"
+                className="h-16 w-16 rounded-2xl object-cover border-2 border-amber-300 shadow-md shrink-0 bg-slate-900"
               />
             ) : (
-              <div className="h-16 w-16 rounded-2xl bg-white/10 border border-amber-300/50 flex items-center justify-center text-2xl font-black text-amber-300">
+              <div className="h-16 w-16 rounded-2xl bg-white/10 border-2 border-amber-300 flex items-center justify-center text-2xl font-black text-amber-300 shrink-0">
                 {safeInitial}
               </div>
             )}
-            <div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 border border-amber-300/40 px-2.5 py-0.5 text-[11px] font-bold text-amber-200">
-                  <IdCard className="h-3.5 w-3.5" />
-                  <span>کد عضویت: {memberCode}</span>
-                </div>
-                {classCode && (
-                  <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-slate-100">
-                    کلاس {classCode}
-                  </span>
-                )}
+
+            <div className="space-y-1 min-w-0">
+              <div className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-300">
+                <IdCard className="h-3.5 w-3.5 shrink-0" />
+                <span>کارت عضویت رسمی آکادمی کسری</span>
               </div>
-              <h3 className="mt-1 text-base font-black">{safeName}</h3>
-              <p className="text-[11px] text-slate-300">{displayLevelLabel}</p>
+              <h3 className="text-base font-black truncate">{safeName}</h3>
+              <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-200">
+                <span className="rounded-md bg-white/10 px-2 py-0.5">
+                  کد: <strong className="font-mono">{memberCode || "—"}</strong>
+                </span>
+                <span className="rounded-md bg-white/10 px-2 py-0.5">
+                  کلاس: <strong>{displayClassCode}</strong>
+                </span>
+                <span className="rounded-md bg-amber-400/20 text-amber-200 px-2 py-0.5 font-bold">
+                  {displayLevelTitle} • {currentRank.title}
+                </span>
+              </div>
             </div>
           </div>
 
-          <div className="rounded-2xl bg-white/10 border border-white/15 px-5 py-3 text-center sm:min-w-[180px]">
-            <div className="flex items-center justify-center gap-1.5 text-amber-300 text-xs font-bold">
-              <Trophy className="h-4 w-4" />
-              <span>امتیاز کل مهارتی</span>
+          <div className="flex items-center gap-3 shrink-0 self-center sm:self-auto">
+            <div className="rounded-2xl bg-white/10 border border-white/15 px-4 py-2.5 text-center min-w-[106px]">
+              <div className="flex items-center justify-center gap-1 text-amber-300 text-[10px] font-bold">
+                <Trophy className="h-3.5 w-3.5" />
+                <span>امتیاز کل</span>
+              </div>
+              <div className="mt-0.5 text-2xl font-black tracking-tight text-amber-300 leading-none">
+                {totalXp.toLocaleString("fa-IR")}
+                <span className="text-[11px] font-bold text-amber-100 mr-1">
+                  XP
+                </span>
+              </div>
             </div>
-            <div className="mt-1 text-3xl sm:text-4xl font-black tracking-tight text-amber-300">
-              {totalXp.toLocaleString("fa-IR")}
-              <span className="text-sm font-bold text-amber-100 mr-1">XP</span>
+
+            <div className="flex flex-col items-center rounded-xl bg-white p-1.5 shadow-md">
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=96x96&margin=2&data=${qrPayload}`}
+                alt="QR کد عضویت"
+                className="h-16 w-16 object-contain"
+              />
+              <span className="mt-0.5 inline-flex items-center gap-0.5 text-[8px] font-black text-slate-900">
+                <QrCode className="h-2.5 w-2.5 text-rose-800" />
+                اسکن عضویت
+              </span>
             </div>
           </div>
         </div>
 
-        {/* نوار پیشرفت سطح */}
-        <div className="mt-4 space-y-1.5">
-          <div className="flex justify-between text-[11px] text-slate-300 font-bold">
-            <span>پیشرفت تا سطح بعدی</span>
+        <div className="relative z-10 mt-3.5 space-y-1">
+          <div className="flex justify-between text-[10px] text-slate-300 font-bold">
+            <span>پیشرفت تا رتبه بعدی</span>
             <span>
               {totalXp.toLocaleString("fa-IR")} /{" "}
               {currentRank.next.toLocaleString("fa-IR")} XP
             </span>
           </div>
-          <div className="h-2.5 w-full rounded-full bg-white/15 overflow-hidden">
+          <div className="h-2 w-full rounded-full bg-white/15 overflow-hidden">
             <div
               className="h-full rounded-full bg-gradient-to-l from-amber-400 to-rose-500 transition-all duration-500"
               style={{ width: `${xpProgress}%` }}
@@ -580,22 +674,23 @@ export default function AthleteReportCard({
         </div>
       </section>
 
-      {/* اسلات بالایی (تکالیف هفتگی، بیمه و سرفصل‌های ارسالی از dashboard/page.tsx) */}
+      {/* اسلات بالایی (تکالیف هفتگی، بیمه کشویی و سرفصل آموزشی) */}
       {topSlot}
 
-      {/* ۱.۵ کارت عضویت دیجیتال با QR، نمودار رشد قد/وزن و گزارش غیبت/آسیب‌دیدگی */}
+      {/* نمودار رشد قد/وزن و گزارش غیبت/آسیب‌دیدگی بدون کارت عضویت تکراری */}
       <AthleteExtrasPanel
         athleteId={athleteId}
         athleteName={safeName}
         memberCode={memberCode}
-        avatarUrl={resolvedAvatarUrl || avatarUrl}
-        levelTitle={levelTitle || currentRank.title}
+        avatarUrl={avatarUrl}
+        classCode={displayClassCode}
+        levelTitle={displayLevelTitle}
+        hideCard={true}
       />
 
-      {/* ۱.۶ کتابخانه صوتی و تصویری اختصاصی بازیکن */}
       <AthleteMediaLibrary athleteId={athleteId} />
 
-      {/* ۲. شبکه ۲۴ خانه‌ای حضور و غیاب ترم */}
+      {/* جدول ۲۴ خانه‌ای حضور و غیاب */}
       <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
@@ -604,13 +699,13 @@ export default function AthleteReportCard({
           </h4>
           <div className="flex items-center gap-2 text-[11px] font-bold">
             <span className="rounded-md bg-emerald-100 text-emerald-800 px-2 py-0.5">
-              حاضر: {presentCount}
+              حاضر: {presentCount.toLocaleString("fa-IR")}
             </span>
             <span className="rounded-md bg-amber-100 text-amber-800 px-2 py-0.5">
-              تأخیر: {lateCount}
+              تأخیر: {lateCount.toLocaleString("fa-IR")}
             </span>
             <span className="rounded-md bg-rose-100 text-rose-800 px-2 py-0.5">
-              غایب: {absentCount}
+              غایب: {absentCount.toLocaleString("fa-IR")}
             </span>
           </div>
         </div>
@@ -633,23 +728,30 @@ export default function AthleteReportCard({
               ? rec.session_date_jalali ||
                 toJalali(rec.session_date || rec.created_at)
               : "";
-
-            const titleText = rec
-              ? `جلسه ${sessionNum}: ${
-                  st === "present" ? "حاضر" : st === "late" ? "تأخیر" : "غایب"
-                } (${dateLabel})${rec.note ? ` — ${rec.note}` : ""}`
-              : `جلسه ${sessionNum}: ثبت نشده`;
+            const shortDate = getShortJalaliDate(dateLabel);
 
             return (
               <div
                 key={sessionNum}
-                title={titleText}
+                title={
+                  rec
+                    ? `جلسه ${sessionNum}: ${
+                        st === "present"
+                          ? "حاضر"
+                          : st === "late"
+                          ? "تأخیر"
+                          : "غایب"
+                      }${dateLabel && dateLabel !== "—" ? ` (${dateLabel})` : ""}${
+                        rec.note ? ` — ${rec.note}` : ""
+                      }`
+                    : `جلسه ${sessionNum}: ثبت نشده`
+                }
                 className={`flex flex-col items-center justify-center rounded-xl border py-2 text-xs font-black transition ${colorCls}`}
               >
                 <span>{sessionNum}</span>
-                {dateLabel && dateLabel !== "—" && (
+                {shortDate && (
                   <span className="text-[9px] font-normal opacity-90 mt-0.5">
-                    {dateLabel.length >= 6 ? dateLabel.slice(5) : dateLabel}
+                    {shortDate}
                   </span>
                 )}
               </div>
@@ -658,7 +760,7 @@ export default function AthleteReportCard({
         </div>
       </section>
 
-      {/* ۳. مشخصات فردی، فیزیکی و تاریخچه رشد قد و وزن (BMI) */}
+      {/* مشخصات فردی و فیزیکی */}
       <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
         <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
           <Ruler className="h-4 w-4 text-rose-800" />
@@ -667,13 +769,18 @@ export default function AthleteReportCard({
 
         {infoMsg && (
           <div
-            className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold ${
               infoMsg.type === "ok"
                 ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                 : "bg-rose-50 border-rose-200 text-rose-800"
             }`}
           >
-            {infoMsg.text}
+            {infoMsg.type === "ok" ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+            )}
+            <span>{infoMsg.text}</span>
           </div>
         )}
 
@@ -693,7 +800,6 @@ export default function AthleteReportCard({
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-rose-800"
               />
             </div>
-
             <div>
               <label className="block text-[11px] font-bold text-slate-500 mb-1">
                 قد (سانتی‌متر)
@@ -709,7 +815,6 @@ export default function AthleteReportCard({
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-rose-800"
               />
             </div>
-
             <div>
               <label className="block text-[11px] font-bold text-slate-500 mb-1">
                 وزن (کیلوگرم)
@@ -725,7 +830,6 @@ export default function AthleteReportCard({
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-rose-800"
               />
             </div>
-
             <div>
               <label className="block text-[11px] font-bold text-slate-500 mb-1">
                 دست برتر
@@ -742,7 +846,6 @@ export default function AthleteReportCard({
                 <option value="هر دو دست">هر دو دست</option>
               </select>
             </div>
-
             <div>
               <label className="block text-[11px] font-bold text-slate-500 mb-1">
                 سایز لباس
@@ -762,7 +865,6 @@ export default function AthleteReportCard({
                 <option value="XXL">XXL</option>
               </select>
             </div>
-
             <div>
               <label className="block text-[11px] font-bold text-slate-500 mb-1">
                 سابقه بسکتبال (سال)
@@ -812,7 +914,6 @@ export default function AthleteReportCard({
           </button>
         </form>
 
-        {/* تاریخچه رشد قد و وزن */}
         {measurements.length > 0 && (
           <div className="pt-2 border-t border-slate-100 space-y-2">
             <div className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
@@ -827,7 +928,7 @@ export default function AthleteReportCard({
                 >
                   <span className="font-bold text-slate-800">
                     قد: {m.height_cm ?? "—"} سم | وزن: {m.weight_kg ?? "—"} کگ
-                    {m.bmi ? ` | BMI: ${m.bmi}` : ""}
+                    {m.bmi != null ? ` | BMI: ${m.bmi}` : ""}
                   </span>
                   <span className="text-slate-500">
                     {m.recorded_date_jalali || toJalali(m.recorded_at)}
@@ -839,91 +940,7 @@ export default function AthleteReportCard({
         )}
       </section>
 
-      {/* ۴. تکالیف خانگی هفتگی با تاریخ */}
-      <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-        <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
-          <Dumbbell className="h-4 w-4 text-amber-500" />
-          تکالیف و تمرین‌های خانگی هفتگی
-        </h4>
-
-        {drillMsg && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-bold text-rose-800">
-            {drillMsg}
-          </div>
-        )}
-
-        {drills.length === 0 ? (
-          <p className="text-xs text-slate-400">
-            در حال حاضر تکلیف خانگی فعالی ثبت نشده است.
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {drills.map((d) => {
-              const done = submissions.some(
-                (s) =>
-                  s.drill_id === d.id &&
-                  s.status !== "assigned" &&
-                  s.status !== "rejected"
-              );
-              return (
-                <div
-                  key={d.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3"
-                >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-black text-slate-900">
-                        {d.title}
-                      </span>
-                      <span className="rounded-md bg-amber-100 text-amber-900 px-2 py-0.5 text-[10px] font-bold">
-                        +{d.xp_reward} XP
-                      </span>
-                      {d.day_of_week && (
-                        <span className="rounded-md bg-slate-900 text-white px-2 py-0.5 text-[10px] font-bold">
-                          {d.day_of_week}
-                        </span>
-                      )}
-                      {d.due_date_jalali && (
-                        <span className="inline-flex items-center gap-1 text-[10px] text-slate-500">
-                          <Clock className="h-3 w-3" />
-                          {d.due_date_jalali}
-                        </span>
-                      )}
-                    </div>
-                    {d.instructions && (
-                      <p className="text-[11px] text-slate-600">
-                        {d.instructions}
-                      </p>
-                    )}
-                  </div>
-
-                  {done ? (
-                    <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-100 text-emerald-800 px-3 py-1.5 text-xs font-bold">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      انجام شد
-                    </span>
-                  ) : (
-                    isAthleteView && (
-                      <button
-                        type="button"
-                        disabled={submittingDrillId === d.id}
-                        onClick={() => handleCompleteDrill(d.id)}
-                        className="rounded-xl bg-rose-900 hover:bg-rose-800 text-white px-3 py-1.5 text-xs font-bold transition disabled:opacity-50"
-                      >
-                        {submittingDrillId === d.id
-                          ? "در حال ثبت..."
-                          : "انجام دادم"}
-                      </button>
-                    )
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* ۵. رکوردهای آمادگی جسمانی و گزارش‌های رفتاری با تاریخ شمسی */}
+      {/* رکوردهای جسمانی و گزارش‌های رفتاری */}
       {(fitnessRecords.length > 0 || behaviorLogs.length > 0) && (
         <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
           <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
@@ -931,55 +948,55 @@ export default function AthleteReportCard({
             گزارش‌ها و رکوردهای ثبت‌شده (با تاریخ شمسی)
           </h4>
           <div className="space-y-2">
-            {fitnessRecords.map((r) => (
-              <div
-                key={r.id}
-                className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-100 px-3 py-2 text-xs"
-              >
-                <span className="font-bold text-slate-800">
-                  {r.test_title}:{" "}
-                  <strong className="text-rose-800">
-                    {r.result_value ?? "—"} {r.unit}
-                  </strong>
-                  {r.note ? (
-                    <span className="font-normal text-slate-500">
-                      {" "}
-                      — {r.note}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="text-[11px] text-slate-500 shrink-0">
-                  {toJalali(r.date_raw)}
-                </span>
-              </div>
-            ))}
-            {behaviorLogs.map((b) => {
-              const label =
-                [b.tag, b.note].filter(Boolean).join(" — ") || "گزارش مربی";
+            {fitnessRecords.map((r) => {
+              const def = Array.isArray(r.fitness_test_definitions)
+                ? r.fitness_test_definitions[0]
+                : r.fitness_test_definitions;
               return (
                 <div
-                  key={b.id}
-                  className="flex items-center justify-between gap-2 rounded-xl bg-amber-50/60 border border-amber-100 px-3 py-2 text-xs"
+                  key={r.id}
+                  className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-100 px-3 py-2 text-xs"
                 >
-                  <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                    <UserCheck className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                    <span>{label}</span>
+                  <span className="font-bold text-slate-800">
+                    {def?.title || "آزمون جسمانی"}:{" "}
+                    <strong className="text-rose-800">
+                      {r.result_value ?? "—"} {def?.unit || ""}
+                    </strong>
+                    {r.note ? (
+                      <span className="font-normal text-slate-500">
+                        {" "}
+                        — {r.note}
+                      </span>
+                    ) : null}
                   </span>
                   <span className="text-[11px] text-slate-500 shrink-0">
-                    {toJalali(b.date_raw)}
+                    {toJalali(r.test_date || r.created_at)}
                   </span>
                 </div>
               );
             })}
+            {behaviorLogs.map((b) => (
+              <div
+                key={b.id}
+                className="flex items-center justify-between gap-2 rounded-xl bg-amber-50/60 border border-amber-100 px-3 py-2 text-xs"
+              >
+                <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                  <UserCheck className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                  <span>
+                    {b.tag || b.note || "گزارش مربی"}
+                    {b.tag && b.note ? ` — ${b.note}` : ""}
+                  </span>
+                </span>
+                <span className="text-[11px] text-slate-500 shrink-0">
+                  {toJalali(b.log_date || b.created_at)}
+                </span>
+              </div>
+            ))}
           </div>
         </section>
       )}
 
-      {/* پرونده جامع و استاندارد بازیکن (منوهای بازشونده بر اساس دسترسی نقش) */}
-      <AthleteAdvancedProfile
-        athleteId={athleteId}
-        viewerRole={viewerRole}
-      />
+      <AthleteAdvancedProfile athleteId={athleteId} viewerRole={viewerRole} />
     </div>
   );
 }
