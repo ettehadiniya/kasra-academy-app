@@ -24,6 +24,7 @@ interface ExamItemRow {
   title: string;
   max_score: number;
   description?: string | null;
+  sort_order?: number;
 }
 
 interface ExamScoreRow {
@@ -103,7 +104,7 @@ export default function AthleteCurriculumView({
 
       setLevelId(resolvedLevel);
 
-      // کوئری ایمن برای curriculum_items بدون اتکا به ستون description یا video_url
+      // کوئری ایمن برای curriculum_items
       const currRes = await supabase
         .from("curriculum_items")
         .select("*")
@@ -138,16 +139,39 @@ export default function AthleteCurriculumView({
 
       setItems(normalizedItems);
 
-      // دریافت ایمن آیتم‌ها و نمرات آزمون (در صورت نبود جدول یا ستون، خطا کل بخش را نمی‌خواباند)
+      // دریافت ایمن آیتم‌های آزمون با ستون‌های واقعی level_number و skill_title
       try {
         const examItemRes = await supabase
           .from("level_exam_items")
-          .select("id, exam_type, title, max_score")
-          .eq("level_id", resolvedLevel)
-          .order("sort_order", { ascending: true });
+          .select("*")
+          .eq("level_number", resolvedLevel);
 
         if (!examItemRes.error && Array.isArray(examItemRes.data)) {
-          setExamItems(examItemRes.data as ExamItemRow[]);
+          const normalizedExams: ExamItemRow[] = (
+            examItemRes.data as Record<string, unknown>[]
+          )
+            .map((row, idx) => {
+              const rawType = String(row.exam_type ?? "midterm")
+                .trim()
+                .toLowerCase();
+              return {
+                id: String(row.id ?? idx),
+                exam_type: (rawType === "final" ? "final" : "midterm") as
+                  | "midterm"
+                  | "final",
+                title: String(
+                  row.skill_title ?? row.title ?? "آیتم آزمون"
+                ),
+                max_score: Number(row.max_score ?? 5) || 5,
+                description:
+                  typeof row.description === "string" ? row.description : null,
+                sort_order:
+                  typeof row.sort_order === "number" ? row.sort_order : idx,
+              };
+            })
+            .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+
+          setExamItems(normalizedExams);
         } else {
           setExamItems([]);
         }
@@ -155,10 +179,11 @@ export default function AthleteCurriculumView({
         setExamItems([]);
       }
 
+      // دریافت ایمن نمرات آزمون ورزشکار
       try {
         let scoreQuery = supabase
           .from("athlete_exam_scores")
-          .select("exam_item_id, score, notes")
+          .select("*")
           .eq("athlete_id", resolvedAthleteId);
 
         if (resolvedTerm) {
@@ -167,7 +192,14 @@ export default function AthleteCurriculumView({
 
         const scoreRes = await scoreQuery;
         if (!scoreRes.error && Array.isArray(scoreRes.data)) {
-          setExamScores(scoreRes.data as ExamScoreRow[]);
+          const normalizedScores: ExamScoreRow[] = (
+            scoreRes.data as Record<string, unknown>[]
+          ).map((row) => ({
+            exam_item_id: String(row.exam_item_id ?? ""),
+            score: Number(row.score ?? 0),
+            notes: typeof row.notes === "string" ? row.notes : null,
+          }));
+          setExamScores(normalizedScores);
         } else {
           setExamScores([]);
         }
