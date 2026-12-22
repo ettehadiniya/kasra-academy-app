@@ -33,6 +33,7 @@ import {
   Award,
   Layers,
   ChevronLeft,
+  ChevronDown,
   Camera,
   BookOpen,
   Sparkles,
@@ -267,6 +268,7 @@ export default function DashboardPage() {
   const [showTermsManager, setShowTermsManager] = useState(false);
   const [showHomeDrills, setShowHomeDrills] = useState(false);
   const [showPayroll, setShowPayroll] = useState(false);
+  const [showCurriculum, setShowCurriculum] = useState(false);
 
   useEffect(() => {
     try {
@@ -1636,7 +1638,46 @@ export default function DashboardPage() {
                     canSubmit={true}
                   />
                   <AthleteInsuranceCard athleteId={user.id} />
-                  <AthleteCurriculumView athleteId={user.id} />
+
+                  <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowCurriculum((prev) => !prev)}
+                      aria-expanded={showCurriculum}
+                      className="w-full flex items-center justify-between gap-3 text-right"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="h-9 w-9 rounded-xl bg-rose-950/10 text-rose-900 flex items-center justify-center shrink-0">
+                          <BookOpen className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <h2 className="text-sm font-extrabold text-slate-900 truncate">
+                            سرفصل‌های آموزشی و آزمون‌های ترم
+                          </h2>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            برای مشاهده سرفصل‌ها و شرکت در آزمون، باز کنید
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">
+                          {showCurriculum ? "بستن" : "باز کردن"}
+                        </span>
+                        <ChevronDown
+                          className={`h-4 w-4 text-slate-500 transition-transform duration-200 ${
+                            showCurriculum ? "rotate-180" : ""
+                          }`}
+                        />
+                      </div>
+                    </button>
+
+                    {showCurriculum && (
+                      <div className="border-t border-slate-100 pt-3">
+                        <AthleteCurriculumView athleteId={user.id} />
+                      </div>
+                    )}
+                  </section>
                 </div>
               }
             />
