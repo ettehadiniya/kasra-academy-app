@@ -5,7 +5,7 @@ import AthleteExtrasPanel from "@/components/AthleteExtrasPanel";
 import AthleteAdvancedProfile, {
   type ViewerRole,
 } from "@/components/AthleteAdvancedProfile";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { resolveMediaUrl } from "@/lib/media";
 import {
@@ -18,6 +18,9 @@ import {
   Award,
   IdCard,
   QrCode,
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
 } from "lucide-react";
 
 interface AthleteReportCardProps {
@@ -33,8 +36,10 @@ interface AthleteReportCardProps {
 interface AttendanceRow {
   class_id?: string | null;
   session_number: number;
-  status: "present" | "late" | "absent";
+  status: string;
   session_date?: string | null;
+  session_date_jalali?: string | null;
+  note?: string | null;
   created_at?: string | null;
 }
 
@@ -64,6 +69,7 @@ interface FitnessResultRow {
   result_value: number | string | null;
   eval_period: string | null;
   test_date: string | null;
+  note?: string | null;
   created_at?: string | null;
   fitness_test_definitions?:
     | { title?: string | null; unit?: string | null }
@@ -80,30 +86,82 @@ interface BehaviorLogRow {
   created_at?: string | null;
 }
 
-function toJalali(dateInput?: string | null): string {
-  if (!dateInput) return "—";
-  try {
-    const d = new Date(dateInput);
-    if (Number.isNaN(d.getTime())) return dateInput;
-    return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(d);
-  } catch {
-    return dateInput;
-  }
-}
-
-function getTodayJalali(): string {
-  return toJalali(new Date().toISOString());
-}
+const EMPTY_INFO_FORM = {
+  birth_date: "",
+  height_cm: "",
+  weight_kg: "",
+  dominant_hand: "راست‌دست",
+  jersey_size: "M",
+  experience_years: "",
+  medical_notes: "",
+};
 
 function toEnglishDigits(str: string): string {
   return str
     .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
     .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
     .trim();
+}
+
+function toJalali(dateInput?: string | null): string {
+  if (!dateInput) return "—";
+  const trimmed = String(dateInput).trim();
+  if (!trimmed) return "—";
+  if (/^1[34]\d{2}[\/\-]\d{1,2}[\/\-]\d{1,2}/.test(toEnglishDigits(trimmed))) {
+    return trimmed;
+  }
+  try {
+    const d = new Date(trimmed);
+    if (Number.isNaN(d.getTime())) return trimmed;
+    return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(d);
+  } catch {
+    return trimmed;
+  }
+}
+
+function getShortJalaliDate(dateLabel: string): string {
+  if (!dateLabel || dateLabel === "—") return "";
+  const parts = dateLabel
+    .split(/[\/\-]/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 3) {
+    return `${parts[1]}/${parts[2]}`;
+  }
+  return dateLabel.length >= 6 ? dateLabel.slice(5) : dateLabel;
+}
+
+function getTodayJalali(): string {
+  return toJalali(new Date().toISOString());
+}
+
+function parseCheckedNumber(
+  raw: string,
+  label: string
+): { ok: true; value: number | null } | { ok: false; error: string } {
+  const cleaned = toEnglishDigits(raw).replace(/[٫,]/g, ".");
+  if (!cleaned) return { ok: true, value: null };
+  const num = Number(cleaned);
+  if (!Number.isFinite(num) || num < 0) {
+    return {
+      ok: false,
+      error: `مقدار «${label}» باید یک عدد معتبر و غیرمنفی باشد.`,
+    };
+  }
+  return { ok: true, value: num };
+}
+
+function normalizeAttendanceStatus(
+  statusRaw?: string | null
+): "present" | "late" | "absent" {
+  const s = String(statusRaw || "").trim().toLowerCase();
+  if (["present", "حاضر", "on_time"].includes(s)) return "present";
+  if (["late", "تأخیر", "تاخیر"].includes(s)) return "late";
+  return "absent";
 }
 
 export default function AthleteReportCard({
@@ -114,6 +172,8 @@ export default function AthleteReportCard({
   levelTitle = null,
   topSlot = null,
 }: AthleteReportCardProps) {
+  const requestIdRef = useRef(0);
+
   const [loading, setLoading] = useState(true);
   const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
   const [approvedDrillXp, setApprovedDrillXp] = useState(0);
@@ -122,47 +182,56 @@ export default function AthleteReportCard({
   const [measurements, setMeasurements] = useState<MeasurementRow[]>([]);
   const [fitnessRecords, setFitnessRecords] = useState<FitnessResultRow[]>([]);
   const [behaviorLogs, setBehaviorLogs] = useState<BehaviorLogRow[]>([]);
+  const [reportsOpen, setReportsOpen] = useState(false);
   const [memberCode, setMemberCode] = useState<string>("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [cardBgUrl, setCardBgUrl] = useState<string | null>(null);
-  const [resolvedClassCode, setResolvedClassCode] = useState<string>(
-    classCode || "ثبت نشده"
+  const [cardBgFailed, setCardBgFailed] = useState(false);
+  const [resolvedClassCode, setResolvedClassCode] = useState<string | null>(
+    null
   );
-  const [resolvedLevelTitle, setResolvedLevelTitle] = useState<string>(
-    levelTitle || "بازیکن آکادمی کسری"
+  const [resolvedLevelTitle, setResolvedLevelTitle] = useState<string | null>(
+    null
   );
+
+  const [infoForm, setInfoForm] = useState(EMPTY_INFO_FORM);
+  const [savingInfo, setSavingInfo] = useState(false);
+  const [infoMsg, setInfoMsg] = useState<{
+    text: string;
+    type: "ok" | "err";
+  } | null>(null);
 
   const safeName = (athleteName || "ورزشکار").trim() || "ورزشکار";
   const safeInitial = safeName.charAt(0) || "ک";
+  const displayClassCode = classCode || resolvedClassCode || "ثبت نشده";
+  const displayLevelTitle =
+    levelTitle || resolvedLevelTitle || "بازیکن آکادمی کسری";
 
-  const [infoForm, setInfoForm] = useState({
-    birth_date: "",
-    height_cm: "",
-    weight_kg: "",
-    dominant_hand: "راست‌دست",
-    jersey_size: "M",
-    experience_years: "",
-    medical_notes: "",
-  });
-  const [savingInfo, setSavingInfo] = useState(false);
-  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const loadAll = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
 
-  useEffect(() => {
-    if (classCode) setResolvedClassCode(classCode);
-  }, [classCode]);
-
-  useEffect(() => {
-    if (levelTitle) setResolvedLevelTitle(levelTitle);
-  }, [levelTitle]);
-
-  async function loadAll() {
     if (!athleteId) {
+      setAttendance([]);
+      setApprovedDrillXp(0);
+      setLedgerHomeworkXp(0);
+      setLedgerOtherXp(0);
+      setMeasurements([]);
+      setFitnessRecords([]);
+      setBehaviorLogs([]);
+      setMemberCode("");
+      setAvatarUrl(null);
+      setResolvedClassCode(null);
+      setResolvedLevelTitle(null);
+      setInfoForm(EMPTY_INFO_FORM);
       setLoading(false);
       return;
     }
+
     setLoading(true);
     setAvatarFailed(false);
+    setCardBgFailed(false);
+
     try {
       const [
         profRes,
@@ -192,7 +261,9 @@ export default function AthleteReportCard({
           .maybeSingle(),
         supabase
           .from("attendance")
-          .select("class_id, session_number, status, session_date, created_at")
+          .select(
+            "class_id, session_number, status, session_date, session_date_jalali, note, created_at"
+          )
           .eq("athlete_id", athleteId)
           .order("session_number", { ascending: true }),
         supabase
@@ -215,7 +286,7 @@ export default function AthleteReportCard({
         supabase
           .from("athlete_fitness_results")
           .select(
-            "id, result_value, eval_period, test_date, created_at, fitness_test_definitions(title, unit)"
+            "id, result_value, eval_period, test_date, note, created_at, fitness_test_definitions(title, unit)"
           )
           .eq("athlete_id", athleteId)
           .order("created_at", { ascending: false })
@@ -233,6 +304,8 @@ export default function AthleteReportCard({
           .maybeSingle(),
       ]);
 
+      if (reqId !== requestIdRef.current) return;
+
       if (!profRes.error && profRes.data) {
         const p = profRes.data as ProfileInfo;
         setMemberCode(
@@ -241,13 +314,18 @@ export default function AthleteReportCard({
         setAvatarUrl(resolveMediaUrl(p.avatar_url));
         setInfoForm({
           birth_date: p.birth_date || "",
-          height_cm: p.height_cm ? String(p.height_cm) : "",
-          weight_kg: p.weight_kg ? String(p.weight_kg) : "",
+          height_cm: p.height_cm != null ? String(p.height_cm) : "",
+          weight_kg: p.weight_kg != null ? String(p.weight_kg) : "",
           dominant_hand: p.dominant_hand || "راست‌دست",
           jersey_size: p.jersey_size || "M",
-          experience_years: p.experience_years ? String(p.experience_years) : "",
+          experience_years:
+            p.experience_years != null ? String(p.experience_years) : "",
           medical_notes: p.medical_notes || "",
         });
+      } else {
+        setMemberCode(`KSR-${athleteId.slice(0, 6).toUpperCase()}`);
+        setAvatarUrl(null);
+        setInfoForm(EMPTY_INFO_FORM);
       }
 
       const activeClassId =
@@ -265,9 +343,11 @@ export default function AthleteReportCard({
         const cls = Array.isArray(enrRow.classes)
           ? enrRow.classes[0]
           : enrRow.classes;
-        if (cls?.class_code && !classCode) setResolvedClassCode(cls.class_code);
-        if (cls?.level_id && !levelTitle)
-          setResolvedLevelTitle(`سطح ${cls.level_id}`);
+        setResolvedClassCode(cls?.class_code ?? null);
+        setResolvedLevelTitle(cls?.level_id ? `سطح ${cls.level_id}` : null);
+      } else {
+        setResolvedClassCode(null);
+        setResolvedLevelTitle(null);
       }
 
       if (!attRes.error && attRes.data) {
@@ -276,6 +356,8 @@ export default function AthleteReportCard({
           ? allAtt.filter((a) => !a.class_id || a.class_id === activeClassId)
           : allAtt;
         setAttendance(classAtt.length > 0 ? classAtt : allAtt);
+      } else {
+        setAttendance([]);
       }
 
       if (!subRes.error && subRes.data) {
@@ -293,6 +375,8 @@ export default function AthleteReportCard({
           return sum + Number(hd?.xp_reward ?? 0);
         }, 0);
         setApprovedDrillXp(drillXp);
+      } else {
+        setApprovedDrillXp(0);
       }
 
       if (!ledgerRes.error && ledgerRes.data) {
@@ -308,38 +392,64 @@ export default function AthleteReportCard({
         }
         setLedgerHomeworkXp(hw);
         setLedgerOtherXp(other);
+      } else {
+        setLedgerHomeworkXp(0);
+        setLedgerOtherXp(0);
       }
 
       if (!measRes.error && measRes.data) {
         setMeasurements(measRes.data as MeasurementRow[]);
+      } else {
+        setMeasurements([]);
       }
+
       if (!fitRes.error && fitRes.data) {
         setFitnessRecords(fitRes.data as FitnessResultRow[]);
+      } else if (fitRes.error) {
+        const fallbackFit = await supabase
+          .from("athlete_fitness_results")
+          .select("id, result_value, eval_period, test_date, note, created_at")
+          .eq("athlete_id", athleteId)
+          .order("created_at", { ascending: false })
+          .limit(10);
+
+        if (reqId !== requestIdRef.current) return;
+        setFitnessRecords(
+          !fallbackFit.error && fallbackFit.data
+            ? (fallbackFit.data as FitnessResultRow[])
+            : []
+        );
+      } else {
+        setFitnessRecords([]);
       }
+
       if (!behRes.error && behRes.data) {
         setBehaviorLogs(behRes.data as BehaviorLogRow[]);
+      } else {
+        setBehaviorLogs([]);
       }
+
       if (!siteRes.error && siteRes.data?.member_card_bg_url) {
         setCardBgUrl(resolveMediaUrl(siteRes.data.member_card_bg_url));
       }
     } finally {
-      setLoading(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
-  }
+  }, [athleteId]);
 
   useEffect(() => {
-    if (athleteId) {
-      void loadAll();
-    } else {
-      setLoading(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [athleteId]);
+    setInfoMsg(null);
+    setReportsOpen(false);
+    void loadAll();
+  }, [loadAll]);
 
   const totalXp = useMemo(() => {
     const attXp = attendance.reduce((sum, a) => {
-      if (a.status === "present") return sum + 15;
-      if (a.status === "late") return sum + 5;
+      const status = normalizeAttendanceStatus(a.status);
+      if (status === "present") return sum + 15;
+      if (status === "late") return sum + 5;
       return sum;
     }, 0);
     return attXp + Math.max(approvedDrillXp, ledgerHomeworkXp) + ledgerOtherXp;
@@ -352,7 +462,10 @@ export default function AthleteReportCard({
     return { title: "استعداد نوظهور", next: 120 };
   }, [totalXp]);
 
-  const xpProgress = Math.min(100, Math.round((totalXp / currentRank.next) * 100));
+  const xpProgress = Math.min(
+    100,
+    Math.round((totalXp / currentRank.next) * 100)
+  );
 
   const attendanceBySession = useMemo(() => {
     const map: Record<number, AttendanceRow> = {};
@@ -362,20 +475,41 @@ export default function AthleteReportCard({
     return map;
   }, [attendance]);
 
-  const presentCount = attendance.filter((a) => a.status === "present").length;
-  const lateCount = attendance.filter((a) => a.status === "late").length;
-  const absentCount = attendance.filter((a) => a.status === "absent").length;
+  const presentCount = attendance.filter(
+    (a) => normalizeAttendanceStatus(a.status) === "present"
+  ).length;
+  const lateCount = attendance.filter(
+    (a) => normalizeAttendanceStatus(a.status) === "late"
+  ).length;
+  const absentCount = attendance.filter(
+    (a) => normalizeAttendanceStatus(a.status) === "absent"
+  ).length;
+
+  const totalReportsCount = fitnessRecords.length + behaviorLogs.length;
 
   async function handleSavePersonalInfo(e: React.FormEvent) {
     e.preventDefault();
+    if (!athleteId) return;
+
+    const hRes = parseCheckedNumber(infoForm.height_cm, "قد");
+    const wRes = parseCheckedNumber(infoForm.weight_kg, "وزن");
+    const expRes = parseCheckedNumber(
+      infoForm.experience_years,
+      "سابقه بسکتبال"
+    );
+
+    const invalid = [hRes, wRes, expRes].find((r) => !r.ok);
+    if (invalid && !invalid.ok) {
+      setInfoMsg({ text: invalid.error, type: "err" });
+      return;
+    }
+
+    const h = hRes.ok ? hRes.value : null;
+    const w = wRes.ok ? wRes.value : null;
+    const exp = expRes.ok ? expRes.value : null;
+
     setSavingInfo(true);
     setInfoMsg(null);
-
-    const h = infoForm.height_cm ? Number(toEnglishDigits(infoForm.height_cm)) : null;
-    const w = infoForm.weight_kg ? Number(toEnglishDigits(infoForm.weight_kg)) : null;
-    const exp = infoForm.experience_years
-      ? Number(toEnglishDigits(infoForm.experience_years))
-      : null;
 
     const { error } = await supabase
       .from("profiles")
@@ -391,32 +525,52 @@ export default function AthleteReportCard({
       .eq("id", athleteId);
 
     if (error) {
-      setInfoMsg("خطا در ذخیره مشخصات: " + error.message);
+      setInfoMsg({
+        text: "خطا در ذخیره مشخصات: " + error.message,
+        type: "err",
+      });
       setSavingInfo(false);
       return;
     }
 
-    if (h || w) {
+    if (h != null || w != null) {
       const bmi =
-        h && w && h > 0
+        h != null && w != null && h > 0
           ? Number((w / ((h / 100) * (h / 100))).toFixed(1))
           : null;
-      await supabase.from("athlete_measurements").insert({
-        athlete_id: athleteId,
-        height_cm: h,
-        weight_kg: w,
-        bmi,
-        recorded_date_jalali: getTodayJalali(),
-      });
+      const { error: measErr } = await supabase
+        .from("athlete_measurements")
+        .insert({
+          athlete_id: athleteId,
+          height_cm: h,
+          weight_kg: w,
+          bmi,
+          recorded_date_jalali: getTodayJalali(),
+        });
+
+      if (measErr) {
+        setInfoMsg({
+          text:
+            "مشخصات ذخیره شد، اما ثبت رکورد رشد در تاریخچه انجام نشد: " +
+            measErr.message,
+          type: "err",
+        });
+        setSavingInfo(false);
+        await loadAll();
+        return;
+      }
     }
 
-    setInfoMsg("مشخصات فردی و رکورد قد/وزن ذخیره شد.");
+    setInfoMsg({
+      text: "مشخصات فردی و رکورد قد/وزن ذخیره شد.",
+      type: "ok",
+    });
     setSavingInfo(false);
     await loadAll();
   }
 
   const qrPayload = encodeURIComponent(
-    `KASRA-ACADEMY|${memberCode || "—"}|${safeName}|${resolvedClassCode}`
+    `KASRA-ACADEMY|${memberCode || "—"}|${safeName}|${displayClassCode}`
   );
 
   if (loading) {
@@ -431,14 +585,12 @@ export default function AthleteReportCard({
     <div className="space-y-4">
       {/* کارت ترکیبی عضویت دیجیتال + QR + امتیاز مهارتی XP */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-bl from-slate-950 via-rose-950 to-slate-900 p-4 sm:p-5 text-white shadow-lg border border-amber-400/30">
-        {cardBgUrl && (
+        {cardBgUrl && !cardBgFailed && (
           <>
             <img
               src={cardBgUrl}
               alt="پس‌زمینه کارت عضویت"
-              onError={(e) => {
-                e.currentTarget.style.display = "none";
-              }}
+              onError={() => setCardBgFailed(true)}
               className="absolute inset-0 h-full w-full object-cover z-0"
             />
             <div className="absolute inset-0 bg-slate-950/70 z-0" />
@@ -471,10 +623,10 @@ export default function AthleteReportCard({
                   کد: <strong className="font-mono">{memberCode || "—"}</strong>
                 </span>
                 <span className="rounded-md bg-white/10 px-2 py-0.5">
-                  کلاس: <strong>{resolvedClassCode}</strong>
+                  کلاس: <strong>{displayClassCode}</strong>
                 </span>
                 <span className="rounded-md bg-amber-400/20 text-amber-200 px-2 py-0.5 font-bold">
-                  {resolvedLevelTitle} • {currentRank.title}
+                  {displayLevelTitle} • {currentRank.title}
                 </span>
               </div>
             </div>
@@ -525,17 +677,15 @@ export default function AthleteReportCard({
         </div>
       </section>
 
-      {/* اسلات بالایی (تکالیف هفتگی، بیمه کشویی و سرفصل آموزشی) */}
       {topSlot}
 
-      {/* نمودار رشد قد/وزن و گزارش غیبت/آسیب‌دیدگی بدون کارت عضویت تکراری */}
       <AthleteExtrasPanel
         athleteId={athleteId}
         athleteName={safeName}
         memberCode={memberCode}
         avatarUrl={avatarUrl}
-        classCode={resolvedClassCode}
-        levelTitle={resolvedLevelTitle}
+        classCode={displayClassCode}
+        levelTitle={displayLevelTitle}
         hideCard={true}
       />
 
@@ -565,36 +715,44 @@ export default function AthleteReportCard({
           {Array.from({ length: 24 }, (_, idx) => {
             const sessionNum = idx + 1;
             const rec = attendanceBySession[sessionNum];
+            const st = rec ? normalizeAttendanceStatus(rec.status) : null;
             const colorCls =
-              rec?.status === "present"
+              st === "present"
                 ? "bg-emerald-500 text-white border-emerald-600"
-                : rec?.status === "late"
+                : st === "late"
                 ? "bg-amber-400 text-slate-950 border-amber-500"
-                : rec?.status === "absent"
+                : st === "absent"
                 ? "bg-rose-600 text-white border-rose-700"
                 : "bg-slate-100 text-slate-400 border-slate-200";
 
-            const dateStr = rec?.session_date || rec?.created_at || null;
+            const dateLabel = rec
+              ? rec.session_date_jalali ||
+                toJalali(rec.session_date || rec.created_at)
+              : "";
+            const shortDate = getShortJalaliDate(dateLabel);
+
             return (
               <div
                 key={sessionNum}
                 title={
                   rec
                     ? `جلسه ${sessionNum}: ${
-                        rec.status === "present"
+                        st === "present"
                           ? "حاضر"
-                          : rec.status === "late"
+                          : st === "late"
                           ? "تأخیر"
                           : "غایب"
+                      }${dateLabel && dateLabel !== "—" ? ` (${dateLabel})` : ""}${
+                        rec.note ? ` — ${rec.note}` : ""
                       }`
                     : `جلسه ${sessionNum}: ثبت نشده`
                 }
                 className={`flex flex-col items-center justify-center rounded-xl border py-2 text-xs font-black transition ${colorCls}`}
               >
                 <span>{sessionNum}</span>
-                {dateStr && (
+                {shortDate && (
                   <span className="text-[9px] font-normal opacity-90 mt-0.5">
-                    {toJalali(dateStr).slice(5)}
+                    {shortDate}
                   </span>
                 )}
               </div>
@@ -611,8 +769,19 @@ export default function AthleteReportCard({
         </h4>
 
         {infoMsg && (
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800">
-            {infoMsg}
+          <div
+            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold ${
+              infoMsg.type === "ok"
+                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                : "bg-rose-50 border-rose-200 text-rose-800"
+            }`}
+          >
+            {infoMsg.type === "ok" ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+            )}
+            <span>{infoMsg.text}</span>
           </div>
         )}
 
@@ -760,7 +929,7 @@ export default function AthleteReportCard({
                 >
                   <span className="font-bold text-slate-800">
                     قد: {m.height_cm ?? "—"} سم | وزن: {m.weight_kg ?? "—"} کگ
-                    {m.bmi ? ` | BMI: ${m.bmi}` : ""}
+                    {m.bmi != null ? ` | BMI: ${m.bmi}` : ""}
                   </span>
                   <span className="text-slate-500">
                     {m.recorded_date_jalali || toJalali(m.recorded_at)}
@@ -772,51 +941,77 @@ export default function AthleteReportCard({
         )}
       </section>
 
-      {/* رکوردهای جسمانی و گزارش‌های رفتاری */}
-      {(fitnessRecords.length > 0 || behaviorLogs.length > 0) && (
-        <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-          <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
-            <Award className="h-4 w-4 text-emerald-600" />
-            گزارش‌ها و رکوردهای ثبت‌شده (با تاریخ شمسی)
-          </h4>
-          <div className="space-y-2">
-            {fitnessRecords.map((r) => {
-              const def = Array.isArray(r.fitness_test_definitions)
-                ? r.fitness_test_definitions[0]
-                : r.fitness_test_definitions;
-              return (
+      {/* رکوردهای جسمانی و گزارش‌های رفتاری — منوی بازشونده و بسته در حالت اولیه */}
+      {totalReportsCount > 0 && (
+        <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setReportsOpen((prev) => !prev)}
+            aria-expanded={reportsOpen}
+            className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+          >
+            <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
+              <Award className="h-4 w-4 text-emerald-600 shrink-0" />
+              <span>گزارش‌ها و رکوردهای ثبت‌شده</span>
+              <span className="rounded-full bg-emerald-100 text-emerald-900 px-2.5 py-0.5 text-[11px] font-black">
+                {totalReportsCount.toLocaleString("fa-IR")}
+              </span>
+            </h4>
+            <ChevronDown
+              className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
+                reportsOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {reportsOpen && (
+            <div className="px-4 pb-4 pt-1 border-t border-slate-100 space-y-2">
+              {fitnessRecords.map((r) => {
+                const def = Array.isArray(r.fitness_test_definitions)
+                  ? r.fitness_test_definitions[0]
+                  : r.fitness_test_definitions;
+                return (
+                  <div
+                    key={r.id}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-100 px-3 py-2 text-xs"
+                  >
+                    <span className="font-bold text-slate-800">
+                      {def?.title || "آزمون جسمانی"}:{" "}
+                      <strong className="text-rose-800">
+                        {r.result_value ?? "—"} {def?.unit || ""}
+                      </strong>
+                      {r.note ? (
+                        <span className="font-normal text-slate-500">
+                          {" "}
+                          — {r.note}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="text-[11px] text-slate-500 shrink-0">
+                      {toJalali(r.test_date || r.created_at)}
+                    </span>
+                  </div>
+                );
+              })}
+              {behaviorLogs.map((b) => (
                 <div
-                  key={r.id}
-                  className="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-100 px-3 py-2 text-xs"
+                  key={b.id}
+                  className="flex items-center justify-between gap-2 rounded-xl bg-amber-50/60 border border-amber-100 px-3 py-2 text-xs"
                 >
-                  <span className="font-bold text-slate-800">
-                    {def?.title || "آزمون جسمانی"}:{" "}
-                    <strong className="text-rose-800">
-                      {r.result_value ?? "—"} {def?.unit || ""}
-                    </strong>
+                  <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                    <UserCheck className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                    <span>
+                      {b.tag || b.note || "گزارش مربی"}
+                      {b.tag && b.note ? ` — ${b.note}` : ""}
+                    </span>
                   </span>
-                  <span className="text-[11px] text-slate-500">
-                    {toJalali(r.test_date || r.created_at)}
+                  <span className="text-[11px] text-slate-500 shrink-0">
+                    {toJalali(b.log_date || b.created_at)}
                   </span>
                 </div>
-              );
-            })}
-            {behaviorLogs.map((b) => (
-              <div
-                key={b.id}
-                className="flex items-center justify-between rounded-xl bg-amber-50/60 border border-amber-100 px-3 py-2 text-xs"
-              >
-                <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                  <UserCheck className="h-3.5 w-3.5 text-amber-600" />
-                  {b.tag || b.note || "گزارش مربی"}
-                  {b.tag && b.note ? ` — ${b.note}` : ""}
-                </span>
-                <span className="text-[11px] text-slate-500">
-                  {toJalali(b.log_date || b.created_at)}
-                </span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
