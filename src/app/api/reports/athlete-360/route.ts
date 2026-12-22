@@ -135,6 +135,7 @@ export async function GET(req: NextRequest) {
       assessmentsRes,
       fitnessRes,
       behaviorRes,
+      examScoresRes,
     ] = await Promise.all([
       supabaseAdmin
         .from("profiles")
@@ -167,6 +168,10 @@ export async function GET(req: NextRequest) {
         .select("id, log_type, tag, note, log_date, created_at")
         .eq("athlete_id", athleteId)
         .order("log_date", { ascending: false }),
+      supabaseAdmin
+        .from("athlete_exam_scores")
+        .select("*")
+        .eq("athlete_id", athleteId),
     ]);
 
     const assessments = (assessmentsRes.data ?? []).map((row: any) => {
@@ -206,6 +211,50 @@ export async function GET(req: NextRequest) {
       };
     });
 
+    // دریافت ایمن مشخصات آیتم‌های آزمون (level_number, skill_title, max_score, exam_type)
+    const rawExamScores =
+      !examScoresRes.error && Array.isArray(examScoresRes.data)
+        ? (examScoresRes.data as Record<string, any>[])
+        : [];
+
+    const examItemIds = Array.from(
+      new Set(
+        rawExamScores
+          .map((r) => String(r.exam_item_id || "").trim())
+          .filter(Boolean)
+      )
+    );
+
+    const examItemMap = new Map<string, Record<string, any>>();
+    if (examItemIds.length > 0) {
+      const { data: examItemsData } = await supabaseAdmin
+        .from("level_exam_items")
+        .select("*")
+        .in("id", examItemIds);
+
+      for (const item of (examItemsData ?? []) as Record<string, any>[]) {
+        examItemMap.set(String(item.id), item);
+      }
+    }
+
+    const exams = rawExamScores.map((row) => {
+      const meta = examItemMap.get(String(row.exam_item_id || ""));
+      const rawType = String(meta?.exam_type ?? "midterm")
+        .trim()
+        .toLowerCase();
+      return {
+        id: String(row.id ?? row.exam_item_id),
+        exam_item_id: String(row.exam_item_id ?? ""),
+        skill_title: String(meta?.skill_title ?? meta?.title ?? "آیتم آزمون"),
+        level_number: Number(meta?.level_number ?? meta?.level_id ?? 1),
+        exam_type: rawType === "final" ? "final" : "midterm",
+        score: Number(row.score ?? 0),
+        max_score: Number(meta?.max_score ?? 5) || 5,
+        notes: typeof row.notes === "string" ? row.notes : null,
+        updated_at: row.updated_at || row.created_at || null,
+      };
+    });
+
     return NextResponse.json(
       {
         profile: profileRes.data ?? null,
@@ -213,6 +262,7 @@ export async function GET(req: NextRequest) {
         assessments,
         fitness,
         behaviors: behaviorRes.data ?? [],
+        exams,
       },
       { headers: { "Cache-Control": "no-store" } }
     );
