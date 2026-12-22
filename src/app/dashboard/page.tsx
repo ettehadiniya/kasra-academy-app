@@ -257,6 +257,7 @@ export default function DashboardPage() {
     classCode: string | null;
     levelTitle: string | null;
   }>({ classCode: null, levelTitle: null });
+  const [weeklyDrillsCount, setWeeklyDrillsCount] = useState<number>(0);
   const [avatarsById, setAvatarsById] = useState<Record<string, string | null>>(
     {}
   );
@@ -268,6 +269,7 @@ export default function DashboardPage() {
   const [showTermsManager, setShowTermsManager] = useState(false);
   const [showHomeDrills, setShowHomeDrills] = useState(false);
   const [showPayroll, setShowPayroll] = useState(false);
+  const [showWeeklyDrills, setShowWeeklyDrills] = useState(false);
   const [showCurriculum, setShowCurriculum] = useState(false);
 
   useEffect(() => {
@@ -548,6 +550,7 @@ export default function DashboardPage() {
           .limit(1)
           .maybeSingle();
 
+        let levelNum: number | null = null;
         if (enr) {
           const row = enr as {
             classes?:
@@ -556,11 +559,26 @@ export default function DashboardPage() {
               | null;
           };
           const cls = Array.isArray(row.classes) ? row.classes[0] : row.classes;
+          levelNum = cls?.level_id ?? null;
           setAthleteMeta({
             classCode: cls?.class_code ?? null,
-            levelTitle: cls?.level_id ? `سطح ${cls.level_id}` : null,
+            levelTitle: levelNum ? `سطح ${levelNum}` : null,
           });
         }
+
+        const drillsQuery = levelNum
+          ? supabase
+              .from("home_drills")
+              .select("id", { count: "exact", head: true })
+              .eq("is_active", true)
+              .eq("level_id", levelNum)
+          : supabase
+              .from("home_drills")
+              .select("id", { count: "exact", head: true })
+              .eq("is_active", true);
+
+        const { count } = await drillsQuery;
+        setWeeklyDrillsCount(count ?? 0);
       }
     } catch (err) {
       console.error("Dashboard load error:", err);
@@ -1632,11 +1650,50 @@ export default function DashboardPage() {
               viewerRole="athlete"
               topSlot={
                 <div className="space-y-4">
-                  <WeeklyHomeDrillsBox
-                    athleteId={user.id}
-                    actorProfileId={user.id}
-                    canSubmit={true}
-                  />
+                  <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowWeeklyDrills((prev) => !prev)}
+                      aria-expanded={showWeeklyDrills}
+                      className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="h-9 w-9 rounded-xl bg-amber-500/15 text-amber-800 flex items-center justify-center shrink-0">
+                          <Dumbbell className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <h2 className="text-sm font-extrabold text-slate-900 truncate">
+                              برنامه هفتگی تمرینات در خانه
+                            </h2>
+                            <span className="rounded-full bg-amber-100 text-amber-900 px-2.5 py-0.5 text-[11px] font-black shrink-0">
+                              {weeklyDrillsCount.toLocaleString("fa-IR")}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            برای مشاهده یا ارسال تمرین‌ها، باز کنید
+                          </p>
+                        </div>
+                      </div>
+
+                      <ChevronDown
+                        className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
+                          showWeeklyDrills ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {showWeeklyDrills && (
+                      <div className="border-t border-slate-100 p-3 sm:p-4">
+                        <WeeklyHomeDrillsBox
+                          athleteId={user.id}
+                          actorProfileId={user.id}
+                          canSubmit={true}
+                        />
+                      </div>
+                    )}
+                  </section>
+
                   <AthleteInsuranceCard athleteId={user.id} />
 
                   <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
