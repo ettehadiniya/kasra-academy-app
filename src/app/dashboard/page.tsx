@@ -94,6 +94,17 @@ type PaymentRow = {
   contact_phone?: string | null;
 };
 
+type DirectEnrollmentPaymentRow = {
+  id: string;
+  athlete_id: string;
+  class_id: string | null;
+  paid_amount: number | null;
+  payment_status: string | null;
+  enrollment_status: string | null;
+  updated_at?: string | null;
+  enrolled_at?: string | null;
+};
+
 type BriefingRow = {
   athlete_id: string;
   full_name: string;
@@ -299,34 +310,41 @@ export default function DashboardPage() {
       }
 
       if (session.role === "admin" || session.role === "manager") {
-        const [finRes, plRes, payRes, athRes, parRes] = await Promise.all([
-          supabase
-            .from("class_financial_summary_view")
-            .select("*")
-            .order("class_code"),
-          supabase
-            .from("placement_requests")
-            .select("id, applicant_name, parent_phone, age, status")
-            .order("created_at", { ascending: false })
-            .limit(20),
-          supabase
-            .from("tuition_payments")
-            .select(
-              "id, athlete_id, parent_id, class_id, amount, payment_method, tracking_code, receipt_url, status, created_at"
-            )
-            .order("created_at", { ascending: false })
-            .limit(100),
-          supabase
-            .from("profiles")
-            .select("id, full_name, phone, parent_id")
-            .eq("role", "athlete")
-            .order("full_name", { ascending: true }),
-          supabase
-            .from("profiles")
-            .select("id, phone")
-            .eq("role", "parent")
-            .eq("is_active", true),
-        ]);
+        const [finRes, plRes, payRes, athRes, parRes, enrPaidRes] =
+          await Promise.all([
+            supabase
+              .from("class_financial_summary_view")
+              .select("*")
+              .order("class_code"),
+            supabase
+              .from("placement_requests")
+              .select("id, applicant_name, parent_phone, age, status")
+              .order("created_at", { ascending: false })
+              .limit(20),
+            supabase
+              .from("tuition_payments")
+              .select(
+                "id, athlete_id, parent_id, class_id, amount, payment_method, tracking_code, receipt_url, status, created_at"
+              )
+              .order("created_at", { ascending: false })
+              .limit(100),
+            supabase
+              .from("profiles")
+              .select("id, full_name, phone, parent_id")
+              .eq("role", "athlete")
+              .order("full_name", { ascending: true }),
+            supabase
+              .from("profiles")
+              .select("id, phone")
+              .eq("role", "parent")
+              .eq("is_active", true),
+            supabase
+              .from("enrollments")
+              .select(
+                "id, athlete_id, class_id, paid_amount, payment_status, enrollment_status, updated_at, enrolled_at"
+              )
+              .gt("paid_amount", 0),
+          ]);
 
         if (!finRes.error && finRes.data) {
           setClassSummary(finRes.data as ClassFinanceRow[]);
@@ -337,7 +355,10 @@ export default function DashboardPage() {
 
         const parentPhoneMap: Record<string, string> = {};
         if (!parRes.error && parRes.data) {
-          for (const p of parRes.data as { id: string; phone: string | null }[]) {
+          for (const p of parRes.data as {
+            id: string;
+            phone: string | null;
+          }[]) {
             const clean = normalizeIranPhoneForSms(p.phone);
             if (clean.length >= 10) parentPhoneMap[p.id] = clean;
           }
@@ -370,17 +391,59 @@ export default function DashboardPage() {
           }
         }
 
-        if (!payRes.error && payRes.data) {
-          const enriched = (payRes.data as PaymentRow[]).map((item) => ({
-            ...item,
-            athlete_name: nameMap[item.athlete_id] || "ورزشکار",
-            contact_phone:
-              (item.parent_id && parentPhoneMap[item.parent_id]) ||
-              phoneMap[item.athlete_id] ||
-              null,
-          }));
-          setAllPayments(enriched);
-        }
+        const enrichedPayments: PaymentRow[] =
+          !payRes.error && payRes.data
+            ? (payRes.data as PaymentRow[]).map((item) => ({
+                ...item,
+                athlete_name: nameMap[item.athlete_id] || "ورزشکار",
+                contact_phone:
+                  (item.parent_id && parentPhoneMap[item.parent_id]) ||
+                  phoneMap[item.athlete_id] ||
+                  null,
+              }))
+            : [];
+
+        const verifiedKeys = new Set(
+          enrichedPayments
+            .filter((p) => p.status === "verified" || p.status === "approved")
+            .map((p) => `${p.athlete_id}::${p.class_id ?? ""}`)
+        );
+
+        const directEnrollmentPayments: PaymentRow[] =
+          !enrPaidRes.error && enrPaidRes.data
+            ? (enrPaidRes.data as DirectEnrollmentPaymentRow[])
+                .filter(
+                  (e) =>
+                    e.enrollment_status !== "cancelled" &&
+                    Number(e.paid_amount || 0) > 0 &&
+                    !verifiedKeys.has(`${e.athlete_id}::${e.class_id ?? ""}`)
+                )
+                .map((e) => ({
+                  id: `enr_${e.id}`,
+                  athlete_id: e.athlete_id,
+                  parent_id: null,
+                  class_id: e.class_id,
+                  amount: Number(e.paid_amount || 0),
+                  payment_method: "direct",
+                  tracking_code: "ثبت مستقیم در پرونده",
+                  receipt_url: null,
+                  status: "verified",
+                  created_at:
+                    e.updated_at || e.enrolled_at || new Date().toISOString(),
+                  athlete_name: nameMap[e.athlete_id] || "ورزشکار",
+                  contact_phone: phoneMap[e.athlete_id] || null,
+                }))
+            : [];
+
+        const mergedPayments = [
+          ...enrichedPayments,
+          ...directEnrollmentPayments,
+        ].sort(
+          (a, b) =>
+            new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+
+        setAllPayments(mergedPayments);
       } else if (session.role === "coach" || session.role === "instructor") {
         const { data: myClasses, error: clsErr } = await supabase
           .from("classes")
@@ -1111,7 +1174,10 @@ export default function DashboardPage() {
                             )}
                             {pay.receipt_url && (
                               <a
-                                href={resolveMediaUrl(pay.receipt_url) || pay.receipt_url}
+                                href={
+                                  resolveMediaUrl(pay.receipt_url) ||
+                                  pay.receipt_url
+                                }
                                 target="_blank"
                                 rel="noreferrer"
                                 className="inline-flex items-center gap-1 font-bold text-rose-800 hover:underline"
@@ -1175,7 +1241,8 @@ export default function DashboardPage() {
               </div>
               {classSummary.length === 0 ? (
                 <p className="text-xs text-slate-500">
-                  داده‌ای یافت نشد. مطمئن شوید ویوی مالی در Supabase ایجاد شده است.
+                  داده‌ای یافت نشد. مطمئن شوید ویوی مالی در Supabase ایجاد شده
+                  است.
                 </p>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
