@@ -129,7 +129,11 @@ export async function GET(req: NextRequest) {
     );
     if (auth.error) return auth.error;
 
-    if (!Number.isInteger(sessionNumber) || sessionNumber < 1 || sessionNumber > 60) {
+    if (
+      !Number.isInteger(sessionNumber) ||
+      sessionNumber < 1 ||
+      sessionNumber > 60
+    ) {
       return NextResponse.json(
         { error: "شماره جلسه نامعتبر است." },
         { status: 400 }
@@ -206,7 +210,11 @@ export async function POST(req: NextRequest) {
     );
     if (auth.error) return auth.error;
 
-    if (!Number.isInteger(sessionNumber) || sessionNumber < 1 || sessionNumber > 60) {
+    if (
+      !Number.isInteger(sessionNumber) ||
+      sessionNumber < 1 ||
+      sessionNumber > 60
+    ) {
       return NextResponse.json(
         { error: "شماره جلسه نامعتبر است." },
         { status: 400 }
@@ -240,7 +248,7 @@ export async function POST(req: NextRequest) {
 
     const xpAwarded = XP_BY_SCORE[score] ?? 20;
 
-    // بررسی رکورد قبلی برای جلوگیری از دوباره‌شماری XP در ویرایش همان جلسه
+    // بررسی رکورد قبلی برای جلوگیری از دوباره‌شماری XP و عدم نیاز به ON CONFLICT روی ایندکس شرطی
     const { data: prevEval } = await supabaseAdmin
       .from("athlete_curriculum_assessments")
       .select("id, xp_awarded")
@@ -251,25 +259,34 @@ export async function POST(req: NextRequest) {
 
     const previousXp = Number(prevEval?.xp_awarded ?? 0);
     const deltaXp = xpAwarded - previousXp;
+    const nowIso = new Date().toISOString();
 
-    const { data: savedEval, error: evalErr } = await supabaseAdmin
-      .from("athlete_curriculum_assessments")
-      .upsert(
-        {
-          class_id: classId,
-          athlete_id: athleteId,
-          session_number: sessionNumber,
-          eval_date: evalDate,
-          learning_score: score,
-          xp_awarded: xpAwarded,
-          notes: note,
-          evaluated_by: actorProfileId,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "class_id,athlete_id,session_number" }
-      )
-      .select("id, athlete_id, session_number, learning_score, xp_awarded")
-      .single();
+    const payload = {
+      class_id: classId,
+      athlete_id: athleteId,
+      coach_id: actorProfileId,
+      evaluated_by: actorProfileId,
+      session_number: sessionNumber,
+      eval_period: "midterm",
+      eval_date: evalDate,
+      learning_score: score,
+      xp_awarded: xpAwarded,
+      notes: note,
+      updated_at: nowIso,
+    };
+
+    const { data: savedEval, error: evalErr } = prevEval?.id
+      ? await supabaseAdmin
+          .from("athlete_curriculum_assessments")
+          .update(payload)
+          .eq("id", prevEval.id)
+          .select("id, athlete_id, session_number, learning_score, xp_awarded")
+          .single()
+      : await supabaseAdmin
+          .from("athlete_curriculum_assessments")
+          .insert(payload)
+          .select("id, athlete_id, session_number, learning_score, xp_awarded")
+          .single();
 
     if (evalErr) {
       return NextResponse.json(
@@ -286,7 +303,10 @@ export async function POST(req: NextRequest) {
         .eq("athlete_id", athleteId)
         .maybeSingle();
 
-      if (athProf && typeof (athProf as { xp_points?: unknown }).xp_points === "number") {
+      if (
+        athProf &&
+        typeof (athProf as { xp_points?: unknown }).xp_points === "number"
+      ) {
         const nextXp = Math.max(
           0,
           Number((athProf as { xp_points: number }).xp_points) + deltaXp
