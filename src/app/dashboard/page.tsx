@@ -1,5 +1,12 @@
 "use client";
 
+import React, { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { supabase } from "@/lib/supabase";
+import { uploadProfileAvatar } from "@/lib/avatar";
+import { resolveMediaUrl } from "@/lib/media";
+import AdminOperationsAccordions from "@/components/AdminOperationsAccordions";
 import CoachCourtPanel, { CoachClassItem } from "@/components/CoachCourtPanel";
 import CoachHomeDrillQuickBar from "@/components/CoachHomeDrillQuickBar";
 import CoachPayrollPanel from "@/components/CoachPayrollPanel";
@@ -11,20 +18,12 @@ import AthleteCurriculumView from "@/components/AthleteCurriculumView";
 import AdminProfileModulesControl from "@/components/AdminProfileModulesControl";
 import AdminInsuranceAlert from "@/components/AdminInsuranceAlert";
 import AdminTermsManager from "@/components/AdminTermsManager";
-import TuitionDebtorsList from "@/components/TuitionDebtorsList";
-import TuitionReminderButtons from "@/components/TuitionReminderButtons";
 import ChangePasswordCard from "@/components/ChangePasswordCard";
 import AthleteReportCard from "@/components/AthleteReportCard";
 import AthleteReport360 from "@/components/AthleteReport360";
 import ParentTuitionPaymentBox from "@/components/ParentTuitionPaymentBox";
 import UserNotificationsBox from "@/components/UserNotificationsBox";
 import AdminSiteAssetsManager from "@/components/AdminSiteAssetsManager";
-import React, { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { supabase } from "@/lib/supabase";
-import { uploadProfileAvatar } from "@/lib/avatar";
-import { resolveMediaUrl, normalizeIranPhoneForSms } from "@/lib/media";
 import {
   LogOut,
   Users,
@@ -37,14 +36,8 @@ import {
   Camera,
   BookOpen,
   Sparkles,
-  PhoneCall,
-  Check,
-  X,
-  Trash2,
   BarChart3,
   Headphones,
-  CreditCard,
-  ExternalLink,
   Image as ImageIcon,
   Sliders,
   FileText,
@@ -60,50 +53,6 @@ type UserSession = {
   username?: string;
   avatar_url?: string | null;
   is_demo?: boolean;
-};
-
-type ClassFinanceRow = {
-  class_id: string;
-  class_code: string;
-  class_title: string;
-  capacity: number;
-  enrolled_count: number;
-  total_collected_tuition: number;
-  total_outstanding_tuition: number;
-};
-
-type PlacementRow = {
-  id: string;
-  applicant_name: string;
-  parent_phone: string;
-  age: number | null;
-  status: string;
-};
-
-type PaymentRow = {
-  id: string;
-  athlete_id: string;
-  parent_id: string | null;
-  class_id: string | null;
-  amount: number;
-  payment_method: string;
-  tracking_code: string | null;
-  receipt_url: string | null;
-  status: "pending" | "verified" | "approved" | "rejected";
-  created_at: string;
-  athlete_name?: string;
-  contact_phone?: string | null;
-};
-
-type DirectEnrollmentPaymentRow = {
-  id: string;
-  athlete_id: string;
-  class_id: string | null;
-  paid_amount: number | null;
-  payment_status: string | null;
-  enrollment_status: string | null;
-  updated_at?: string | null;
-  enrolled_at?: string | null;
 };
 
 type BriefingRow = {
@@ -174,17 +123,6 @@ function formatAttendanceStatus(status: string | null): string {
   }
 }
 
-function formatPlacementStatus(status: string | null) {
-  switch (status) {
-    case "contacted":
-      return { label: "تماس گرفته شد", cls: "bg-sky-600 text-white" };
-    case "completed":
-      return { label: "انجام شد", cls: "bg-emerald-600 text-white" };
-    default:
-      return { label: "جدید", cls: "bg-amber-600 text-white" };
-  }
-}
-
 function UserAvatar({
   name,
   avatarUrl,
@@ -244,12 +182,6 @@ export default function DashboardPage() {
     name: string;
   } | null>(null);
   const [user, setUser] = useState<UserSession | null>(null);
-  const [classSummary, setClassSummary] = useState<ClassFinanceRow[]>([]);
-  const [placements, setPlacements] = useState<PlacementRow[]>([]);
-  const [allPayments, setAllPayments] = useState<PaymentRow[]>([]);
-  const [paymentFilter, setPaymentFilter] = useState<
-    "pending" | "verified" | "rejected" | "all"
-  >("all");
   const [briefing, setBriefing] = useState<BriefingRow[]>([]);
   const [coachClasses, setCoachClasses] = useState<CoachClassItem[]>([]);
   const [parentChildren, setParentChildren] = useState<ParentChildRow[]>([]);
@@ -314,140 +246,25 @@ export default function DashboardPage() {
       }
 
       if (session.role === "admin" || session.role === "manager") {
-        const [finRes, plRes, payRes, athRes, parRes, enrPaidRes] =
-          await Promise.all([
-            supabase
-              .from("class_financial_summary_view")
-              .select("*")
-              .order("class_code"),
-            supabase
-              .from("placement_requests")
-              .select("id, applicant_name, parent_phone, age, status")
-              .order("created_at", { ascending: false })
-              .limit(20),
-            supabase
-              .from("tuition_payments")
-              .select(
-                "id, athlete_id, parent_id, class_id, amount, payment_method, tracking_code, receipt_url, status, created_at"
-              )
-              .order("created_at", { ascending: false })
-              .limit(100),
-            supabase
-              .from("profiles")
-              .select("id, full_name, phone, parent_id")
-              .eq("role", "athlete")
-              .order("full_name", { ascending: true }),
-            supabase
-              .from("profiles")
-              .select("id, phone")
-              .eq("role", "parent")
-              .eq("is_active", true),
-            supabase
-              .from("enrollments")
-              .select(
-                "id, athlete_id, class_id, paid_amount, payment_status, enrollment_status, updated_at, enrolled_at"
-              )
-              .gt("paid_amount", 0),
-          ]);
+        // فقط لیست سبک ورزشکاران برای گزارش ۳۶۰ درجه؛ بخش‌های مالی/تعیین‌سطح به‌صورت Lazy در AdminOperationsAccordions لود می‌شوند
+        const { data: athData, error: athErr } = await supabase
+          .from("profiles")
+          .select("id, full_name")
+          .eq("role", "athlete")
+          .order("full_name", { ascending: true });
 
-        if (!finRes.error && finRes.data) {
-          setClassSummary(finRes.data as ClassFinanceRow[]);
-        }
-        if (!plRes.error && plRes.data) {
-          setPlacements(plRes.data as PlacementRow[]);
-        }
-
-        const parentPhoneMap: Record<string, string> = {};
-        if (!parRes.error && parRes.data) {
-          for (const p of parRes.data as {
-            id: string;
-            phone: string | null;
-          }[]) {
-            const clean = normalizeIranPhoneForSms(p.phone);
-            if (clean.length >= 10) parentPhoneMap[p.id] = clean;
-          }
-        }
-
-        const nameMap: Record<string, string> = {};
-        const phoneMap: Record<string, string | null> = {};
-        if (!athRes.error && athRes.data) {
-          const athleteList = athRes.data as {
-            id: string;
-            full_name: string;
-            phone?: string | null;
-            parent_id?: string | null;
-          }[];
-          setAdminAthletes(
-            athleteList.map((a) => ({
-              id: a.id,
-              full_name: a.full_name || "ورزشکار",
-            }))
-          );
+        if (!athErr && athData) {
+          const athleteList = (
+            athData as { id: string; full_name: string | null }[]
+          ).map((a) => ({
+            id: a.id,
+            full_name: a.full_name || "ورزشکار",
+          }));
+          setAdminAthletes(athleteList);
           if (athleteList.length > 0) {
             setSelectedAdminAthleteId((prev) => prev || athleteList[0].id);
           }
-          for (const a of athleteList) {
-            nameMap[a.id] = a.full_name;
-            phoneMap[a.id] =
-              (a.parent_id && parentPhoneMap[a.parent_id]) ||
-              normalizeIranPhoneForSms(a.phone) ||
-              null;
-          }
         }
-
-        const enrichedPayments: PaymentRow[] =
-          !payRes.error && payRes.data
-            ? (payRes.data as PaymentRow[]).map((item) => ({
-                ...item,
-                athlete_name: nameMap[item.athlete_id] || "ورزشکار",
-                contact_phone:
-                  (item.parent_id && parentPhoneMap[item.parent_id]) ||
-                  phoneMap[item.athlete_id] ||
-                  null,
-              }))
-            : [];
-
-        const verifiedKeys = new Set(
-          enrichedPayments
-            .filter((p) => p.status === "verified" || p.status === "approved")
-            .map((p) => `${p.athlete_id}::${p.class_id ?? ""}`)
-        );
-
-        const directEnrollmentPayments: PaymentRow[] =
-          !enrPaidRes.error && enrPaidRes.data
-            ? (enrPaidRes.data as DirectEnrollmentPaymentRow[])
-                .filter(
-                  (e) =>
-                    e.enrollment_status !== "cancelled" &&
-                    Number(e.paid_amount || 0) > 0 &&
-                    !verifiedKeys.has(`${e.athlete_id}::${e.class_id ?? ""}`)
-                )
-                .map((e) => ({
-                  id: `enr_${e.id}`,
-                  athlete_id: e.athlete_id,
-                  parent_id: null,
-                  class_id: e.class_id,
-                  amount: Number(e.paid_amount || 0),
-                  payment_method: "direct",
-                  tracking_code: "ثبت مستقیم در پرونده",
-                  receipt_url: null,
-                  status: "verified",
-                  created_at:
-                    e.updated_at || e.enrolled_at || new Date().toISOString(),
-                  athlete_name: nameMap[e.athlete_id] || "ورزشکار",
-                  contact_phone: phoneMap[e.athlete_id] || null,
-                }))
-            : [];
-
-        const mergedPayments = [
-          ...enrichedPayments,
-          ...directEnrollmentPayments,
-        ].sort(
-          (a, b) =>
-            new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-        );
-
-        setAllPayments(mergedPayments);
       } else if (session.role === "coach" || session.role === "instructor") {
         const { data: myClasses, error: clsErr } = await supabase
           .from("classes")
@@ -586,99 +403,6 @@ export default function DashboardPage() {
     }
   }
 
-  async function refreshFinanceAndPayments() {
-    if (!user) return;
-    await loadRoleData(user);
-  }
-
-  async function handleVerifyPayment(payment: PaymentRow) {
-    setStatusMsg(null);
-    const { error } = await supabase
-      .from("tuition_payments")
-      .update({
-        status: "verified",
-        verified_at: new Date().toISOString(),
-      })
-      .eq("id", payment.id);
-
-    if (error) {
-      setStatusMsg("خطا در تأیید پرداخت: " + error.message);
-    } else {
-      setStatusMsg(
-        `پرداخت ${Number(payment.amount).toLocaleString("fa-IR")} تومان برای «${
-          payment.athlete_name || "ورزشکار"
-        }» تأیید شد.`
-      );
-      await refreshFinanceAndPayments();
-    }
-  }
-
-  async function handleRejectPayment(payment: PaymentRow) {
-    const ok = window.confirm(
-      `آیا از رد پرداخت ${Number(payment.amount).toLocaleString(
-        "fa-IR"
-      )} تومان برای «${payment.athlete_name || "ورزشکار"}» مطمئن هستید؟`
-    );
-    if (!ok) return;
-
-    setStatusMsg(null);
-    const { error } = await supabase
-      .from("tuition_payments")
-      .update({ status: "rejected" })
-      .eq("id", payment.id);
-
-    if (error) {
-      setStatusMsg("خطا در رد پرداخت: " + error.message);
-    } else {
-      setStatusMsg("پرداخت مورد نظر رد شد.");
-      await refreshFinanceAndPayments();
-    }
-  }
-
-  async function handleUpdatePlacementStatus(
-    id: string,
-    newStatus: "contacted" | "completed"
-  ) {
-    setStatusMsg(null);
-    const { error } = await supabase
-      .from("placement_requests")
-      .update({ status: newStatus })
-      .eq("id", id);
-
-    if (error) {
-      setStatusMsg("خطا در تغییر وضعیت درخواست: " + error.message);
-    } else {
-      setPlacements((prev) =>
-        prev.map((p) => (p.id === id ? { ...p, status: newStatus } : p))
-      );
-      setStatusMsg(
-        newStatus === "contacted"
-          ? "وضعیت درخواست به «تماس گرفته شد» تغییر یافت."
-          : "وضعیت درخواست به «انجام شد» تغییر یافت."
-      );
-    }
-  }
-
-  async function handleDeletePlacement(id: string, name: string) {
-    const ok = window.confirm(
-      `آیا از حذف درخواست تعیین سطح «${name}» مطمئن هستید؟`
-    );
-    if (!ok) return;
-
-    setStatusMsg(null);
-    const { error } = await supabase
-      .from("placement_requests")
-      .delete()
-      .eq("id", id);
-
-    if (error) {
-      setStatusMsg("خطا در حذف درخواست: " + error.message);
-    } else {
-      setPlacements((prev) => prev.filter((p) => p.id !== id));
-      setStatusMsg(`درخواست «${name}» با موفقیت حذف شد.`);
-    }
-  }
-
   async function handleSelfAvatarChange(
     e: React.ChangeEvent<HTMLInputElement>
   ) {
@@ -704,31 +428,6 @@ export default function DashboardPage() {
     localStorage.removeItem("kasra_user");
     router.push("/login");
   }
-
-  const paymentCounts = useMemo(() => {
-    let pending = 0;
-    let verified = 0;
-    let verifiedSum = 0;
-    let rejected = 0;
-    for (const p of allPayments) {
-      if (p.status === "pending") pending += 1;
-      else if (p.status === "verified" || p.status === "approved") {
-        verified += 1;
-        verifiedSum += Number(p.amount || 0);
-      } else if (p.status === "rejected") rejected += 1;
-    }
-    return { pending, verified, verifiedSum, rejected };
-  }, [allPayments]);
-
-  const filteredPayments = useMemo(() => {
-    if (paymentFilter === "all") return allPayments;
-    if (paymentFilter === "verified") {
-      return allPayments.filter(
-        (p) => p.status === "verified" || p.status === "approved"
-      );
-    }
-    return allPayments.filter((p) => p.status === paymentFilter);
-  }, [allPayments, paymentFilter]);
 
   const coachClassIdMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -1088,305 +787,9 @@ export default function DashboardPage() {
             </section>
 
             <AdminInsuranceAlert />
-            <TuitionDebtorsList />
 
-            {/* تمام پرداخت‌ها و رسیدهای شهریه با فیلتر وضعیت */}
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                  <CreditCard className="h-4 w-4 text-emerald-700" />
-                  <span>پرداخت‌ها و رسیدهای شهریه</span>
-                </h2>
-                <span className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
-                  جمع تأییدشده:{" "}
-                  {paymentCounts.verifiedSum.toLocaleString("fa-IR")} تومان
-                </span>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    {
-                      key: "all",
-                      label: `همه (${allPayments.length.toLocaleString("fa-IR")})`,
-                    },
-                    {
-                      key: "pending",
-                      label: `در انتظار (${paymentCounts.pending.toLocaleString("fa-IR")})`,
-                    },
-                    {
-                      key: "verified",
-                      label: `تأییدشده (${paymentCounts.verified.toLocaleString("fa-IR")})`,
-                    },
-                    {
-                      key: "rejected",
-                      label: `ردشده (${paymentCounts.rejected.toLocaleString("fa-IR")})`,
-                    },
-                  ] as const
-                ).map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    onClick={() => setPaymentFilter(t.key)}
-                    className={`rounded-xl px-3 py-1.5 text-[11px] font-bold transition ${
-                      paymentFilter === t.key
-                        ? "bg-slate-900 text-amber-300"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-
-              {filteredPayments.length === 0 ? (
-                <p className="text-xs text-slate-500">
-                  در این فیلتر رکورد پرداختی ثبت نشده است.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {filteredPayments.map((pay) => {
-                    const isPending = pay.status === "pending";
-                    const isVerified =
-                      pay.status === "verified" || pay.status === "approved";
-
-                    return (
-                      <div
-                        key={pay.id}
-                        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl p-3 text-xs border ${
-                          isVerified
-                            ? "bg-emerald-50/60 border-emerald-200"
-                            : isPending
-                            ? "bg-amber-50/60 border-amber-200"
-                            : "bg-rose-50/50 border-rose-200"
-                        }`}
-                      >
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-black text-slate-900">
-                              {pay.athlete_name || "ورزشکار"}
-                            </span>
-                            <span className="rounded-md bg-slate-900 text-amber-300 px-2 py-0.5 text-[11px] font-bold">
-                              {Number(pay.amount).toLocaleString("fa-IR")} تومان
-                            </span>
-                            <span
-                              className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                                isVerified
-                                  ? "bg-emerald-600 text-white"
-                                  : isPending
-                                  ? "bg-amber-200 text-amber-950"
-                                  : "bg-rose-200 text-rose-900"
-                              }`}
-                            >
-                              {isVerified
-                                ? "تأییدشده"
-                                : isPending
-                                ? "در انتظار تأیید"
-                                : "ردشده"}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
-                            {pay.tracking_code && (
-                              <span>
-                                کد پیگیری: <strong>{pay.tracking_code}</strong>
-                              </span>
-                            )}
-                            {pay.receipt_url && (
-                              <a
-                                href={
-                                  resolveMediaUrl(pay.receipt_url) ||
-                                  pay.receipt_url
-                                }
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 font-bold text-rose-800 hover:underline"
-                              >
-                                <ExternalLink className="h-3 w-3" />
-                                مشاهده رسید
-                              </a>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                          <TuitionReminderButtons
-                            athleteName={pay.athlete_name || "ورزشکار"}
-                            phone={pay.contact_phone}
-                            remainingAmount={
-                              isPending ? Number(pay.amount || 0) : undefined
-                            }
-                          />
-                          {isPending && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleVerifyPayment(pay)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white transition"
-                              >
-                                <Check className="h-3.5 w-3.5" />
-                                <span>تأیید پرداخت</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleRejectPayment(pay)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-rose-100 hover:bg-rose-200 px-2.5 py-1.5 text-[11px] font-bold text-rose-800 transition"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                                <span>رد</span>
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            {/* وضعیت ظرفیت و مالی کلاس‌ها */}
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                  <Wallet className="h-4 w-4 text-rose-800" />
-                  وضعیت ظرفیت و مالی کلاس‌ها (زنده از دیتابیس)
-                </h2>
-                <Link
-                  href="/dashboard/classes"
-                  className="text-xs font-bold text-rose-800 hover:underline"
-                >
-                  ویرایش کلاس‌ها
-                </Link>
-              </div>
-              {classSummary.length === 0 ? (
-                <p className="text-xs text-slate-500">
-                  داده‌ای یافت نشد. مطمئن شوید ویوی مالی در Supabase ایجاد شده
-                  است.
-                </p>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  {classSummary.map((c) => (
-                    <div
-                      key={c.class_id}
-                      className="rounded-xl bg-slate-50 p-3 border border-slate-100"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-bold text-slate-900">
-                          {c.class_title}
-                        </span>
-                        <span className="rounded-lg bg-slate-900/10 px-2 py-0.5 text-xs font-bold text-slate-900">
-                          {c.enrolled_count} / {c.capacity} نفر
-                        </span>
-                      </div>
-                      <div className="mt-2 flex justify-between text-[11px] text-slate-600">
-                        <span>
-                          دریافتی:{" "}
-                          <strong className="text-emerald-700">
-                            {Number(c.total_collected_tuition).toLocaleString(
-                              "fa-IR"
-                            )}
-                          </strong>
-                        </span>
-                        <span>
-                          مانده:{" "}
-                          <strong className="text-rose-800">
-                            {Number(c.total_outstanding_tuition).toLocaleString(
-                              "fa-IR"
-                            )}
-                          </strong>
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            {/* درخواست‌های تعیین سطح */}
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200">
-              <h2 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                <Users className="h-4 w-4 text-amber-600" />
-                درخواست‌های تعیین سطح ({placements.length} مورد)
-              </h2>
-              {placements.length === 0 ? (
-                <p className="text-xs text-slate-500">
-                  هنوز درخواستی از صفحه اول ثبت نشده است.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {placements.map((p) => {
-                    const st = formatPlacementStatus(p.status);
-                    const cleanPhone = normalizeIranPhoneForSms(p.parent_phone);
-                    return (
-                      <div
-                        key={p.id}
-                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-amber-50/60 p-3 text-xs border border-amber-200/60"
-                      >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-slate-800">
-                              {p.applicant_name}{" "}
-                              {p.age ? "(" + p.age + " ساله)" : ""}
-                            </span>
-                            <span
-                              className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${st.cls}`}
-                            >
-                              {st.label}
-                            </span>
-                          </div>
-                          <a
-                            href={`tel:${cleanPhone || p.parent_phone}`}
-                            dir="ltr"
-                            className="mt-1 inline-block text-slate-600 hover:text-rose-800 font-medium"
-                          >
-                            {cleanPhone || p.parent_phone}
-                          </a>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {p.status !== "contacted" && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleUpdatePlacementStatus(p.id, "contacted")
-                              }
-                              className="inline-flex items-center gap-1 rounded-lg bg-sky-100 hover:bg-sky-200 px-2.5 py-1.5 text-[11px] font-bold text-sky-900 transition"
-                            >
-                              <PhoneCall className="h-3.5 w-3.5" />
-                              <span>تماس گرفته شد</span>
-                            </button>
-                          )}
-                          {p.status !== "completed" && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleUpdatePlacementStatus(p.id, "completed")
-                              }
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 px-2.5 py-1.5 text-[11px] font-bold text-emerald-900 transition"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                              <span>انجام شد</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleDeletePlacement(p.id, p.applicant_name)
-                            }
-                            title="حذف درخواست"
-                            className="inline-flex items-center gap-1 rounded-lg bg-rose-100 hover:bg-rose-200 px-2.5 py-1.5 text-[11px] font-bold text-rose-800 transition"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span>حذف</span>
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
+            {/* آکاردئون‌های سریع و جمع‌شونده: بدهکاران، رسیدها، ظرفیت کلاس‌ها و تعیین سطح */}
+            <AdminOperationsAccordions actorProfileId={user.id} />
 
             {adminReportAthlete && (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm print:static print:bg-white print:p-0 print:block">
@@ -1596,13 +999,16 @@ export default function DashboardPage() {
                     </div>
                   </div>
 
-                  {/* باکس کشویی شهریه و بیمه ورزشی */}
+                  {/* باکس شهریه و ارسال رسید اجباری */}
                   <ParentTuitionPaymentBox
                     athleteId={child.athlete_id}
-                    parentId={user.id}
-                    remainingTuition={child.remaining_tuition}
-                    tuitionAmount={child.tuition_amount}
-                    paymentStatus={child.payment_status}
+                    actorProfileId={user.id}
+                    athleteName={child.athlete_name}
+                    outstandingAmount={
+                      child.remaining_tuition !== null
+                        ? Number(child.remaining_tuition)
+                        : undefined
+                    }
                     onSuccess={() => void loadRoleData(user)}
                   />
 
