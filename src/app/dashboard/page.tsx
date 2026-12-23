@@ -44,6 +44,7 @@ import {
   FileText,
   CalendarDays,
   Dumbbell,
+  Lock,
 } from "lucide-react";
 
 type UserSession = {
@@ -54,6 +55,9 @@ type UserSession = {
   username?: string;
   avatar_url?: string | null;
   is_demo?: boolean;
+  panel_access_restricted?: boolean;
+  panel_restriction_category?: string | null;
+  panel_restriction_reason?: string | null;
 };
 
 type BriefingRow = {
@@ -80,7 +84,23 @@ type ParentChildRow = {
   tuition_amount?: number | null;
   discount_amount?: number | null;
   paid_amount?: number | null;
+  panel_access_restricted?: boolean;
+  panel_restriction_category?: string | null;
+  panel_restriction_reason?: string | null;
 };
+
+function getRestrictionCategoryLabel(category?: string | null): string {
+  switch (category) {
+    case "unpaid_tuition":
+      return "عدم تسویه حساب شهریه";
+    case "insurance_docs":
+      return "نقص بیمه یا مدارک";
+    case "disciplinary_admin":
+      return "محدودیت اداری";
+    default:
+      return "محدودیت دسترسی";
+  }
+}
 
 function formatPaymentStatus(
   status: string | null,
@@ -229,25 +249,34 @@ export default function DashboardPage() {
 
   async function loadRoleData(session: UserSession) {
     try {
+      let activeSession = session;
       if (session.id && !session.is_demo) {
         const { data: selfProfile, error: selfErr } = await supabase
           .from("profiles")
-          .select("avatar_url")
+          .select(
+            "avatar_url, panel_access_restricted, panel_restriction_category, panel_restriction_reason"
+          )
           .eq("id", session.id)
           .maybeSingle();
 
-        if (!selfErr && selfProfile?.avatar_url) {
-          const updatedSession = {
+        if (!selfErr && selfProfile) {
+          activeSession = {
             ...session,
-            avatar_url: selfProfile.avatar_url,
+            avatar_url: selfProfile.avatar_url ?? session.avatar_url,
+            panel_access_restricted: Boolean(
+              selfProfile.panel_access_restricted
+            ),
+            panel_restriction_category:
+              selfProfile.panel_restriction_category ?? null,
+            panel_restriction_reason:
+              selfProfile.panel_restriction_reason ?? null,
           };
-          setUser(updatedSession);
-          localStorage.setItem("kasra_user", JSON.stringify(updatedSession));
+          setUser(activeSession);
+          localStorage.setItem("kasra_user", JSON.stringify(activeSession));
         }
       }
 
-      if (session.role === "admin" || session.role === "manager") {
-        // فقط لیست سبک ورزشکاران برای گزارش ۳۶۰ درجه؛ بخش‌های مالی/تعیین‌سطح به‌صورت Lazy در AdminOperationsAccordions لود می‌شوند
+      if (activeSession.role === "admin" || activeSession.role === "manager") {
         const { data: athData, error: athErr } = await supabase
           .from("profiles")
           .select("id, full_name")
@@ -266,11 +295,16 @@ export default function DashboardPage() {
             setSelectedAdminAthleteId((prev) => prev || athleteList[0].id);
           }
         }
-      } else if (session.role === "coach" || session.role === "instructor") {
+      } else if (
+        activeSession.role === "coach" ||
+        activeSession.role === "instructor"
+      ) {
         const { data: myClasses, error: clsErr } = await supabase
           .from("classes")
           .select("id, class_code, title")
-          .or(`coach_id.eq.${session.id},assistant_coach_id.eq.${session.id}`);
+          .or(
+            `coach_id.eq.${activeSession.id},assistant_coach_id.eq.${activeSession.id}`
+          );
 
         const allowedClasses =
           !clsErr && myClasses ? (myClasses as CoachClassItem[]) : [];
@@ -310,21 +344,31 @@ export default function DashboardPage() {
           }
           setAvatarsById(map);
         }
-      } else if (session.role === "parent") {
+      } else if (activeSession.role === "parent") {
         const [viewRes, childrenRes] = await Promise.all([
           supabase
             .from("parent_athlete_dashboard_view")
             .select("*")
-            .eq("parent_id", session.id),
+            .eq("parent_id", activeSession.id),
           supabase
             .from("profiles")
-            .select("id, full_name, avatar_url")
-            .eq("parent_id", session.id)
+            .select(
+              "id, full_name, avatar_url, panel_access_restricted, panel_restriction_category, panel_restriction_reason"
+            )
+            .eq("parent_id", activeSession.id)
             .eq("is_active", true)
             .order("full_name", { ascending: true }),
         ]);
 
         const avatarMap: Record<string, string | null> = {};
+        const restrictionMap = new Map<
+          string,
+          {
+            restricted: boolean;
+            category: string | null;
+            reason: string | null;
+          }
+        >();
         const merged = new Map<string, ParentChildRow>();
 
         if (!childrenRes.error && childrenRes.data) {
@@ -332,8 +376,16 @@ export default function DashboardPage() {
             id: string;
             full_name: string;
             avatar_url: string | null;
+            panel_access_restricted?: boolean | null;
+            panel_restriction_category?: string | null;
+            panel_restriction_reason?: string | null;
           }[]) {
             avatarMap[child.id] = child.avatar_url;
+            restrictionMap.set(child.id, {
+              restricted: Boolean(child.panel_access_restricted),
+              category: child.panel_restriction_category ?? null,
+              reason: child.panel_restriction_reason ?? null,
+            });
             merged.set(child.id, {
               athlete_id: child.id,
               athlete_name: child.full_name,
@@ -346,23 +398,38 @@ export default function DashboardPage() {
               last_attendance_status: null,
               total_xp: 0,
               tuition_amount: null,
+              panel_access_restricted: Boolean(child.panel_access_restricted),
+              panel_restriction_category:
+                child.panel_restriction_category ?? null,
+              panel_restriction_reason: child.panel_restriction_reason ?? null,
             });
           }
         }
 
         if (!viewRes.error && viewRes.data) {
           for (const row of viewRes.data as ParentChildRow[]) {
-            merged.set(row.athlete_id, row);
+            const rest = restrictionMap.get(row.athlete_id);
+            merged.set(row.athlete_id, {
+              ...row,
+              panel_access_restricted: rest?.restricted ?? false,
+              panel_restriction_category: rest?.category ?? null,
+              panel_restriction_reason: rest?.reason ?? null,
+            });
           }
         }
 
         setAvatarsById(avatarMap);
         setParentChildren(Array.from(merged.values()));
-      } else if (session.role === "athlete") {
+      } else if (activeSession.role === "athlete") {
+        if (activeSession.panel_access_restricted) {
+          setWeeklyDrillsCount(0);
+          return;
+        }
+
         const { data: enr } = await supabase
           .from("enrollments")
           .select("classes(class_code, level_id)")
-          .eq("athlete_id", session.id)
+          .eq("athlete_id", activeSession.id)
           .eq("enrollment_status", "active")
           .order("enrolled_at", { ascending: false })
           .limit(1)
@@ -627,7 +694,6 @@ export default function DashboardPage() {
               </Link>
             </section>
 
-            {/* مدیریت تکالیف خانگی + تخصیص هدفمند */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -657,7 +723,6 @@ export default function DashboardPage() {
               )}
             </section>
 
-            {/* مدیریت حق‌الزحمه مربیان */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -682,7 +747,6 @@ export default function DashboardPage() {
               )}
             </section>
 
-            {/* مدیریت فعال و غیرفعال کردن ترم‌ها */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -704,7 +768,6 @@ export default function DashboardPage() {
               {showTermsManager && <AdminTermsManager />}
             </section>
 
-            {/* مدیریت تصاویر و تنظیمات صفحه اصلی */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -726,7 +789,6 @@ export default function DashboardPage() {
               {showSiteAssets && <AdminSiteAssetsManager />}
             </section>
 
-            {/* کنترل ماژول‌های پروفایل استاندارد بازیکن */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -748,7 +810,6 @@ export default function DashboardPage() {
               {showProfileModules && <AdminProfileModulesControl />}
             </section>
 
-            {/* گزارش جامع ۳۶۰ درجه ورزشکاران برای مدیر */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
               <div className="flex items-center gap-2">
                 <FileText className="h-4 w-4 text-rose-800" />
@@ -796,8 +857,6 @@ export default function DashboardPage() {
             </section>
 
             <AdminInsuranceAlert />
-
-            {/* آکاردئون‌های سریع و جمع‌شونده: بدهکاران، رسیدها، ظرفیت کلاس‌ها و تعیین سطح */}
             <AdminOperationsAccordions actorProfileId={user.id} />
 
             {adminReportAthlete && (
@@ -948,128 +1007,153 @@ export default function DashboardPage() {
                 </p>
               </div>
             ) : (
-              parentChildren.map((child) => (
-                <div key={child.athlete_id} className="space-y-3">
-                  <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                      <div className="flex items-center gap-3">
-                        <UserAvatar
-                          name={child.athlete_name}
-                          avatarUrl={avatarsById[child.athlete_id]}
-                          size="md"
+              parentChildren.map((child) => {
+                const isChildRestricted = Boolean(child.panel_access_restricted);
+                return (
+                  <div key={child.athlete_id} className="space-y-3">
+                    <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                        <div className="flex items-center gap-3">
+                          <UserAvatar
+                            name={child.athlete_name}
+                            avatarUrl={avatarsById[child.athlete_id]}
+                            size="md"
+                          />
+                          <div>
+                            <div className="text-base font-extrabold text-slate-900">
+                              {child.athlete_name}
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              {child.level_title ||
+                                (child.current_level_id
+                                  ? "سطح " + child.current_level_id
+                                  : "در انتظار سطح‌بندی")}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="rounded-xl bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">
+                          {(child.total_xp ?? 0) + " XP"}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div className="rounded-xl bg-slate-50 p-2.5">
+                          <div className="text-[10px] text-slate-500">
+                            کلاس فعلی
+                          </div>
+                          <div className="font-bold text-slate-800 mt-0.5">
+                            {child.class_title || "هنوز کلاس‌بندی نشده"}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 p-2.5">
+                          <div className="text-[10px] text-slate-500">
+                            آخرین حضور و غیاب
+                          </div>
+                          <div className="font-bold text-slate-800 mt-0.5">
+                            {formatAttendanceStatus(child.last_attendance_status)}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 p-2.5">
+                          <div className="text-[10px] text-slate-500">
+                            وضعیت شهریه
+                          </div>
+                          <div className="font-bold text-slate-800 mt-0.5">
+                            {formatPaymentStatus(
+                              child.payment_status,
+                              child.tuition_amount
+                            )}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 p-2.5">
+                          <div className="text-[10px] text-slate-500">
+                            مانده شهریه
+                          </div>
+                          <div className="font-bold text-rose-800 mt-0.5">
+                            {child.tuition_amount !== undefined &&
+                            child.tuition_amount !== null &&
+                            Number(child.tuition_amount) <= 0
+                              ? "—"
+                              : child.remaining_tuition !== null
+                              ? Number(child.remaining_tuition).toLocaleString(
+                                  "fa-IR"
+                                ) + " تومان"
+                              : "—"}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {isChildRestricted && (
+                      <div className="rounded-2xl border border-rose-300 bg-rose-50 p-4 text-rose-950 shadow-sm space-y-1.5">
+                        <div className="flex items-center gap-2 text-sm font-black">
+                          <Lock className="h-4 w-4 text-rose-700 shrink-0" />
+                          <span>
+                            دسترسی به اطلاعات پرونده {child.athlete_name} محدود
+                            شده است (
+                            {getRestrictionCategoryLabel(
+                              child.panel_restriction_category
+                            )}
+                            )
+                          </span>
+                        </div>
+                        <p className="text-xs leading-6 text-rose-900">
+                          {child.panel_restriction_reason ||
+                            "برای رفع محدودیت و مشاهده کارنامه، بیمه و گزارش‌ها، لطفاً نسبت به تسویه یا هماهنگی با مدیریت آکادمی اقدام کنید."}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* باکس شهریه و ارسال رسید همواره باز می‌ماند تا امکان رفع محدودیت وجود داشته باشد */}
+                    <ParentTuitionPaymentBox
+                      athleteId={child.athlete_id}
+                      actorProfileId={user.id}
+                      athleteName={child.athlete_name}
+                      outstandingAmount={
+                        child.remaining_tuition !== null
+                          ? Number(child.remaining_tuition)
+                          : undefined
+                      }
+                      onSuccess={() => void loadRoleData(user)}
+                    />
+
+                    {!isChildRestricted && (
+                      <>
+                        <AthleteInsuranceCard
+                          athleteId={child.athlete_id}
+                          title={`کارت بیمه ورزشی — ${child.athlete_name}`}
                         />
-                        <div>
-                          <div className="text-base font-extrabold text-slate-900">
-                            {child.athlete_name}
-                          </div>
-                          <div className="text-[11px] text-slate-500 mt-0.5">
-                            {child.level_title ||
-                              (child.current_level_id
-                                ? "سطح " + child.current_level_id
-                                : "در انتظار سطح‌بندی")}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="rounded-xl bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">
-                        {(child.total_xp ?? 0) + " XP"}
-                      </span>
-                    </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="rounded-xl bg-slate-50 p-2.5">
-                        <div className="text-[10px] text-slate-500">
-                          کلاس فعلی
-                        </div>
-                        <div className="font-bold text-slate-800 mt-0.5">
-                          {child.class_title || "هنوز کلاس‌بندی نشده"}
-                        </div>
-                      </div>
-                      <div className="rounded-xl bg-slate-50 p-2.5">
-                        <div className="text-[10px] text-slate-500">
-                          آخرین حضور و غیاب
-                        </div>
-                        <div className="font-bold text-slate-800 mt-0.5">
-                          {formatAttendanceStatus(child.last_attendance_status)}
-                        </div>
-                      </div>
-                      <div className="rounded-xl bg-slate-50 p-2.5">
-                        <div className="text-[10px] text-slate-500">
-                          وضعیت شهریه
-                        </div>
-                        <div className="font-bold text-slate-800 mt-0.5">
-                          {formatPaymentStatus(
-                            child.payment_status,
-                            child.tuition_amount
-                          )}
-                        </div>
-                      </div>
-                      <div className="rounded-xl bg-slate-50 p-2.5">
-                        <div className="text-[10px] text-slate-500">
-                          مانده شهریه
-                        </div>
-                        <div className="font-bold text-rose-800 mt-0.5">
-                          {child.tuition_amount !== undefined &&
-                          child.tuition_amount !== null &&
-                          Number(child.tuition_amount) <= 0
-                            ? "—"
-                            : child.remaining_tuition !== null
-                            ? Number(child.remaining_tuition).toLocaleString(
-                                "fa-IR"
-                              ) + " تومان"
-                            : "—"}
-                        </div>
-                      </div>
-                    </div>
+                        <AthleteAdvancedProfile
+                          athleteId={child.athlete_id}
+                          viewerRole="parent"
+                          actorProfileId={user.id}
+                        />
+
+                        <AthleteReportCard
+                          athleteId={child.athlete_id}
+                          athleteName={child.athlete_name}
+                          classCode={child.class_code}
+                          levelTitle={child.level_title}
+                          viewerRole="parent"
+                          isAthleteView={false}
+                          topSlot={
+                            <WeeklyHomeDrillsBox
+                              athleteId={child.athlete_id}
+                              actorProfileId={user.id}
+                              canSubmit={false}
+                            />
+                          }
+                        />
+
+                        <AthleteReport360
+                          athleteId={child.athlete_id}
+                          athleteName={child.athlete_name}
+                        />
+                      </>
+                    )}
                   </div>
-
-                  {/* باکس شهریه و ارسال رسید اجباری */}
-                  <ParentTuitionPaymentBox
-                    athleteId={child.athlete_id}
-                    actorProfileId={user.id}
-                    athleteName={child.athlete_name}
-                    outstandingAmount={
-                      child.remaining_tuition !== null
-                        ? Number(child.remaining_tuition)
-                        : undefined
-                    }
-                    onSuccess={() => void loadRoleData(user)}
-                  />
-
-                  <AthleteInsuranceCard
-                    athleteId={child.athlete_id}
-                    title={`کارت بیمه ورزشی — ${child.athlete_name}`}
-                  />
-
-                  {/* ویرایش اطلاعات عمومی توسط والدین (موارد فنی فقط‌خواندنی) */}
-                  <AthleteAdvancedProfile
-                    athleteId={child.athlete_id}
-                    viewerRole="parent"
-                    actorProfileId={user.id}
-                  />
-
-                  {/* کارت ترکیبی عضویت+XP + باکس هفتگی تکالیف + کارنامه */}
-                  <AthleteReportCard
-                    athleteId={child.athlete_id}
-                    athleteName={child.athlete_name}
-                    classCode={child.class_code}
-                    levelTitle={child.level_title}
-                    viewerRole="parent"
-                    isAthleteView={false}
-                    topSlot={
-                      <WeeklyHomeDrillsBox
-                        athleteId={child.athlete_id}
-                        actorProfileId={user.id}
-                        canSubmit={false}
-                      />
-                    }
-                  />
-
-                  <AthleteReport360
-                    athleteId={child.athlete_id}
-                    athleteName={child.athlete_name}
-                  />
-                </div>
-              ))
+                );
+              })
             )}
           </section>
         )}
@@ -1077,103 +1161,122 @@ export default function DashboardPage() {
         {/* نمای ورزشکار */}
         {user.role === "athlete" && (
           <div className="space-y-4">
-            <AthleteReportCard
-              athleteId={user.id}
-              athleteName={user.full_name}
-              classCode={athleteMeta.classCode}
-              levelTitle={athleteMeta.levelTitle}
-              isAthleteView={true}
-              viewerRole="athlete"
-              topSlot={
-                <div className="space-y-4">
-                  <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setShowWeeklyDrills((prev) => !prev)}
-                      aria-expanded={showWeeklyDrills}
-                      className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="h-9 w-9 rounded-xl bg-amber-500/15 text-amber-800 flex items-center justify-center shrink-0">
-                          <Dumbbell className="h-4 w-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <h2 className="text-sm font-extrabold text-slate-900 truncate">
-                              برنامه هفتگی تمرینات در خانه
-                            </h2>
-                            <span className="rounded-full bg-amber-100 text-amber-900 px-2.5 py-0.5 text-[11px] font-black shrink-0">
-                              {weeklyDrillsCount.toLocaleString("fa-IR")}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-500 truncate">
-                            برای مشاهده یا ارسال تمرین‌ها، باز کنید
-                          </p>
-                        </div>
-                      </div>
-
-                      <ChevronDown
-                        className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
-                          showWeeklyDrills ? "rotate-180" : ""
-                        }`}
-                      />
-                    </button>
-
-                    {showWeeklyDrills && (
-                      <div className="border-t border-slate-100 p-3 sm:p-4">
-                        <WeeklyHomeDrillsBox
-                          athleteId={user.id}
-                          actorProfileId={user.id}
-                          canSubmit={true}
-                        />
-                      </div>
+            {user.panel_access_restricted ? (
+              <section className="rounded-2xl border border-rose-300 bg-rose-50 p-5 text-rose-950 shadow-sm space-y-2">
+                <div className="flex items-center gap-2 text-base font-black">
+                  <Lock className="h-5 w-5 text-rose-700 shrink-0" />
+                  <span>
+                    دسترسی به اطلاعات پنل شما محدود شده است (
+                    {getRestrictionCategoryLabel(
+                      user.panel_restriction_category
                     )}
-                  </section>
-
-                  <AthleteInsuranceCard athleteId={user.id} />
-
-                  <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-                    <button
-                      type="button"
-                      onClick={() => setShowCurriculum((prev) => !prev)}
-                      aria-expanded={showCurriculum}
-                      className="w-full flex items-center justify-between gap-3 text-right"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="h-9 w-9 rounded-xl bg-rose-950/10 text-rose-900 flex items-center justify-center shrink-0">
-                          <BookOpen className="h-4 w-4" />
+                    )
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm leading-6 text-rose-900">
+                  {user.panel_restriction_reason ||
+                    "برای رفع محدودیت و مشاهده کارنامه، سرفصل‌ها و تمرینات، لطفاً با مدیریت آکادمی تماس بگیرید."}
+                </p>
+              </section>
+            ) : (
+              <AthleteReportCard
+                athleteId={user.id}
+                athleteName={user.full_name}
+                classCode={athleteMeta.classCode}
+                levelTitle={athleteMeta.levelTitle}
+                isAthleteView={true}
+                viewerRole="athlete"
+                topSlot={
+                  <div className="space-y-4">
+                    <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setShowWeeklyDrills((prev) => !prev)}
+                        aria-expanded={showWeeklyDrills}
+                        className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="h-9 w-9 rounded-xl bg-amber-500/15 text-amber-800 flex items-center justify-center shrink-0">
+                            <Dumbbell className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <h2 className="text-sm font-extrabold text-slate-900 truncate">
+                                برنامه هفتگی تمرینات در خانه
+                              </h2>
+                              <span className="rounded-full bg-amber-100 text-amber-900 px-2.5 py-0.5 text-[11px] font-black shrink-0">
+                                {weeklyDrillsCount.toLocaleString("fa-IR")}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              برای مشاهده یا ارسال تمرین‌ها، باز کنید
+                            </p>
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <h2 className="text-sm font-extrabold text-slate-900 truncate">
-                            سرفصل‌های آموزشی و آزمون‌های ترم
-                          </h2>
-                          <p className="text-[11px] text-slate-500 truncate">
-                            برای مشاهده سرفصل‌ها و شرکت در آزمون، باز کنید
-                          </p>
-                        </div>
-                      </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">
-                          {showCurriculum ? "بستن" : "باز کردن"}
-                        </span>
                         <ChevronDown
-                          className={`h-4 w-4 text-slate-500 transition-transform duration-200 ${
-                            showCurriculum ? "rotate-180" : ""
+                          className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
+                            showWeeklyDrills ? "rotate-180" : ""
                           }`}
                         />
-                      </div>
-                    </button>
+                      </button>
 
-                    {showCurriculum && (
-                      <div className="border-t border-slate-100 pt-3">
-                        <AthleteCurriculumView athleteId={user.id} />
-                      </div>
-                    )}
-                  </section>
-                </div>
-              }
-            />
+                      {showWeeklyDrills && (
+                        <div className="border-t border-slate-100 p-3 sm:p-4">
+                          <WeeklyHomeDrillsBox
+                            athleteId={user.id}
+                            actorProfileId={user.id}
+                            canSubmit={true}
+                          />
+                        </div>
+                      )}
+                    </section>
+
+                    <AthleteInsuranceCard athleteId={user.id} />
+
+                    <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+                      <button
+                        type="button"
+                        onClick={() => setShowCurriculum((prev) => !prev)}
+                        aria-expanded={showCurriculum}
+                        className="w-full flex items-center justify-between gap-3 text-right"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="h-9 w-9 rounded-xl bg-rose-950/10 text-rose-900 flex items-center justify-center shrink-0">
+                            <BookOpen className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <h2 className="text-sm font-extrabold text-slate-900 truncate">
+                              سرفصل‌های آموزشی و آزمون‌های ترم
+                            </h2>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              برای مشاهده سرفصل‌ها و شرکت در آزمون، باز کنید
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">
+                            {showCurriculum ? "بستن" : "باز کردن"}
+                          </span>
+                          <ChevronDown
+                            className={`h-4 w-4 text-slate-500 transition-transform duration-200 ${
+                              showCurriculum ? "rotate-180" : ""
+                            }`}
+                          />
+                        </div>
+                      </button>
+
+                      {showCurriculum && (
+                        <div className="border-t border-slate-100 pt-3">
+                          <AthleteCurriculumView athleteId={user.id} />
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                }
+              />
+            )}
           </div>
         )}
 
