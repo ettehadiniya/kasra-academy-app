@@ -8,6 +8,7 @@ import { uploadProfileAvatar } from "@/lib/avatar";
 import { resolveMediaUrl } from "@/lib/media";
 import AdminOperationsAccordions from "@/components/AdminOperationsAccordions";
 import AdminDiscountCodesManager from "@/components/AdminDiscountCodesManager";
+import AdminInstallmentManager from "@/components/AdminInstallmentManager";
 import CoachCourtPanel, { CoachClassItem } from "@/components/CoachCourtPanel";
 import CoachHomeDrillQuickBar from "@/components/CoachHomeDrillQuickBar";
 import TargetedDrillAssigner from "@/components/TargetedDrillAssigner";
@@ -47,6 +48,7 @@ import {
   Dumbbell,
   Lock,
   Tag,
+  SplitSquareHorizontal,
 } from "lucide-react";
 
 type UserSession = {
@@ -93,7 +95,7 @@ type ParentChildRow = {
 
 const DEFAULT_TUITION_CARD = {
   number: "6037-9982-6068-6869",
-  holder: "مجتبی اتحادی‌نیا",
+  holder: "مجتبی اتحادی نیا",
 };
 
 function getRestrictionCategoryLabel(category?: string | null): string {
@@ -231,6 +233,7 @@ export default function DashboardPage() {
   const [showHomeDrills, setShowHomeDrills] = useState(false);
   const [showPayroll, setShowPayroll] = useState(false);
   const [showDiscountCodes, setShowDiscountCodes] = useState(false);
+  const [showInstallmentManager, setShowInstallmentManager] = useState(false);
   const [showWeeklyDrills, setShowWeeklyDrills] = useState(false);
   const [showCurriculum, setShowCurriculum] = useState(false);
 
@@ -803,6 +806,29 @@ export default function DashboardPage() {
               </div>
               {showDiscountCodes && (
                 <AdminDiscountCodesManager actorProfileId={user.id} />
+              )}
+            </section>
+
+            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <SplitSquareHorizontal className="h-4 w-4 text-rose-800" />
+                  <h2 className="text-sm font-extrabold text-slate-900">
+                    مجوز پرداخت دو مرحله‌ای (اعضای منتخب)
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowInstallmentManager((prev) => !prev)}
+                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition"
+                >
+                  {showInstallmentManager
+                    ? "بستن پرداخت قسطی"
+                    : "مدیریت پرداخت قسطی"}
+                </button>
+              </div>
+              {showInstallmentManager && (
+                <AdminInstallmentManager actorProfileId={user.id} />
               )}
             </section>
 
