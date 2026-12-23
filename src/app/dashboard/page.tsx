@@ -2,53 +2,34 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { uploadProfileAvatar } from "@/lib/avatar";
 import { resolveMediaUrl } from "@/lib/media";
-import AdminOperationsAccordions from "@/components/AdminOperationsAccordions";
-import AdminDiscountCodesManager from "@/components/AdminDiscountCodesManager";
-import AdminInstallmentManager from "@/components/AdminInstallmentManager";
+import AdminCommandCenter from "@/components/AdminCommandCenter";
 import CoachCourtPanel, { CoachClassItem } from "@/components/CoachCourtPanel";
 import CoachHomeDrillQuickBar from "@/components/CoachHomeDrillQuickBar";
 import TargetedDrillAssigner from "@/components/TargetedDrillAssigner";
 import CoachPayrollPanel from "@/components/CoachPayrollPanel";
-import AdminHomeDrillManager from "@/components/AdminHomeDrillManager";
 import WeeklyHomeDrillsBox from "@/components/WeeklyHomeDrillsBox";
 import AthleteInsuranceCard from "@/components/AthleteInsuranceCard";
 import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
 import AthleteCurriculumView from "@/components/AthleteCurriculumView";
-import AdminProfileModulesControl from "@/components/AdminProfileModulesControl";
-import AdminInsuranceAlert from "@/components/AdminInsuranceAlert";
-import AdminTermsManager from "@/components/AdminTermsManager";
 import ChangePasswordCard from "@/components/ChangePasswordCard";
 import AthleteReportCard from "@/components/AthleteReportCard";
 import AthleteReport360 from "@/components/AthleteReport360";
 import ParentTuitionPaymentBox from "@/components/ParentTuitionPaymentBox";
 import UserNotificationsBox from "@/components/UserNotificationsBox";
-import AdminSiteAssetsManager from "@/components/AdminSiteAssetsManager";
 import {
   LogOut,
   Users,
   CheckCircle2,
   Wallet,
   Award,
-  Layers,
-  ChevronLeft,
   ChevronDown,
   Camera,
   BookOpen,
-  Sparkles,
-  BarChart3,
-  Headphones,
-  Image as ImageIcon,
-  Sliders,
-  FileText,
-  CalendarDays,
   Dumbbell,
   Lock,
-  Tag,
-  SplitSquareHorizontal,
 } from "lucide-react";
 
 type UserSession = {
@@ -203,15 +184,6 @@ export default function DashboardPage() {
     id: string;
     name: string;
   } | null>(null);
-  const [adminAthletes, setAdminAthletes] = useState<
-    { id: string; full_name: string }[]
-  >([]);
-  const [selectedAdminAthleteId, setSelectedAdminAthleteId] =
-    useState<string>("");
-  const [adminReportAthlete, setAdminReportAthlete] = useState<{
-    id: string;
-    name: string;
-  } | null>(null);
   const [user, setUser] = useState<UserSession | null>(null);
   const [briefing, setBriefing] = useState<BriefingRow[]>([]);
   const [coachClasses, setCoachClasses] = useState<CoachClassItem[]>([]);
@@ -228,13 +200,8 @@ export default function DashboardPage() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [uploadingSelfAvatar, setUploadingSelfAvatar] = useState(false);
 
-  const [showSiteAssets, setShowSiteAssets] = useState(false);
-  const [showProfileModules, setShowProfileModules] = useState(false);
-  const [showTermsManager, setShowTermsManager] = useState(false);
   const [showHomeDrills, setShowHomeDrills] = useState(false);
   const [showPayroll, setShowPayroll] = useState(false);
-  const [showDiscountCodes, setShowDiscountCodes] = useState(false);
-  const [showInstallmentManager, setShowInstallmentManager] = useState(false);
   const [showWeeklyDrills, setShowWeeklyDrills] = useState(false);
   const [showCurriculum, setShowCurriculum] = useState(false);
 
@@ -289,26 +256,7 @@ export default function DashboardPage() {
         }
       }
 
-      if (activeSession.role === "admin" || activeSession.role === "manager") {
-        const { data: athData, error: athErr } = await supabase
-          .from("profiles")
-          .select("id, full_name")
-          .eq("role", "athlete")
-          .order("full_name", { ascending: true });
-
-        if (!athErr && athData) {
-          const athleteList = (
-            athData as { id: string; full_name: string | null }[]
-          ).map((a) => ({
-            id: a.id,
-            full_name: a.full_name || "ورزشکار",
-          }));
-          setAdminAthletes(athleteList);
-          if (athleteList.length > 0) {
-            setSelectedAdminAthleteId((prev) => prev || athleteList[0].id);
-          }
-        }
-      } else if (
+      if (
         activeSession.role === "coach" ||
         activeSession.role === "instructor"
       ) {
@@ -651,372 +599,12 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* نمای مدیر آکادمی */}
+        {/* نمای مدیر آکادمی — مرکز فرماندهی */}
         {isAdmin && (
-          <>
-            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              <Link
-                href="/dashboard/members"
-                className="flex items-center justify-between rounded-2xl bg-slate-900 p-4 text-white shadow-sm hover:bg-slate-800 transition"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-xl bg-white/15 p-2.5">
-                    <Users className="h-5 w-5 text-amber-300" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-extrabold">
-                      مدیریت اعضا و دسترسی‌ها
-                    </div>
-                    <div className="text-[11px] text-slate-300 mt-0.5">
-                      ثبت عضو، یوزرنیم، رمز عبور و والدین
-                    </div>
-                  </div>
-                </div>
-                <ChevronLeft className="h-5 w-5 text-slate-300 shrink-0" />
-              </Link>
-
-              <Link
-                href="/dashboard/classes"
-                className="flex items-center justify-between rounded-2xl bg-rose-900 p-4 text-white shadow-sm hover:bg-rose-800 transition"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-xl bg-white/15 p-2.5">
-                    <Layers className="h-5 w-5 text-amber-200" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-extrabold">
-                      مدیریت کلاس‌بندی و جابه‌جایی
-                    </div>
-                    <div className="text-[11px] text-rose-100 mt-0.5">
-                      مدیریت کلاس‌ها، ظرفیت و شهریه
-                    </div>
-                  </div>
-                </div>
-                <ChevronLeft className="h-5 w-5 text-rose-100 shrink-0" />
-              </Link>
-
-              <Link
-                href="/dashboard/curriculum"
-                className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-slate-900 to-emerald-950 p-4 text-white shadow-sm hover:opacity-95 transition"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-xl bg-white/15 p-2.5">
-                    <BookOpen className="h-5 w-5 text-emerald-300" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-extrabold">
-                      متد آموزشی، تست‌ها و تکالیف
-                    </div>
-                    <div className="text-[11px] text-emerald-100 mt-0.5">
-                      تنظیم سرفصل سطوح، آزمون جسمانی و تمرین خانه
-                    </div>
-                  </div>
-                </div>
-                <ChevronLeft className="h-5 w-5 text-emerald-100 shrink-0" />
-              </Link>
-
-              <Link
-                href="/dashboard/analytics"
-                className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-amber-600 to-rose-900 p-4 text-white shadow-sm hover:opacity-95 transition"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-xl bg-white/15 p-2.5">
-                    <BarChart3 className="h-5 w-5 text-amber-200" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-extrabold">
-                      مرکز تحلیل و گزارش‌ها
-                    </div>
-                    <div className="text-[11px] text-amber-100 mt-0.5">
-                      نقاط ضعف کلاس، پوشش سرفصل و تحلیل مالی
-                    </div>
-                  </div>
-                </div>
-                <ChevronLeft className="h-5 w-5 text-amber-100 shrink-0" />
-              </Link>
-
-              <Link
-                href="/dashboard/podcasts"
-                className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-slate-900 to-indigo-950 p-4 text-white shadow-sm hover:opacity-95 transition"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-xl bg-white/15 p-2.5">
-                    <Headphones className="h-5 w-5 text-sky-300" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-extrabold">
-                      پادکست‌های آموزشی
-                    </div>
-                    <div className="text-[11px] text-sky-100 mt-0.5">
-                      آپلود فایل صوتی یا لینک پادکست برای صفحه اصلی
-                    </div>
-                  </div>
-                </div>
-                <ChevronLeft className="h-5 w-5 text-sky-100 shrink-0" />
-              </Link>
-
-              <Link
-                href="/dashboard/content"
-                className="flex items-center justify-between rounded-2xl bg-gradient-to-l from-rose-950 to-amber-700 p-4 text-white shadow-sm hover:opacity-95 transition"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-xl bg-white/15 p-2.5">
-                    <Sparkles className="h-5 w-5 text-amber-200" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-extrabold">
-                      بنرها، اعلان‌ها، مسابقات و منابع
-                    </div>
-                    <div className="text-[11px] text-amber-100 mt-0.5">
-                      مدیریت صفحه اصلی، هشدار شهریه و رویدادها
-                    </div>
-                  </div>
-                </div>
-                <ChevronLeft className="h-5 w-5 text-amber-100 shrink-0" />
-              </Link>
-            </section>
-
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Dumbbell className="h-4 w-4 text-rose-800" />
-                  <h2 className="text-sm font-extrabold text-slate-900">
-                    مدیریت تکالیف و تمرین‌های خانگی
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowHomeDrills((prev) => !prev)}
-                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition"
-                >
-                  {showHomeDrills
-                    ? "بستن تکالیف خانگی"
-                    : "باز کردن تکالیف خانگی"}
-                </button>
-              </div>
-              {showHomeDrills && (
-                <div className="space-y-4">
-                  <TargetedDrillAssigner
-                    actorProfileId={user.id}
-                    role={user.role as "admin" | "manager"}
-                  />
-                  <AdminHomeDrillManager />
-                </div>
-              )}
-            </section>
-
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Wallet className="h-4 w-4 text-rose-800" />
-                  <h2 className="text-sm font-extrabold text-slate-900">
-                    حق‌الزحمه مربیان بر اساس جلسات برگزارشده
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowPayroll((prev) => !prev)}
-                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition"
-                >
-                  {showPayroll ? "بستن حق‌الزحمه" : "باز کردن حق‌الزحمه مربیان"}
-                </button>
-              </div>
-              {showPayroll && (
-                <CoachPayrollPanel
-                  actorProfileId={user.id}
-                  role={user.role as "admin" | "manager"}
-                />
-              )}
-            </section>
-
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Tag className="h-4 w-4 text-rose-800" />
-                  <h2 className="text-sm font-extrabold text-slate-900">
-                    مدیریت تخفیف‌ها (تخفیف مستقیم مدیریت و کد تخفیف)
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowDiscountCodes((prev) => !prev)}
-                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition"
-                >
-                  {showDiscountCodes
-                    ? "بستن بخش تخفیف‌ها"
-                    : "مدیریت تخفیف‌ها"}
-                </button>
-              </div>
-              {showDiscountCodes && (
-                <AdminDiscountCodesManager actorProfileId={user.id} />
-              )}
-            </section>
-
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <SplitSquareHorizontal className="h-4 w-4 text-rose-800" />
-                  <h2 className="text-sm font-extrabold text-slate-900">
-                    مجوز پرداخت دو مرحله‌ای (اعضای منتخب)
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowInstallmentManager((prev) => !prev)}
-                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition"
-                >
-                  {showInstallmentManager
-                    ? "بستن پرداخت قسطی"
-                    : "مدیریت پرداخت قسطی"}
-                </button>
-              </div>
-              {showInstallmentManager && (
-                <AdminInstallmentManager actorProfileId={user.id} />
-              )}
-            </section>
-
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <CalendarDays className="h-4 w-4 text-rose-800" />
-                  <h2 className="text-sm font-extrabold text-slate-900">
-                    مدیریت فعال و غیرفعال کردن ترم‌ها
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowTermsManager((prev) => !prev)}
-                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition"
-                >
-                  {showTermsManager
-                    ? "بستن مدیریت ترم‌ها"
-                    : "باز کردن مدیریت ترم‌ها"}
-                </button>
-              </div>
-              {showTermsManager && <AdminTermsManager />}
-            </section>
-
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <ImageIcon className="h-4 w-4 text-rose-800" />
-                  <h2 className="text-sm font-extrabold text-slate-900">
-                    مدیریت تصاویر، لوگو و تنظیمات صفحه اصلی
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowSiteAssets((prev) => !prev)}
-                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition"
-                >
-                  {showSiteAssets
-                    ? "بستن بخش مدیریت تصاویر"
-                    : "باز کردن مدیریت تصاویر صفحه اصلی"}
-                </button>
-              </div>
-              {showSiteAssets && <AdminSiteAssetsManager />}
-            </section>
-
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Sliders className="h-4 w-4 text-rose-800" />
-                  <h2 className="text-sm font-extrabold text-slate-900">
-                    کنترل ماژول‌های پروفایل استاندارد (ورزشکار، والدین، مربی)
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowProfileModules((prev) => !prev)}
-                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition"
-                >
-                  {showProfileModules
-                    ? "بستن تنظیمات ماژول‌ها"
-                    : "باز کردن تنظیمات ماژول‌های پروفایل"}
-                </button>
-              </div>
-              {showProfileModules && <AdminProfileModulesControl />}
-            </section>
-
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-              <div className="flex items-center gap-2">
-                <FileText className="h-4 w-4 text-rose-800" />
-                <h2 className="text-sm font-extrabold text-slate-900">
-                  گزارش جامع ۳۶۰ درجه ورزشکاران
-                </h2>
-              </div>
-
-              {adminAthletes.length === 0 ? (
-                <p className="text-xs text-slate-500">
-                  هنوز ورزشکاری در سامانه ثبت نشده است.
-                </p>
-              ) : (
-                <div className="flex flex-col sm:flex-row gap-2.5">
-                  <select
-                    value={selectedAdminAthleteId}
-                    onChange={(e) => setSelectedAdminAthleteId(e.target.value)}
-                    className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
-                  >
-                    {adminAthletes.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.full_name}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const found = adminAthletes.find(
-                        (a) => a.id === selectedAdminAthleteId
-                      );
-                      if (found) {
-                        setAdminReportAthlete({
-                          id: found.id,
-                          name: found.full_name,
-                        });
-                      }
-                    }}
-                    className="rounded-xl bg-slate-900 hover:bg-rose-800 text-white px-4 py-2 text-xs font-bold transition shrink-0"
-                  >
-                    مشاهده گزارش ۳۶۰ درجه
-                  </button>
-                </div>
-              )}
-            </section>
-
-            <AdminInsuranceAlert />
-            <AdminOperationsAccordions actorProfileId={user.id} />
-
-            {adminReportAthlete && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm print:static print:bg-white print:p-0 print:block">
-                <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-slate-50 p-4 sm:p-6 shadow-2xl border border-slate-200 space-y-4 print:max-h-none print:overflow-visible print:border-0 print:shadow-none print:bg-white print:p-0">
-                  <div className="flex items-center justify-between border-b border-slate-200 pb-3 print:hidden">
-                    <h3 className="text-sm sm:text-base font-black text-slate-900">
-                      پرونده و گزارش ۳۶۰ درجه: {adminReportAthlete.name}
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setAdminReportAthlete(null)}
-                      className="rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 px-3 py-1.5 text-xs font-bold transition"
-                    >
-                      بستن ✕
-                    </button>
-                  </div>
-
-                  <AthleteAdvancedProfile
-                    athleteId={adminReportAthlete.id}
-                    viewerRole="admin"
-                    actorProfileId={user.id}
-                  />
-
-                  <AthleteReport360
-                    athleteId={adminReportAthlete.id}
-                    athleteName={adminReportAthlete.name}
-                  />
-                </div>
-              </div>
-            )}
-          </>
+          <AdminCommandCenter
+            actorProfileId={user.id}
+            actorRole={user.role as "admin" | "manager"}
+          />
         )}
 
         {/* نمای مربی سالن */}
