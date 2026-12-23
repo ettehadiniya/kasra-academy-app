@@ -7,7 +7,12 @@ export interface AdminOperationsAccordionsProps {
   actorProfileId: string;
 }
 
-type SectionKey = "debtors" | "receipts" | "classes" | "placements";
+type SectionKey =
+  | "debtors"
+  | "receipts"
+  | "classes"
+  | "placements"
+  | "locked_sessions";
 
 interface DebtorRow {
   enrollment_id: string;
@@ -48,14 +53,42 @@ interface PlacementRow {
   id: string;
   full_name?: string | null;
   athlete_name?: string | null;
+  applicant_name?: string | null;
   phone?: string | null;
+  parent_phone?: string | null;
   age?: number | null;
   status?: string | null;
   created_at?: string | null;
 }
 
+interface LockedSessionRow {
+  id: string;
+  class_id: string;
+  class_title: string;
+  session_number: number;
+  closed_by_name: string;
+  summary_note: string | null;
+  closed_at: string | null;
+}
+
 function formatToman(value: number): string {
   return `${Number(value || 0).toLocaleString("fa-IR")} تومان`;
+}
+
+function formatTehranDateTime(iso?: string | null): string {
+  if (!iso) return "";
+  try {
+    return new Intl.DateTimeFormat("fa-IR", {
+      timeZone: "Asia/Tehran",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(iso));
+  } catch {
+    return "";
+  }
 }
 
 export default function AdminOperationsAccordions({
@@ -66,6 +99,7 @@ export default function AdminOperationsAccordions({
     receipts: false,
     classes: false,
     placements: false,
+    locked_sessions: false,
   });
 
   // KPIهای سبک هدر (در لحظه ورود لود می‌شوند)
@@ -74,7 +108,7 @@ export default function AdminOperationsAccordions({
     debtorsTotal: 0,
     receiptsPendingCount: 0,
     receiptsTotalCount: 0,
-    receiptsTotalAmount: 0,
+    receiptsVerifiedAmount: 0,
     classesCount: 0,
     classesEnrolled: 0,
     classesCapacity: 0,
@@ -82,33 +116,43 @@ export default function AdminOperationsAccordions({
     classesOutstanding: 0,
     placementsTotal: 0,
     placementsPending: 0,
+    lockedSessionsCount: 0,
   });
 
   // داده‌های کامل هر بخش (فقط هنگام باز شدن لود می‌شوند)
   const [debtors, setDebtors] = useState<DebtorRow[] | null>(null);
   const [receipts, setReceipts] = useState<ReceiptRow[] | null>(null);
-  const [classesData, setClassesData] = useState<ClassFinancialRow[] | null>(null);
+  const [classesData, setClassesData] = useState<ClassFinancialRow[] | null>(
+    null
+  );
   const [placements, setPlacements] = useState<PlacementRow[] | null>(null);
+  const [lockedSessions, setLockedSessions] = useState<
+    LockedSessionRow[] | null
+  >(null);
 
-  const [loadingSection, setLoadingSection] = useState<Record<SectionKey, boolean>>({
+  const [loadingSection, setLoadingSection] = useState<
+    Record<SectionKey, boolean>
+  >({
     debtors: false,
     receipts: false,
     classes: false,
     placements: false,
+    locked_sessions: false,
   });
 
-  // استیت ویرایش درون‌خطی رسیدها
+  // استیت ویرایش درون‌خطی رسیدها و بازگشایی جلسات
   const [drafts, setDrafts] = useState<
     Record<string, { amount: string; tracking_code: string; admin_note: string }>
   >({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [unlockingId, setUnlockingId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(
     null
   );
 
   // ۱. لود سریع و موازی فقط KPIهای هدر
   const loadHeaderKpis = useCallback(async () => {
-    const [enrRes, payRes, clsRes, plcRes] = await Promise.all([
+    const [enrRes, payRes, clsRes, plcRes, lockRes] = await Promise.all([
       supabase
         .from("enrollments")
         .select("tuition_amount, discount_amount, paid_amount, payment_status")
@@ -120,6 +164,10 @@ export default function AdminOperationsAccordions({
           "class_id, capacity, enrolled_count, total_collected_tuition, total_outstanding_tuition"
         ),
       supabase.from("placement_requests").select("id, status"),
+      supabase
+        .from("class_session_closures")
+        .select("id", { count: "exact", head: true })
+        .eq("is_locked", true),
     ]);
 
     let debtorsCount = 0;
@@ -140,11 +188,13 @@ export default function AdminOperationsAccordions({
     }
 
     const payRows = payRes.data ?? [];
-    const receiptsPendingCount = payRows.filter((p) => p.status === "pending").length;
-    const receiptsTotalAmount = payRows.reduce(
-      (s, p) => s + Number(p.amount || 0),
-      0
-    );
+    const receiptsPendingCount = payRows.filter(
+      (p) => p.status === "pending"
+    ).length;
+    // جمع فقط برای رسیدهای تأییدشده
+    const receiptsVerifiedAmount = payRows
+      .filter((p) => p.status === "verified" || p.status === "approved")
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
 
     const clsRows = (clsRes.data ?? []) as Array<{
       capacity: number;
@@ -164,9 +214,12 @@ export default function AdminOperationsAccordions({
       debtorsTotal,
       receiptsPendingCount,
       receiptsTotalCount: payRows.length,
-      receiptsTotalAmount,
+      receiptsVerifiedAmount,
       classesCount: clsRows.length,
-      classesEnrolled: clsRows.reduce((s, c) => s + Number(c.enrolled_count || 0), 0),
+      classesEnrolled: clsRows.reduce(
+        (s, c) => s + Number(c.enrolled_count || 0),
+        0
+      ),
       classesCapacity: clsRows.reduce((s, c) => s + Number(c.capacity || 0), 0),
       classesCollected: clsRows.reduce(
         (s, c) => s + Number(c.total_collected_tuition || 0),
@@ -178,6 +231,7 @@ export default function AdminOperationsAccordions({
       ),
       placementsTotal: plcRows.length,
       placementsPending,
+      lockedSessionsCount: lockRes.error ? 0 : (lockRes.count ?? 0),
     });
   }, []);
 
@@ -230,13 +284,18 @@ export default function AdminOperationsAccordions({
     ]);
 
     const profMap = new Map(
-      (profRes.data ?? []).map((p: { id: string; full_name: string; phone: string | null }) => [
-        p.id,
-        p,
-      ])
+      (profRes.data ?? []).map(
+        (p: { id: string; full_name: string; phone: string | null }) => [
+          p.id,
+          p,
+        ]
+      )
     );
     const clsMap = new Map(
-      (clsRes.data ?? []).map((c: { id: string; title: string }) => [c.id, c.title])
+      (clsRes.data ?? []).map((c: { id: string; title: string }) => [
+        c.id,
+        c.title,
+      ])
     );
 
     const rows: DebtorRow[] = filtered
@@ -329,6 +388,67 @@ export default function AdminOperationsAccordions({
     setLoadingSection((prev) => ({ ...prev, placements: false }));
   }, []);
 
+  const loadLockedSessions = useCallback(async () => {
+    setLoadingSection((prev) => ({ ...prev, locked_sessions: true }));
+    const { data: lockRows } = await supabase
+      .from("class_session_closures")
+      .select("id, class_id, session_number, closed_by, summary_note, closed_at")
+      .eq("is_locked", true)
+      .order("closed_at", { ascending: false })
+      .limit(60);
+
+    const list = (lockRows ?? []) as Array<{
+      id: string;
+      class_id: string;
+      session_number: number;
+      closed_by: string | null;
+      summary_note: string | null;
+      closed_at: string | null;
+    }>;
+
+    const classIds = Array.from(new Set(list.map((r) => r.class_id)));
+    const closerIds = Array.from(
+      new Set(
+        list.map((r) => r.closed_by).filter((id): id is string => Boolean(id))
+      )
+    );
+
+    const [clsRes, profRes] = await Promise.all([
+      classIds.length
+        ? supabase.from("classes").select("id, title").in("id", classIds)
+        : Promise.resolve({ data: [] }),
+      closerIds.length
+        ? supabase.from("profiles").select("id, full_name").in("id", closerIds)
+        : Promise.resolve({ data: [] }),
+    ]);
+
+    const clsMap = new Map(
+      (clsRes.data ?? []).map((c: { id: string; title: string }) => [
+        c.id,
+        c.title,
+      ])
+    );
+    const profMap = new Map(
+      (profRes.data ?? []).map((p: { id: string; full_name: string }) => [
+        p.id,
+        p.full_name,
+      ])
+    );
+
+    const mapped: LockedSessionRow[] = list.map((r) => ({
+      id: r.id,
+      class_id: r.class_id,
+      class_title: clsMap.get(r.class_id) || "کلاس",
+      session_number: r.session_number,
+      closed_by_name: r.closed_by ? profMap.get(r.closed_by) || "مربی" : "—",
+      summary_note: r.summary_note,
+      closed_at: r.closed_at,
+    }));
+
+    setLockedSessions(mapped);
+    setLoadingSection((prev) => ({ ...prev, locked_sessions: false }));
+  }, []);
+
   function toggleSection(key: SectionKey) {
     const willOpen = !openSections[key];
     setOpenSections((prev) => ({ ...prev, [key]: willOpen }));
@@ -338,6 +458,9 @@ export default function AdminOperationsAccordions({
     if (key === "receipts" && receipts === null) loadReceipts();
     if (key === "classes" && classesData === null) loadClasses();
     if (key === "placements" && placements === null) loadPlacements();
+    if (key === "locked_sessions" && lockedSessions === null) {
+      loadLockedSessions();
+    }
   }
 
   // ۳. ذخیره ویرایش مبلغ / کد پیگیری / وضعیت رسید از طریق API امن
@@ -369,7 +492,6 @@ export default function AdminOperationsAccordions({
         return;
       }
 
-      // آپدیت محلی سریع بدون ریلود کل صفحه
       if (data.payment) {
         setReceipts((prev) =>
           prev
@@ -392,12 +514,54 @@ export default function AdminOperationsAccordions({
         type: "ok",
         text: "تغییرات رسید ذخیره و مانده شهریه ورزشکار به‌روزرسانی شد.",
       });
-      // تازه‌سازی سبک KPIها
       loadHeaderKpis();
     } catch {
       setToast({ type: "err", text: "خطا در ارتباط با سرور" });
     } finally {
       setSavingId(null);
+    }
+  }
+
+  // ۴. بازگشایی اضطراری پرونده جلسه قفل‌شده با یک کلیک
+  async function handleUnlockSession(row: LockedSessionRow) {
+    setUnlockingId(row.id);
+    setToast(null);
+    try {
+      const res = await fetch("/api/coach/sessions/close", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId,
+          classId: row.class_id,
+          sessionNumber: row.session_number,
+          isLocked: false,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setToast({
+          type: "err",
+          text: data.error || "خطا در بازگشایی پرونده جلسه.",
+        });
+        return;
+      }
+
+      setLockedSessions((prev) =>
+        prev ? prev.filter((item) => item.id !== row.id) : prev
+      );
+      setKpi((prev) => ({
+        ...prev,
+        lockedSessionsCount: Math.max(0, prev.lockedSessionsCount - 1),
+      }));
+      setToast({
+        type: "ok",
+        text: `پرونده جلسه ${row.session_number.toLocaleString("fa-IR")} کلاس «${row.class_title}» با موفقیت بازگشایی شد.`,
+      });
+    } catch {
+      setToast({ type: "err", text: "خطا در ارتباط با سرور." });
+    } finally {
+      setUnlockingId(null);
     }
   }
 
@@ -490,7 +654,7 @@ export default function AdminOperationsAccordions({
         )}
       </div>
 
-      {/* ۲. آکاردئون پرداخت‌ها و رسیدهای شهریه (با ویرایش مبلغ و کد پیگیری) */}
+      {/* ۲. آکاردئون پرداخت‌ها و رسیدهای شهریه (جمع فقط برای تأییدشده‌ها) */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <button
           type="button"
@@ -509,8 +673,8 @@ export default function AdminOperationsAccordions({
             </span>
           </div>
           <div className="flex items-center gap-3 text-xs">
-            <span className="font-bold text-slate-800">
-              جمع رسیدها: {formatToman(kpi.receiptsTotalAmount)}
+            <span className="font-bold text-emerald-700">
+              جمع تأییدشده: {formatToman(kpi.receiptsVerifiedAmount)}
             </span>
             <span className="text-slate-400">
               {openSections.receipts ? "▲" : "▼"}
@@ -533,6 +697,8 @@ export default function AdminOperationsAccordions({
                     admin_note: r.admin_note || "",
                   };
                   const isBusy = savingId === r.id;
+                  const isVerified =
+                    r.status === "verified" || r.status === "approved";
 
                   return (
                     <div
@@ -561,14 +727,14 @@ export default function AdminOperationsAccordions({
                           )}
                           <span
                             className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                              r.status === "verified"
+                              isVerified
                                 ? "bg-emerald-100 text-emerald-800"
                                 : r.status === "rejected"
                                 ? "bg-rose-100 text-rose-800"
                                 : "bg-amber-100 text-amber-800"
                             }`}
                           >
-                            {r.status === "verified"
+                            {isVerified
                               ? "تأیید شده"
                               : r.status === "rejected"
                               ? "رد شده"
@@ -775,15 +941,90 @@ export default function AdminOperationsAccordions({
                   >
                     <div>
                       <span className="font-bold text-slate-800">
-                        {p.full_name || p.athlete_name || "متقاضی"}
+                        {p.applicant_name || p.full_name || p.athlete_name || "متقاضی"}
                       </span>
-                      {p.phone && (
-                        <span className="mr-2 text-slate-500">{p.phone}</span>
+                      {(p.parent_phone || p.phone) && (
+                        <span className="mr-2 text-slate-500">
+                          {p.parent_phone || p.phone}
+                        </span>
                       )}
                     </div>
                     <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 border border-slate-200">
                       {p.status || "در انتظار بررسی"}
                     </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* ۵. آکاردئون جلسات قفل‌شده و بازگشایی اضطراری */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <button
+          type="button"
+          onClick={() => toggleSection("locked_sessions")}
+          className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3.5 text-right hover:bg-slate-50"
+        >
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-bold text-slate-900">
+              جلسات قفل‌شده (بازگشایی اضطراری)
+            </span>
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 border border-slate-200">
+              {kpi.lockedSessionsCount.toLocaleString("fa-IR")} جلسه قفل
+            </span>
+          </div>
+          <span className="text-xs text-slate-400">
+            {openSections.locked_sessions ? "▲" : "▼"}
+          </span>
+        </button>
+
+        {openSections.locked_sessions && (
+          <div className="border-t border-slate-100 p-4">
+            {loadingSection.locked_sessions ? (
+              <p className="text-xs text-slate-400">
+                در حال دریافت لیست جلسات قفل‌شده...
+              </p>
+            ) : !lockedSessions || lockedSessions.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                در حال حاضر جلسهٔ قفل‌شده‌ای وجود ندارد.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {lockedSessions.map((row) => (
+                  <div
+                    key={row.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="font-bold text-slate-900">
+                        {row.class_title} — جلسه{" "}
+                        {row.session_number.toLocaleString("fa-IR")}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        بسته‌شده توسط: {row.closed_by_name}
+                        {row.closed_at
+                          ? ` • ${formatTehranDateTime(row.closed_at)}`
+                          : ""}
+                      </div>
+                      {row.summary_note && (
+                        <div className="text-[11px] text-slate-600">
+                          یادداشت: {row.summary_note}
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={unlockingId === row.id}
+                      onClick={() => handleUnlockSession(row)}
+                      className="rounded-lg bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-amber-700 disabled:opacity-50"
+                    >
+                      {unlockingId === row.id
+                        ? "در حال بازگشایی..."
+                        : "بازگشایی جلسه (Unlock)"}
+                    </button>
                   </div>
                 ))}
               </div>
