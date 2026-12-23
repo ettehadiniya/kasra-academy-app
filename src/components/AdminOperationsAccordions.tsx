@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { normalizeIranPhoneForSms } from "@/lib/media";
 
 export interface AdminOperationsAccordionsProps {
   actorProfileId: string;
@@ -51,11 +52,11 @@ interface ClassFinancialRow {
 
 interface PlacementRow {
   id: string;
+  applicant_name?: string | null;
   full_name?: string | null;
   athlete_name?: string | null;
-  applicant_name?: string | null;
-  phone?: string | null;
   parent_phone?: string | null;
+  phone?: string | null;
   age?: number | null;
   status?: string | null;
   created_at?: string | null;
@@ -88,6 +89,17 @@ function formatTehranDateTime(iso?: string | null): string {
     }).format(new Date(iso));
   } catch {
     return "";
+  }
+}
+
+function formatPlacementStatus(status?: string | null) {
+  switch (status) {
+    case "contacted":
+      return { label: "تماس گرفته شد", cls: "bg-sky-600 text-white" };
+    case "completed":
+      return { label: "انجام شد", cls: "bg-emerald-600 text-white" };
+    default:
+      return { label: "جدید", cls: "bg-amber-600 text-white" };
   }
 }
 
@@ -140,11 +152,11 @@ export default function AdminOperationsAccordions({
     locked_sessions: false,
   });
 
-  // استیت ویرایش درون‌خطی رسیدها و بازگشایی جلسات
   const [drafts, setDrafts] = useState<
     Record<string, { amount: string; tracking_code: string; admin_note: string }>
   >({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [placementBusyId, setPlacementBusyId] = useState<string | null>(null);
   const [unlockingId, setUnlockingId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(
     null
@@ -191,7 +203,6 @@ export default function AdminOperationsAccordions({
     const receiptsPendingCount = payRows.filter(
       (p) => p.status === "pending"
     ).length;
-    // جمع فقط برای رسیدهای تأییدشده
     const receiptsVerifiedAmount = payRows
       .filter((p) => p.status === "verified" || p.status === "approved")
       .reduce((s, p) => s + Number(p.amount || 0), 0);
@@ -381,7 +392,7 @@ export default function AdminOperationsAccordions({
     setLoadingSection((prev) => ({ ...prev, placements: true }));
     const { data } = await supabase
       .from("placement_requests")
-      .select("*")
+      .select("id, applicant_name, parent_phone, age, status, created_at")
       .order("created_at", { ascending: false })
       .limit(50);
     setPlacements((data ?? []) as PlacementRow[]);
@@ -463,7 +474,7 @@ export default function AdminOperationsAccordions({
     }
   }
 
-  // ۳. ذخیره ویرایش مبلغ / کد پیگیری / وضعیت رسید از طریق API امن
+  // ۳. ذخیره ویرایش مبلغ / کد پیگیری / وضعیت رسید
   async function handleSaveReceipt(
     paymentId: string,
     overrideStatus?: "verified" | "rejected" | "pending"
@@ -522,7 +533,71 @@ export default function AdminOperationsAccordions({
     }
   }
 
-  // ۴. بازگشایی اضطراری پرونده جلسه قفل‌شده با یک کلیک
+  // ۴. مدیریت درخواست‌های تعیین سطح (تماس گرفته شد / انجام شد / حذف)
+  async function handleUpdatePlacementStatus(
+    id: string,
+    newStatus: "contacted" | "completed"
+  ) {
+    setPlacementBusyId(id);
+    setToast(null);
+    const { error } = await supabase
+      .from("placement_requests")
+      .update({ status: newStatus })
+      .eq("id", id);
+
+    if (error) {
+      setToast({
+        type: "err",
+        text: "خطا در تغییر وضعیت درخواست: " + error.message,
+      });
+    } else {
+      setPlacements((prev) =>
+        prev
+          ? prev.map((p) => (p.id === id ? { ...p, status: newStatus } : p))
+          : prev
+      );
+      setToast({
+        type: "ok",
+        text:
+          newStatus === "contacted"
+            ? "وضعیت درخواست به «تماس گرفته شد» تغییر یافت."
+            : "وضعیت درخواست به «انجام شد» تغییر یافت.",
+      });
+      loadHeaderKpis();
+    }
+    setPlacementBusyId(null);
+  }
+
+  async function handleDeletePlacement(id: string, name: string) {
+    const ok = window.confirm(
+      `آیا از حذف درخواست تعیین سطح «${name}» مطمئن هستید؟`
+    );
+    if (!ok) return;
+
+    setPlacementBusyId(id);
+    setToast(null);
+    const { error } = await supabase
+      .from("placement_requests")
+      .delete()
+      .eq("id", id);
+
+    if (error) {
+      setToast({
+        type: "err",
+        text: "خطا در حذف درخواست: " + error.message,
+      });
+    } else {
+      setPlacements((prev) => (prev ? prev.filter((p) => p.id !== id) : prev));
+      setToast({
+        type: "ok",
+        text: `درخواست «${name}» با موفقیت حذف شد.`,
+      });
+      loadHeaderKpis();
+    }
+    setPlacementBusyId(null);
+  }
+
+  // ۵. بازگشایی اضطراری پرونده جلسه قفل‌شده با یک کلیک
   async function handleUnlockSession(row: LockedSessionRow) {
     setUnlockingId(row.id);
     setToast(null);
@@ -901,7 +976,7 @@ export default function AdminOperationsAccordions({
         )}
       </div>
 
-      {/* ۴. آکاردئون درخواست‌های تعیین سطح */}
+      {/* ۴. آکاردئون درخواست‌های تعیین سطح (با تمام امکانات تماس، تغییر وضعیت و حذف) */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <button
           type="button"
@@ -913,7 +988,7 @@ export default function AdminOperationsAccordions({
               درخواست‌های تعیین سطح
             </span>
             <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 border border-indigo-200">
-              {kpi.placementsPending.toLocaleString("fa-IR")} در انتظار
+              {kpi.placementsPending.toLocaleString("fa-IR")} جدید
             </span>
           </div>
           <div className="flex items-center gap-3 text-xs">
@@ -931,29 +1006,86 @@ export default function AdminOperationsAccordions({
             {loadingSection.placements ? (
               <p className="text-xs text-slate-400">در حال دریافت درخواست‌ها...</p>
             ) : !placements || placements.length === 0 ? (
-              <p className="text-xs text-slate-400">درخواست تعیین سطحی ثبت نشده است.</p>
+              <p className="text-xs text-slate-400">
+                هنوز درخواستی از صفحه اول ثبت نشده است.
+              </p>
             ) : (
-              <div className="space-y-2">
-                {placements.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
-                  >
-                    <div>
-                      <span className="font-bold text-slate-800">
-                        {p.applicant_name || p.full_name || p.athlete_name || "متقاضی"}
-                      </span>
-                      {(p.parent_phone || p.phone) && (
-                        <span className="mr-2 text-slate-500">
-                          {p.parent_phone || p.phone}
-                        </span>
-                      )}
+              <div className="space-y-2.5">
+                {placements.map((p) => {
+                  const st = formatPlacementStatus(p.status);
+                  const displayName =
+                    p.applicant_name || p.full_name || p.athlete_name || "متقاضی";
+                  const rawPhone = p.parent_phone || p.phone || "";
+                  const cleanPhone = normalizeIranPhoneForSms(rawPhone);
+                  const isBusy = placementBusyId === p.id;
+
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-amber-50/60 p-3 text-xs border border-amber-200/60"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-slate-800">
+                            {displayName}{" "}
+                            {p.age ? `(${p.age.toLocaleString("fa-IR")} ساله)` : ""}
+                          </span>
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${st.cls}`}
+                          >
+                            {st.label}
+                          </span>
+                        </div>
+                        {(cleanPhone || rawPhone) && (
+                          <a
+                            href={`tel:${cleanPhone || rawPhone}`}
+                            dir="ltr"
+                            className="mt-1 inline-block text-slate-600 hover:text-rose-800 font-medium"
+                          >
+                            {cleanPhone || rawPhone}
+                          </a>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {p.status !== "contacted" && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleUpdatePlacementStatus(p.id, "contacted")
+                            }
+                            className="rounded-lg bg-sky-100 hover:bg-sky-200 px-2.5 py-1.5 text-[11px] font-bold text-sky-900 transition disabled:opacity-50"
+                          >
+                            تماس گرفته شد
+                          </button>
+                        )}
+                        {p.status !== "completed" && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleUpdatePlacementStatus(p.id, "completed")
+                            }
+                            className="rounded-lg bg-emerald-100 hover:bg-emerald-200 px-2.5 py-1.5 text-[11px] font-bold text-emerald-900 transition disabled:opacity-50"
+                          >
+                            انجام شد
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            handleDeletePlacement(p.id, displayName)
+                          }
+                          className="rounded-lg bg-rose-100 hover:bg-rose-200 px-2.5 py-1.5 text-[11px] font-bold text-rose-800 transition disabled:opacity-50"
+                        >
+                          حذف
+                        </button>
+                      </div>
                     </div>
-                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 border border-slate-200">
-                      {p.status || "در انتظار بررسی"}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
