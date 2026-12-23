@@ -7,18 +7,31 @@ export const dynamic = "force-dynamic";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const ALLOWED_FIELDS = new Set([
+const GENERAL_FIELDS = new Set([
   "full_name",
   "phone",
   "birth_date",
-  "height_cm",
-  "weight_kg",
-  "dominant_hand",
   "jersey_size",
-  "experience_years",
   "medical_notes",
   "insurance_status",
   "insurance_expiry_jalali",
+]);
+
+const TECHNICAL_FIELDS = new Set([
+  "height_cm",
+  "weight_kg",
+  "dominant_hand",
+  "experience_years",
+]);
+
+const ADMIN_ONLY_BOOLEAN_FIELDS = new Set([
+  "is_active",
+  "panel_access_restricted",
+]);
+
+const ADMIN_ONLY_TEXT_FIELDS = new Set([
+  "panel_restriction_reason",
+  "panel_restriction_category",
 ]);
 
 const NUMERIC_FIELDS = new Set([
@@ -74,26 +87,56 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // بررسی نقش: فقط مدیر یا سرپرست فعال مجاز به ویرایش پروفایل است
-    const { data: actor, error: actorErr } = await supabaseAdmin
-      .from("profiles")
-      .select("id, role, is_active")
-      .eq("id", actorProfileId)
-      .maybeSingle();
+    const [actorRes, targetRes] = await Promise.all([
+      supabaseAdmin
+        .from("profiles")
+        .select("id, role, is_active")
+        .eq("id", actorProfileId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from("profiles")
+        .select("id, parent_id")
+        .eq("id", targetProfileId)
+        .maybeSingle(),
+    ]);
 
-    if (actorErr || !actor || actor.is_active === false) {
+    if (actorRes.error || !actorRes.data || actorRes.data.is_active === false) {
       return NextResponse.json(
         { error: "حساب کاربری یافت نشد یا غیرفعال است." },
         { status: 403 }
       );
     }
 
-    const role = String(actor.role || "").toLowerCase();
-    if (role !== "admin" && role !== "manager") {
+    if (targetRes.error || !targetRes.data) {
       return NextResponse.json(
-        { error: "ویرایش اطلاعات پروفایل ورزشکاران فقط توسط مدیریت آکادمی مجاز است." },
+        { error: "پروفایل ورزشکار یافت نشد." },
+        { status: 404 }
+      );
+    }
+
+    const role = String(actorRes.data.role || "").toLowerCase();
+    const isAdmin = role === "admin" || role === "manager";
+    const isCoach = role === "coach" || role === "instructor";
+    const isParentOfTarget =
+      role === "parent" && targetRes.data.parent_id === actorProfileId;
+
+    if (!isAdmin && !isCoach && !isParentOfTarget) {
+      return NextResponse.json(
+        { error: "شما مجاز به ویرایش پروفایل این ورزشکار نیستید." },
         { status: 403 }
       );
+    }
+
+    const allowedFields = new Set<string>();
+    if (isAdmin) {
+      GENERAL_FIELDS.forEach((f) => allowedFields.add(f));
+      TECHNICAL_FIELDS.forEach((f) => allowedFields.add(f));
+      ADMIN_ONLY_BOOLEAN_FIELDS.forEach((f) => allowedFields.add(f));
+      ADMIN_ONLY_TEXT_FIELDS.forEach((f) => allowedFields.add(f));
+    } else if (isCoach) {
+      TECHNICAL_FIELDS.forEach((f) => allowedFields.add(f));
+    } else if (isParentOfTarget) {
+      GENERAL_FIELDS.forEach((f) => allowedFields.add(f));
     }
 
     const rawPatch =
@@ -115,9 +158,35 @@ export async function POST(req: NextRequest) {
     let hasValidField = false;
 
     for (const [key, rawVal] of Object.entries(rawPatch)) {
-      if (!ALLOWED_FIELDS.has(key)) continue;
+      if (!allowedFields.has(key)) continue;
 
-      if (rawVal === null || rawVal === undefined || String(rawVal).trim() === "") {
+      if (ADMIN_ONLY_BOOLEAN_FIELDS.has(key)) {
+        if (typeof rawVal !== "boolean") {
+          return NextResponse.json(
+            { error: `مقدار فیلد ${key} باید true یا false باشد.` },
+            { status: 400 }
+          );
+        }
+        safePatch[key] = rawVal;
+        hasValidField = true;
+        continue;
+      }
+
+      if (ADMIN_ONLY_TEXT_FIELDS.has(key)) {
+        const cleaned =
+          rawVal === null || rawVal === undefined
+            ? null
+            : String(rawVal).trim() || null;
+        safePatch[key] = cleaned;
+        hasValidField = true;
+        continue;
+      }
+
+      if (
+        rawVal === null ||
+        rawVal === undefined ||
+        String(rawVal).trim() === ""
+      ) {
         if (key === "full_name") {
           return NextResponse.json(
             { error: "نام و نام خانوادگی نمی‌تواند خالی باشد." },
@@ -144,7 +213,9 @@ export async function POST(req: NextRequest) {
       }
 
       const strVal =
-        key === "phone" || key === "insurance_expiry_jalali" || key === "birth_date"
+        key === "phone" ||
+        key === "insurance_expiry_jalali" ||
+        key === "birth_date"
           ? normalizeDigits(String(rawVal))
           : String(rawVal).trim();
 
@@ -164,7 +235,7 @@ export async function POST(req: NextRequest) {
       .update(safePatch)
       .eq("id", targetProfileId)
       .select(
-        "id, full_name, phone, birth_date, height_cm, weight_kg, dominant_hand, jersey_size, experience_years, medical_notes, insurance_status, insurance_expiry_jalali, updated_at"
+        "id, full_name, phone, birth_date, height_cm, weight_kg, dominant_hand, jersey_size, experience_years, medical_notes, insurance_status, insurance_expiry_jalali, is_active, panel_access_restricted, panel_restriction_category, panel_restriction_reason, updated_at"
       )
       .maybeSingle();
 
