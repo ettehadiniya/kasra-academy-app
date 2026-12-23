@@ -158,6 +158,7 @@ export default function AdminOperationsAccordions({
   const [savingId, setSavingId] = useState<string | null>(null);
   const [placementBusyId, setPlacementBusyId] = useState<string | null>(null);
   const [unlockingId, setUnlockingId] = useState<string | null>(null);
+  const [refreshingAll, setRefreshingAll] = useState(false);
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(
     null
   );
@@ -247,7 +248,7 @@ export default function AdminOperationsAccordions({
   }, []);
 
   useEffect(() => {
-    loadHeaderKpis();
+    void loadHeaderKpis();
   }, [loadHeaderKpis]);
 
   // ۲. توابع لود تنبل هر بخش هنگام باز شدن
@@ -460,17 +461,30 @@ export default function AdminOperationsAccordions({
     setLoadingSection((prev) => ({ ...prev, locked_sessions: false }));
   }, []);
 
+  async function handleRefreshAll() {
+    setRefreshingAll(true);
+    const tasks: Promise<unknown>[] = [loadHeaderKpis()];
+    if (openSections.debtors) tasks.push(loadDebtors());
+    if (openSections.receipts) tasks.push(loadReceipts());
+    if (openSections.classes) tasks.push(loadClasses());
+    if (openSections.placements) tasks.push(loadPlacements());
+    if (openSections.locked_sessions) tasks.push(loadLockedSessions());
+    await Promise.all(tasks);
+    setRefreshingAll(false);
+    setToast({ type: "ok", text: "آمار و لیست‌های باز به‌روزرسانی شدند." });
+  }
+
   function toggleSection(key: SectionKey) {
     const willOpen = !openSections[key];
     setOpenSections((prev) => ({ ...prev, [key]: willOpen }));
     if (!willOpen) return;
 
-    if (key === "debtors" && debtors === null) loadDebtors();
-    if (key === "receipts" && receipts === null) loadReceipts();
-    if (key === "classes" && classesData === null) loadClasses();
-    if (key === "placements" && placements === null) loadPlacements();
+    if (key === "debtors" && debtors === null) void loadDebtors();
+    if (key === "receipts" && receipts === null) void loadReceipts();
+    if (key === "classes" && classesData === null) void loadClasses();
+    if (key === "placements" && placements === null) void loadPlacements();
     if (key === "locked_sessions" && lockedSessions === null) {
-      loadLockedSessions();
+      void loadLockedSessions();
     }
   }
 
@@ -525,9 +539,12 @@ export default function AdminOperationsAccordions({
         type: "ok",
         text: "تغییرات رسید ذخیره و مانده شهریه ورزشکار به‌روزرسانی شد.",
       });
-      loadHeaderKpis();
+      void loadHeaderKpis();
       if (openSections.classes) {
         void loadClasses();
+      }
+      if (openSections.debtors) {
+        void loadDebtors();
       }
     } catch {
       setToast({ type: "err", text: "خطا در ارتباط با سرور" });
@@ -566,7 +583,7 @@ export default function AdminOperationsAccordions({
             ? "وضعیت درخواست به «تماس گرفته شد» تغییر یافت."
             : "وضعیت درخواست به «انجام شد» تغییر یافت.",
       });
-      loadHeaderKpis();
+      void loadHeaderKpis();
     }
     setPlacementBusyId(null);
   }
@@ -595,7 +612,7 @@ export default function AdminOperationsAccordions({
         type: "ok",
         text: `درخواست «${name}» با موفقیت حذف شد.`,
       });
-      loadHeaderKpis();
+      void loadHeaderKpis();
     }
     setPlacementBusyId(null);
   }
@@ -655,6 +672,20 @@ export default function AdminOperationsAccordions({
 
   return (
     <div dir="rtl" className="space-y-3">
+      <div className="flex items-center justify-between gap-2 px-1">
+        <span className="text-xs font-bold text-slate-600">
+          عملیات سریع مالی، تعیین سطح و جلسات
+        </span>
+        <button
+          type="button"
+          disabled={refreshingAll}
+          onClick={() => void handleRefreshAll()}
+          className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          {refreshingAll ? "در حال بروزرسانی..." : "به‌روزرسانی آمار"}
+        </button>
+      </div>
+
       {toast && (
         <div
           className={`rounded-xl border px-3 py-2 text-xs font-medium ${
@@ -873,7 +904,7 @@ export default function AdminOperationsAccordions({
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => handleSaveReceipt(r.id, "verified")}
+                          onClick={() => void handleSaveReceipt(r.id, "verified")}
                           className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                         >
                           تأیید و ذخیره
@@ -881,7 +912,7 @@ export default function AdminOperationsAccordions({
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => handleSaveReceipt(r.id, "rejected")}
+                          onClick={() => void handleSaveReceipt(r.id, "rejected")}
                           className="rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700 disabled:opacity-50"
                         >
                           رد رسید
@@ -889,7 +920,7 @@ export default function AdminOperationsAccordions({
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => handleSaveReceipt(r.id)}
+                          onClick={() => void handleSaveReceipt(r.id)}
                           className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50"
                         >
                           {isBusy ? "در حال ذخیره..." : "ذخیره ویرایش مبلغ/کدپیگیری"}
@@ -1070,7 +1101,7 @@ export default function AdminOperationsAccordions({
                             type="button"
                             disabled={isBusy}
                             onClick={() =>
-                              handleUpdatePlacementStatus(p.id, "contacted")
+                              void handleUpdatePlacementStatus(p.id, "contacted")
                             }
                             className="rounded-lg bg-sky-100 hover:bg-sky-200 px-2.5 py-1.5 text-[11px] font-bold text-sky-900 transition disabled:opacity-50"
                           >
@@ -1082,7 +1113,7 @@ export default function AdminOperationsAccordions({
                             type="button"
                             disabled={isBusy}
                             onClick={() =>
-                              handleUpdatePlacementStatus(p.id, "completed")
+                              void handleUpdatePlacementStatus(p.id, "completed")
                             }
                             className="rounded-lg bg-emerald-100 hover:bg-emerald-200 px-2.5 py-1.5 text-[11px] font-bold text-emerald-900 transition disabled:opacity-50"
                           >
@@ -1093,7 +1124,7 @@ export default function AdminOperationsAccordions({
                           type="button"
                           disabled={isBusy}
                           onClick={() =>
-                            handleDeletePlacement(p.id, displayName)
+                            void handleDeletePlacement(p.id, displayName)
                           }
                           className="rounded-lg bg-rose-100 hover:bg-rose-200 px-2.5 py-1.5 text-[11px] font-bold text-rose-800 transition disabled:opacity-50"
                         >
@@ -1167,7 +1198,7 @@ export default function AdminOperationsAccordions({
                     <button
                       type="button"
                       disabled={unlockingId === row.id}
-                      onClick={() => handleUnlockSession(row)}
+                      onClick={() => void handleUnlockSession(row)}
                       className="rounded-lg bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-amber-700 disabled:opacity-50"
                     >
                       {unlockingId === row.id
