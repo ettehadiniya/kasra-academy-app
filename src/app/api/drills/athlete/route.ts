@@ -42,8 +42,15 @@ async function canAccessAthlete(
   ]);
 
   if (!actorRes.data || actorRes.data.is_active === false) return false;
-  const role = String(actorRes.data.role);
-  if (role === "admin" || role === "manager" || role === "coach") return true;
+  const role = String(actorRes.data.role || "").toLowerCase();
+  if (
+    role === "admin" ||
+    role === "manager" ||
+    role === "coach" ||
+    role === "instructor"
+  ) {
+    return true;
+  }
   if (role === "parent" && athleteRes.data?.parent_id === actorProfileId) {
     return true;
   }
@@ -73,7 +80,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "دسترسی غیرمجاز است." }, { status: 403 });
     }
 
-    const [enrRes, drillsRes, subRes] = await Promise.all([
+    const [enrRes, drillsRes, subRes, athleteAsgRes] = await Promise.all([
       supabaseAdmin
         .from("enrollments")
         .select("class_id")
@@ -90,6 +97,12 @@ export async function GET(req: NextRequest) {
         .from("athlete_drill_submissions")
         .select("id, drill_id, status, completed_at, approved_at")
         .eq("athlete_id", athleteId),
+      supabaseAdmin
+        .from("home_drill_athlete_assignments")
+        .select("id, drill_id, target_reps, due_date, is_active")
+        .eq("athlete_id", athleteId)
+        .eq("is_active", true)
+        .order("due_date", { ascending: true }),
     ]);
 
     const classIds = Array.from(
@@ -100,7 +113,7 @@ export async function GET(req: NextRequest) {
       )
     );
 
-    const assignmentsRes =
+    const classAsgRes =
       classIds.length > 0
         ? await supabaseAdmin
             .from("home_drill_assignments")
@@ -146,36 +159,74 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const activeAssignments = (assignmentsRes.data ?? []) as Array<{
+    type MergedAsg = {
+      key: string;
+      drill_id: string;
+      target_reps: number | null;
+      due_date: string | null;
+      source: "individual" | "assignment";
+    };
+
+    const mergedByDrillId = new Map<string, MergedAsg>();
+
+    // ۱. اولویت اول: تمرین‌های اختصاصی فردی
+    for (const a of (athleteAsgRes.data ?? []) as Array<{
       id: string;
       drill_id: string;
       target_reps: number | null;
       due_date: string | null;
-    }>;
+    }>) {
+      if (!drillById.has(a.drill_id)) continue;
+      mergedByDrillId.set(a.drill_id, {
+        key: `ath-${a.id}`,
+        drill_id: a.drill_id,
+        target_reps: a.target_reps,
+        due_date: a.due_date,
+        source: "individual",
+      });
+    }
+
+    // ۲. تمرین‌های کلاسی (در صورت نبود نسخه اختصاصی فردی برای همان تمرین)
+    for (const a of (classAsgRes.data ?? []) as Array<{
+      id: string;
+      drill_id: string;
+      target_reps: number | null;
+      due_date: string | null;
+    }>) {
+      if (!drillById.has(a.drill_id) || mergedByDrillId.has(a.drill_id)) {
+        continue;
+      }
+      mergedByDrillId.set(a.drill_id, {
+        key: a.id,
+        drill_id: a.drill_id,
+        target_reps: a.target_reps,
+        due_date: a.due_date,
+        source: "assignment",
+      });
+    }
+
+    const activeMerged = Array.from(mergedByDrillId.values());
 
     const items =
-      activeAssignments.length > 0
-        ? activeAssignments
-            .map((a) => {
-              const d = drillById.get(a.drill_id);
-              if (!d) return null;
-              const sub = subByDrillId.get(d.id);
-              return {
-                key: a.id,
-                drill_id: d.id,
-                title: d.title,
-                instructions: d.instructions,
-                video_url: d.video_url,
-                xp_reward: d.xp_reward ?? 20,
-                target_reps: a.target_reps,
-                due_date: a.due_date,
-                due_date_jalali: d.due_date_jalali,
-                day_of_week: d.day_of_week,
-                source: "assignment" as const,
-                submission_status: sub?.status ?? "assigned",
-              };
-            })
-            .filter(Boolean)
+      activeMerged.length > 0
+        ? activeMerged.map((a) => {
+            const d = drillById.get(a.drill_id)!;
+            const sub = subByDrillId.get(d.id);
+            return {
+              key: a.key,
+              drill_id: d.id,
+              title: d.title,
+              instructions: d.instructions,
+              video_url: d.video_url,
+              xp_reward: d.xp_reward ?? 20,
+              target_reps: a.target_reps,
+              due_date: a.due_date,
+              due_date_jalali: d.due_date_jalali,
+              day_of_week: d.day_of_week,
+              source: a.source,
+              submission_status: sub?.status ?? "assigned",
+            };
+          })
         : Array.from(drillById.values()).map((d) => {
             const sub = subByDrillId.get(d.id);
             return {
