@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { normalizeIranPhoneForSms } from "@/lib/media";
+import { normalizeIranPhoneForSms, resolveMediaUrl } from "@/lib/media";
 
 export interface AdminOperationsAccordionsProps {
   actorProfileId: string;
@@ -36,6 +36,7 @@ interface ReceiptRow {
   tracking_code: string | null;
   receipt_date_jalali: string | null;
   receipt_url: string | null;
+  receipt_path: string | null;
   admin_note: string | null;
   created_at: string;
 }
@@ -336,7 +337,7 @@ export default function AdminOperationsAccordions({
     const { data: payRows } = await supabase
       .from("tuition_payments")
       .select(
-        "id, athlete_id, amount, status, tracking_code, receipt_date_jalali, receipt_url, admin_note, created_at"
+        "id, athlete_id, amount, status, tracking_code, receipt_date_jalali, receipt_url, receipt_path, admin_note, created_at"
       )
       .order("created_at", { ascending: false })
       .limit(80);
@@ -816,6 +817,10 @@ export default function AdminOperationsAccordions({
                   const isBusy = savingId === r.id;
                   const isVerified =
                     r.status === "verified" || r.status === "approved";
+                  const rawReceipt = (r.receipt_url || r.receipt_path || "").trim();
+                  const receiptHref = rawReceipt
+                    ? resolveMediaUrl(rawReceipt) || rawReceipt
+                    : null;
 
                   return (
                     <div
@@ -832,9 +837,9 @@ export default function AdminOperationsAccordions({
                           )}
                         </div>
                         <div className="flex items-center gap-2">
-                          {r.receipt_url && (
+                          {receiptHref && (
                             <a
-                              href={r.receipt_url}
+                              href={receiptHref}
                               target="_blank"
                               rel="noreferrer"
                               className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
