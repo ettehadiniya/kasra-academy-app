@@ -139,6 +139,7 @@ export default function MembersManagementPage() {
   const [athleteMap, setAthleteMap] = useState<Record<string, AthleteProfileRow>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
@@ -204,7 +205,7 @@ export default function MembersManagementPage() {
   }, []);
 
   useEffect(() => {
-    loadData();
+    void loadData();
   }, [loadData]);
 
   const parentsList = useMemo(
@@ -360,6 +361,15 @@ export default function MembersManagementPage() {
   }
 
   async function handleToggleActive(member: ProfileRow) {
+    const actorProfileId = getAdminActorId();
+    if (!actorProfileId) {
+      setMessage({
+        type: "error",
+        text: "شناسه مدیر یافت نشد. لطفاً مجدداً وارد شوید.",
+      });
+      return;
+    }
+
     const nextActive = !member.is_active;
     const confirmText = nextActive
       ? "آیا «" + member.full_name + "» دوباره فعال شود؟"
@@ -372,36 +382,54 @@ export default function MembersManagementPage() {
 
     if (!window.confirm(confirmText)) return;
 
-    setSaving(true);
+    setTogglingId(member.id);
     setMessage(null);
 
-    const { error } = await supabase
-      .from("profiles")
-      .update({ is_active: nextActive })
-      .eq("id", member.id);
+    try {
+      const res = await fetch("/api/profile/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId,
+          targetProfileId: member.id,
+          patch: { is_active: nextActive },
+        }),
+      });
 
-    if (error) {
-      setMessage({ type: "error", text: "خطا در تغییر وضعیت: " + error.message });
-      setSaving(false);
-      return;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMessage({
+          type: "error",
+          text: data?.error || "خطا در تغییر وضعیت عضو.",
+        });
+        return;
+      }
+
+      if (!nextActive && member.role === "athlete") {
+        await supabase
+          .from("enrollments")
+          .update({ enrollment_status: "dropped" })
+          .eq("athlete_id", member.id)
+          .eq("enrollment_status", "active");
+      }
+
+      setProfiles((prev) =>
+        prev.map((p) => (p.id === member.id ? { ...p, is_active: nextActive } : p))
+      );
+      setMessage({
+        type: "success",
+        text: nextActive
+          ? "«" + member.full_name + "» دوباره فعال شد."
+          : "«" + member.full_name + "» به لیست اعضای خارج‌شده (غیرفعال) منتقل شد.",
+      });
+    } catch {
+      setMessage({
+        type: "error",
+        text: "خطای ارتباط با سرور هنگام تغییر وضعیت.",
+      });
+    } finally {
+      setTogglingId(null);
     }
-
-    if (!nextActive && member.role === "athlete") {
-      await supabase
-        .from("enrollments")
-        .update({ enrollment_status: "dropped" })
-        .eq("athlete_id", member.id)
-        .eq("enrollment_status", "active");
-    }
-
-    setSaving(false);
-    setMessage({
-      type: "success",
-      text: nextActive
-        ? "«" + member.full_name + "» دوباره فعال شد."
-        : "«" + member.full_name + "» به لیست اعضای خارج‌شده (غیرفعال) منتقل شد.",
-    });
-    await loadData();
   }
 
   function openEditModal(member: ProfileRow) {
@@ -552,6 +580,15 @@ export default function MembersManagementPage() {
     e.preventDefault();
     if (!editing) return;
 
+    const actorProfileId = getAdminActorId();
+    if (!actorProfileId) {
+      setMessage({
+        type: "error",
+        text: "شناسه مدیر یافت نشد. لطفاً مجدداً وارد شوید.",
+      });
+      return;
+    }
+
     const cleanName = editName.trim().replace(/\s+/g, " ");
     const normalizedPhone = normalizeDigits(editPhone);
     const normalizedUsername = normalizeDigits(editUsername).toLowerCase();
@@ -566,14 +603,35 @@ export default function MembersManagementPage() {
     setSaving(true);
     setMessage(null);
 
+    const res = await fetch("/api/profile/update", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        actorProfileId,
+        targetProfileId: editing.id,
+        patch: {
+          full_name: cleanName,
+          phone: normalizedPhone,
+          is_active: editActive,
+        },
+      }),
+    });
+    const apiData = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      setMessage({
+        type: "error",
+        text: apiData?.error || "خطا در ذخیره تغییرات پروفایل.",
+      });
+      setSaving(false);
+      return;
+    }
+
     const { error: updateErr } = await supabase
       .from("profiles")
       .update({
-        full_name: cleanName,
-        phone: normalizedPhone,
         role: editRole,
         parent_id: editRole === "athlete" && editParentId ? editParentId : null,
-        is_active: editActive,
         avatar_url: editAvatarUrl,
       })
       .eq("id", editing.id);
@@ -987,6 +1045,7 @@ export default function MembersManagementPage() {
                     const hasIssue = needsPhoneFix(m.phone);
                     const linkedParent = m.parent_id ? parentById[m.parent_id] : null;
                     const linkedChildren = childrenByParent[m.id] || [];
+                    const isToggling = togglingId === m.id;
 
                     return (
                       <tr
@@ -1050,16 +1109,20 @@ export default function MembersManagementPage() {
                             </button>
                             <button
                               type="button"
-                              disabled={saving}
-                              onClick={() => handleToggleActive(m)}
+                              disabled={saving || isToggling}
+                              onClick={() => void handleToggleActive(m)}
                               className={
-                                "px-3 py-1.5 rounded-lg text-xs font-medium " +
+                                "px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-50 " +
                                 (m.is_active
                                   ? "bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200"
                                   : "bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200")
                               }
                             >
-                              {m.is_active ? "غیرفعال (خروج)" : "فعال‌سازی مجدد"}
+                              {isToggling
+                                ? "در حال ثبت..."
+                                : m.is_active
+                                ? "غیرفعال (خروج)"
+                                : "فعال‌سازی مجدد"}
                             </button>
                           </div>
                         </td>
@@ -1091,7 +1154,6 @@ export default function MembersManagementPage() {
               </button>
             </div>
 
-            {/* کادر نمایش پیام خطا یا موفقیت داخل مودال */}
             {message && (
               <div
                 className={
@@ -1105,7 +1167,6 @@ export default function MembersManagementPage() {
               </div>
             )}
 
-            {/* باکس درج و حذف عکس پروفایل */}
             <div className="flex items-center gap-4 rounded-2xl bg-slate-50 p-3.5 border border-slate-200">
               <AvatarCircle name={editName || editing.full_name} avatarUrl={editAvatarUrl} size="lg" />
               <div className="flex-1 space-y-2">
@@ -1135,7 +1196,6 @@ export default function MembersManagementPage() {
               </div>
             </div>
 
-            {/* باکس نام کاربری و رمز عبور اختصاصی */}
             <div className="rounded-2xl bg-amber-50/60 p-3.5 border border-amber-200/80 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-extrabold text-slate-800">
