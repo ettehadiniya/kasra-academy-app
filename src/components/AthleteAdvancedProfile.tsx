@@ -29,6 +29,7 @@ export type ViewerRole =
 interface AthleteAdvancedProfileProps {
   athleteId: string;
   viewerRole: ViewerRole;
+  actorProfileId?: string;
 }
 
 interface ModuleSetting {
@@ -106,7 +107,7 @@ function getTodayJalali(): string {
 function toNum(val: string): number | null {
   const cleaned = val
     .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
-    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧۸۹".indexOf(d)))
     .trim();
   if (!cleaned) return null;
   const n = Number(cleaned);
@@ -145,6 +146,7 @@ const MODULE_ICONS: Record<string, React.ReactNode> = {
 export default function AthleteAdvancedProfile({
   athleteId,
   viewerRole,
+  actorProfileId,
 }: AthleteAdvancedProfileProps) {
   const [loading, setLoading] = useState(true);
   const [modules, setModules] = useState<ModuleSetting[]>([]);
@@ -154,7 +156,6 @@ export default function AthleteAdvancedProfile({
   );
   const [saving, setSaving] = useState(false);
 
-  // فیلدهای ذخیره شده در profiles
   const [profileForm, setProfileForm] = useState({
     national_id: "",
     blood_type: "",
@@ -176,7 +177,6 @@ export default function AthleteAdvancedProfile({
     media_consent_signed: false,
   });
 
-  // Wellness & Injury
   const [wellnessLogs, setWellnessLogs] = useState<WellnessLog[]>([]);
   const [wellnessForm, setWellnessForm] = useState({
     sleep_score: 4,
@@ -197,7 +197,6 @@ export default function AthleteAdvancedProfile({
     notes: "",
   });
 
-  // Combine Tests
   const [combineTests, setCombineTests] = useState<CombineTest[]>([]);
   const [combineForm, setCombineForm] = useState({
     test_date_jalali: getTodayJalali(),
@@ -211,7 +210,6 @@ export default function AthleteAdvancedProfile({
     notes: "",
   });
 
-  // IDP
   const [idp, setIdp] = useState<IdpRecord>({
     term_title: "ترم جاری",
     superpower_1: "",
@@ -352,7 +350,6 @@ export default function AthleteAdvancedProfile({
     void loadData();
   }, [loadData]);
 
-  // فیلتر کردن ماژول‌های مجاز بر اساس نقش کاربر
   const visibleModules = useMemo(() => {
     if (viewerRole === "admin" || viewerRole === "manager") return modules;
     return modules.filter((m) => {
@@ -365,7 +362,6 @@ export default function AthleteAdvancedProfile({
     });
   }, [modules, viewerRole]);
 
-  // تخمین قد نهایی (فرمول Mid-Parental Height برای پسران)
   const estimatedAdultHeight = useMemo(() => {
     const f = toNum(profileForm.father_height_cm);
     const m = toNum(profileForm.mother_height_cm);
@@ -385,17 +381,48 @@ export default function AthleteAdvancedProfile({
     if (!athleteId) return;
     setSaving(true);
     setMsg(null);
-    const { error } = await supabase
-      .from("profiles")
-      .update(payload)
-      .eq("id", athleteId);
 
-    if (error) {
-      setMsg({ text: "خطا در ذخیره اطلاعات: " + error.message, type: "err" });
-    } else {
-      setMsg({ text: successText, type: "ok" });
+    let resolvedActorId = (actorProfileId || "").trim();
+    if (!resolvedActorId && typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem("kasra_user");
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (typeof parsed?.id === "string") resolvedActorId = parsed.id.trim();
+      } catch {
+        resolvedActorId = "";
+      }
     }
-    setSaving(false);
+
+    if (!resolvedActorId) {
+      setMsg({ text: "شناسه کاربر برای ذخیره یافت نشد.", type: "err" });
+      setSaving(false);
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/profile/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId: resolvedActorId,
+          targetProfileId: athleteId,
+          patch: payload,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMsg({
+          text: "خطا در ذخیره اطلاعات: " + (data?.error || "دسترسی رد شد."),
+          type: "err",
+        });
+      } else {
+        setMsg({ text: successText, type: "ok" });
+      }
+    } catch {
+      setMsg({ text: "خطای ارتباط با سرور هنگام ذخیره.", type: "err" });
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleAddWellness(e: React.FormEvent) {
@@ -679,7 +706,6 @@ export default function AthleteAdvancedProfile({
 
               {isOpen && (
                 <div className="p-3.5 border-t border-slate-200 bg-white space-y-3 text-xs">
-                  {/* ۱. اطلاعات ایمنی و اداری */}
                   {mod.module_key === "safety_admin" && (
                     <div className="space-y-3">
                       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
@@ -800,7 +826,7 @@ export default function AthleteAdvancedProfile({
                           type="button"
                           disabled={saving}
                           onClick={() =>
-                            saveProfileFields(
+                            void saveProfileFields(
                               {
                                 national_id:
                                   profileForm.national_id.trim() || null,
@@ -824,7 +850,6 @@ export default function AthleteAdvancedProfile({
                     </div>
                   )}
 
-                  {/* ۲. اطلاعات تخصصی بسکتبال و آنتروپومتری */}
                   {mod.module_key === "basketball_anthro" && (
                     <div className="space-y-3">
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -946,7 +971,6 @@ export default function AthleteAdvancedProfile({
                     </div>
                   )}
 
-                  {/* ۳. اطلاعات تحصیلی و هدف ترم */}
                   {mod.module_key === "academic_goals" && (
                     <div className="space-y-3">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1006,7 +1030,7 @@ export default function AthleteAdvancedProfile({
                         type="button"
                         disabled={saving}
                         onClick={() =>
-                          saveProfileFields(
+                          void saveProfileFields(
                             {
                               school_grade:
                                 profileForm.school_grade.trim() || null,
@@ -1025,7 +1049,6 @@ export default function AthleteAdvancedProfile({
                     </div>
                   )}
 
-                  {/* ۴. بلوغ بیولوژیکی و آنتروپومتری پیشرفته */}
                   {mod.module_key === "bio_maturity" && (
                     <div className="space-y-3">
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -1158,7 +1181,6 @@ export default function AthleteAdvancedProfile({
                     </div>
                   )}
 
-                  {/* ۵. پایش آمادگی روزانه و آسیب‌دیدگی */}
                   {mod.module_key === "wellness_load" && (
                     <div className="space-y-4">
                       <form
@@ -1243,7 +1265,7 @@ export default function AthleteAdvancedProfile({
                                 {w.notes ? (
                                   <span className="text-slate-500">
                                     {" "}
-                                    • {w.notes}
+- {w.notes}
                                   </span>
                                 ) : null}
                               </span>
@@ -1255,7 +1277,6 @@ export default function AthleteAdvancedProfile({
                         </div>
                       )}
 
-                      {/* ثبت و تاریخچه آسیب‌دیدگی */}
                       <form
                         onSubmit={handleAddInjury}
                         className="rounded-xl bg-rose-50/50 p-3 border border-rose-200/70 space-y-2.5"
@@ -1358,7 +1379,7 @@ export default function AthleteAdvancedProfile({
                                   {inj.expected_return_jalali ? (
                                     <span className="text-slate-500">
                                       {" "}
-                                      • بازگشت احتمالی:{" "}
+- بازگشت احتمالی:{" "}
                                       {inj.expected_return_jalali}
                                     </span>
                                   ) : null}
@@ -1407,7 +1428,6 @@ export default function AthleteAdvancedProfile({
                     </div>
                   )}
 
-                  {/* ۶. تست‌های استاندارد کومباین بسکتبال */}
                   {mod.module_key === "combine_tests" && (
                     <div className="space-y-3">
                       {isStaff && (
@@ -1588,7 +1608,6 @@ export default function AthleteAdvancedProfile({
                     </div>
                   )}
 
-                  {/* ۷. برنامه توسعه فردی (IDP) */}
                   {mod.module_key === "idp_plan" && (
                     <form onSubmit={handleSaveIdp} className="space-y-3">
                       <div>
@@ -1720,7 +1739,6 @@ export default function AthleteAdvancedProfile({
                     </form>
                   )}
 
-                  {/* ۸. مدارک قانونی و رضایت‌نامه‌های دیجیتال */}
                   {mod.module_key === "digital_waivers" && (
                     <div className="space-y-3">
                       <label className="flex items-center gap-2.5 cursor-pointer">
@@ -1766,7 +1784,7 @@ export default function AthleteAdvancedProfile({
                           type="button"
                           disabled={saving}
                           onClick={() =>
-                            saveProfileFields(
+                            void saveProfileFields(
                               {
                                 training_waiver_signed:
                                   profileForm.training_waiver_signed,
