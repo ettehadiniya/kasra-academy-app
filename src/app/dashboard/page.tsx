@@ -9,6 +9,7 @@ import { resolveMediaUrl } from "@/lib/media";
 import AdminOperationsAccordions from "@/components/AdminOperationsAccordions";
 import CoachCourtPanel, { CoachClassItem } from "@/components/CoachCourtPanel";
 import CoachHomeDrillQuickBar from "@/components/CoachHomeDrillQuickBar";
+import TargetedDrillAssigner from "@/components/TargetedDrillAssigner";
 import CoachPayrollPanel from "@/components/CoachPayrollPanel";
 import AdminHomeDrillManager from "@/components/AdminHomeDrillManager";
 import WeeklyHomeDrillsBox from "@/components/WeeklyHomeDrillsBox";
@@ -626,7 +627,7 @@ export default function DashboardPage() {
               </Link>
             </section>
 
-            {/* مدیریت تکالیف خانگی */}
+            {/* مدیریت تکالیف خانگی + تخصیص هدفمند */}
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -645,7 +646,15 @@ export default function DashboardPage() {
                     : "باز کردن تکالیف خانگی"}
                 </button>
               </div>
-              {showHomeDrills && <AdminHomeDrillManager />}
+              {showHomeDrills && (
+                <div className="space-y-4">
+                  <TargetedDrillAssigner
+                    actorProfileId={user.id}
+                    role={user.role as "admin" | "manager"}
+                  />
+                  <AdminHomeDrillManager />
+                </div>
+              )}
             </section>
 
             {/* مدیریت حق‌الزحمه مربیان */}
@@ -796,7 +805,7 @@ export default function DashboardPage() {
                 <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-slate-50 p-4 sm:p-6 shadow-2xl border border-slate-200 space-y-4 print:max-h-none print:overflow-visible print:border-0 print:shadow-none print:bg-white print:p-0">
                   <div className="flex items-center justify-between border-b border-slate-200 pb-3 print:hidden">
                     <h3 className="text-sm sm:text-base font-black text-slate-900">
-                      گزارش جامع ۳۶۰ درجه: {adminReportAthlete.name}
+                      پرونده و گزارش ۳۶۰ درجه: {adminReportAthlete.name}
                     </h3>
                     <button
                       type="button"
@@ -806,6 +815,13 @@ export default function DashboardPage() {
                       بستن ✕
                     </button>
                   </div>
+
+                  <AthleteAdvancedProfile
+                    athleteId={adminReportAthlete.id}
+                    viewerRole="admin"
+                    actorProfileId={user.id}
+                  />
+
                   <AthleteReport360
                     athleteId={adminReportAthlete.id}
                     athleteName={adminReportAthlete.name}
@@ -844,11 +860,17 @@ export default function DashboardPage() {
                     </button>
                   </div>
                   {showHomeDrills && (
-                    <CoachHomeDrillQuickBar
-                      selectedClassCode={coachClasses[0]?.class_code}
-                      classIdMap={coachClassIdMap}
-                      actorProfileId={user.id}
-                    />
+                    <div className="space-y-4">
+                      <TargetedDrillAssigner
+                        actorProfileId={user.id}
+                        role={user.role as "coach" | "instructor"}
+                      />
+                      <CoachHomeDrillQuickBar
+                        selectedClassCode={coachClasses[0]?.class_code}
+                        classIdMap={coachClassIdMap}
+                        actorProfileId={user.id}
+                      />
+                    </div>
                   )}
                 </section>
 
@@ -895,6 +917,7 @@ export default function DashboardPage() {
                   <AthleteAdvancedProfile
                     athleteId={selectedAthlete.id}
                     viewerRole="coach"
+                    actorProfileId={user.id}
                   />
 
                   <div className="border-t border-slate-200 pt-4">
@@ -1015,6 +1038,13 @@ export default function DashboardPage() {
                   <AthleteInsuranceCard
                     athleteId={child.athlete_id}
                     title={`کارت بیمه ورزشی — ${child.athlete_name}`}
+                  />
+
+                  {/* ویرایش اطلاعات عمومی توسط والدین (موارد فنی فقط‌خواندنی) */}
+                  <AthleteAdvancedProfile
+                    athleteId={child.athlete_id}
+                    viewerRole="parent"
+                    actorProfileId={user.id}
                   />
 
                   {/* کارت ترکیبی عضویت+XP + باکس هفتگی تکالیف + کارنامه */}
