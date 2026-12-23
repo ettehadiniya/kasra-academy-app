@@ -526,6 +526,9 @@ export default function AdminOperationsAccordions({
         text: "تغییرات رسید ذخیره و مانده شهریه ورزشکار به‌روزرسانی شد.",
       });
       loadHeaderKpis();
+      if (openSections.classes) {
+        void loadClasses();
+      }
     } catch {
       setToast({ type: "err", text: "خطا در ارتباط با سرور" });
     } finally {
@@ -645,6 +648,11 @@ export default function AdminOperationsAccordions({
       ? Math.round((kpi.classesEnrolled / kpi.classesCapacity) * 100)
       : 0;
 
+  const manualVsReceiptsDiff = Math.max(
+    0,
+    kpi.classesCollected - kpi.receiptsVerifiedAmount
+  );
+
   return (
     <div dir="rtl" className="space-y-3">
       {toast && (
@@ -749,7 +757,7 @@ export default function AdminOperationsAccordions({
           </div>
           <div className="flex items-center gap-3 text-xs">
             <span className="font-bold text-emerald-700">
-              جمع تأییدشده: {formatToman(kpi.receiptsVerifiedAmount)}
+              جمع رسیدهای تأییدشده: {formatToman(kpi.receiptsVerifiedAmount)}
             </span>
             <span className="text-slate-400">
               {openSections.receipts ? "▲" : "▼"}
@@ -758,7 +766,10 @@ export default function AdminOperationsAccordions({
         </button>
 
         {openSections.receipts && (
-          <div className="border-t border-slate-100 p-4">
+          <div className="border-t border-slate-100 p-4 space-y-3">
+            <p className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600">
+              این جمع فقط شامل رسیدهای ثبت‌شده و تأییدشده در جدول پرداخت‌هاست؛ تسویه‌های دستی ثبت‌شده در ثبت‌نام‌ها در این عدد لحاظ نمی‌شوند.
+            </p>
             {loadingSection.receipts ? (
               <p className="text-xs text-slate-400">در حال دریافت رسیدها...</p>
             ) : !receipts || receipts.length === 0 ? (
@@ -909,9 +920,10 @@ export default function AdminOperationsAccordions({
               {occupancyPct.toLocaleString("fa-IR")}%
             </span>
           </div>
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
             <span className="font-semibold text-emerald-700">
-              وصولی: {formatToman(kpi.classesCollected)}
+              وصولی ثبت‌نام‌ها (شامل تسویه دستی):{" "}
+              {formatToman(kpi.classesCollected)}
             </span>
             <span className="font-semibold text-rose-700">
               مطالبات: {formatToman(kpi.classesOutstanding)}
@@ -923,7 +935,12 @@ export default function AdminOperationsAccordions({
         </button>
 
         {openSections.classes && (
-          <div className="border-t border-slate-100 p-4">
+          <div className="border-t border-slate-100 p-4 space-y-3">
+            {manualVsReceiptsDiff > 0 && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-950">
+                اختلاف {formatToman(manualVsReceiptsDiff)} با «جمع رسیدهای تأییدشده» ناشی از تسویه‌های دستی ثبت‌شده در بخش مدیریت شهریه (بدون ردیف رسید) است و خطا محسوب نمی‌شود.
+              </div>
+            )}
             {loadingSection.classes ? (
               <p className="text-xs text-slate-400">در حال دریافت اطلاعات کلاس‌ها...</p>
             ) : !classesData || classesData.length === 0 ? (
@@ -935,7 +952,7 @@ export default function AdminOperationsAccordions({
                     <tr>
                       <th className="py-2 pl-2">کلاس</th>
                       <th className="py-2 pl-2">ظرفیت / ثبت‌نام</th>
-                      <th className="py-2 pl-2">وصولی</th>
+                      <th className="py-2 pl-2">وصولی ثبت‌نام‌ها (دستی + رسید)</th>
                       <th className="py-2">مطالبات</th>
                     </tr>
                   </thead>
