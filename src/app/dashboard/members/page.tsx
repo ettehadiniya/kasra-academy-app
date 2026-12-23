@@ -63,17 +63,6 @@ function normalizeDigits(input: string): string {
     .trim();
 }
 
-function generateUuid(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === "x" ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
-}
-
 function generateRandomPass(len = 6): string {
   const chars = "23456789abcdefghjkmnpqrstuvwxyz";
   let out = "";
@@ -294,8 +283,16 @@ export default function MembersManagementPage() {
       return;
     }
 
+    const actorProfileId = getAdminActorId();
+    if (!actorProfileId) {
+      setMessage({
+        type: "error",
+        text: "شناسه مدیر یافت نشد. لطفاً مجدداً وارد شوید.",
+      });
+      return;
+    }
+
     const normalizedPhone = normalizeDigits(newPhone);
-    const finalPhone = normalizedPhone || "pending-" + generateUuid().slice(0, 8);
     const finalUsername =
       normalizeDigits(newUsername).toLowerCase() ||
       (/^09\d{9}$/.test(normalizedPhone)
@@ -303,76 +300,70 @@ export default function MembersManagementPage() {
         : "ks" + String(Math.floor(1000 + Math.random() * 9000)));
     const finalPassword = normalizeDigits(newPassword) || generateRandomPass(6);
     const normalizedEmergency = normalizeDigits(newEmergencyPhone) || null;
-    const newId = generateUuid();
 
     setSaving(true);
     setMessage(null);
 
-    const { error: insertErr } = await supabase.from("profiles").insert({
-      id: newId,
-      full_name: cleanName,
-      phone: finalPhone,
-      username: finalUsername,
-      role: newRole,
-      parent_id: newRole === "athlete" && newParentId ? newParentId : null,
-      is_active: true,
-    });
+    try {
+      const res = await fetch("/api/admin/members", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId,
+          full_name: cleanName,
+          phone: normalizedPhone || undefined,
+          username: finalUsername,
+          password: finalPassword,
+          role: newRole,
+          current_level_id: newRole === "athlete" ? newLevelId : undefined,
+          parent_id: newRole === "athlete" && newParentId ? newParentId : null,
+          emergency_contact_phone:
+            newRole === "athlete" ? normalizedEmergency : null,
+          admin_also_coach: newRole === "admin" ? newAdminAlsoCoach : false,
+        }),
+      });
 
-    if (insertErr) {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMessage({
+          type: "error",
+          text: data?.error || "خطا در ثبت عضو جدید.",
+        });
+        setSaving(false);
+        return;
+      }
+
+      const returnedUsername = String(data?.username || finalUsername);
+      const returnedPassword = String(data?.password || finalPassword);
+
+      setNewName("");
+      setNewPhone("");
+      setNewUsername("");
+      setNewPassword("123456");
+      setNewEmergencyPhone("");
+      setNewParentId("");
+      setNewLevelId(1);
+      setNewAdminAlsoCoach(false);
+      setShowAddForm(false);
+      setSaving(false);
+      setMessage({
+        type: "success",
+        text:
+          "«" +
+          cleanName +
+          "» ثبت شد | نام کاربری: " +
+          returnedUsername +
+          " | رمز عبور: " +
+          returnedPassword,
+      });
+      await loadData();
+    } catch {
+      setSaving(false);
       setMessage({
         type: "error",
-        text:
-          insertErr.code === "23505"
-            ? "شماره موبایل یا نام کاربری واردشده تکراری است."
-            : "خطا در ثبت عضو: " + insertErr.message,
-      });
-      setSaving(false);
-      return;
-    }
-
-    await supabase.rpc("kasra_admin_set_credentials", {
-      p_target_id: newId,
-      p_new_username: finalUsername,
-      p_new_password: finalPassword,
-    });
-
-    if (newRole === "athlete") {
-      await supabase.from("athlete_profiles").insert({
-        athlete_id: newId,
-        current_level_id: newLevelId,
-        emergency_contact_phone: normalizedEmergency,
-        is_term_profile_finalized: false,
-      });
-    } else if (newRole === "coach" || (newRole === "admin" && newAdminAlsoCoach)) {
-      await supabase.from("coach_profiles").insert({
-        coach_id: newId,
-        base_salary_per_session: 0,
-        monthly_fixed_allowance: 0,
-        is_public: true,
+        text: "خطای ارتباط با سرور هنگام ثبت عضو.",
       });
     }
-
-    setNewName("");
-    setNewPhone("");
-    setNewUsername("");
-    setNewPassword("123456");
-    setNewEmergencyPhone("");
-    setNewParentId("");
-    setNewLevelId(1);
-    setNewAdminAlsoCoach(false);
-    setShowAddForm(false);
-    setSaving(false);
-    setMessage({
-      type: "success",
-      text:
-        "«" +
-        cleanName +
-        "» ثبت شد | نام کاربری: " +
-        finalUsername +
-        " | رمز عبور: " +
-        finalPassword,
-    });
-    await loadData();
   }
 
   async function handleToggleActive(member: ProfileRow) {
