@@ -768,7 +768,9 @@ export default function DashboardPage() {
                     : "مدیریت کد تخفیف"}
                 </button>
               </div>
-              {showDiscountCodes && <AdminDiscountCodesManager />}
+              {showDiscountCodes && (
+                <AdminDiscountCodesManager actorProfileId={user.id} />
+              )}
             </section>
 
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
@@ -1137,6 +1139,7 @@ export default function DashboardPage() {
                           ? Number(child.remaining_tuition)
                           : undefined
                       }
+                      defaultOpen={isChildRestricted}
                       onSuccess={() => void loadRoleData(user)}
                     />
 
