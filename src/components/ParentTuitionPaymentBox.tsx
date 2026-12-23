@@ -2,284 +2,217 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import {
-  CreditCard,
-  Upload,
-  CheckCircle2,
-  AlertCircle,
-  Calendar,
-  Copy,
-  Check,
-  Loader2,
-  ChevronDown,
-} from "lucide-react";
 
-interface ParentTuitionPaymentBoxProps {
+export interface ParentTuitionPaymentBoxProps {
   athleteId: string;
-  parentId: string;
-  remainingTuition?: number | null;
-  tuitionAmount?: number | null;
-  paymentStatus?: string | null;
+  actorProfileId?: string;
+  athleteName?: string;
+  outstandingAmount?: number;
   onSuccess?: () => void;
 }
 
-interface TuitionCardSettings {
-  number: string;
-  holder: string;
-  bank: string;
-}
-
-interface ActiveEnrollmentSummary {
+interface PaymentRecord {
   id: string;
-  class_id: string | null;
-  tuition_amount: number;
-  discount_amount: number;
-  paid_amount: number;
-  payment_status: string | null;
+  amount: number;
+  status: string;
+  tracking_code: string | null;
+  receipt_date_jalali: string | null;
+  receipt_url: string | null;
+  admin_note: string | null;
+  created_at: string;
 }
 
-const JALALI_MONTHS = [
-  { value: "01", label: "فروردین" },
-  { value: "02", label: "اردیبهشت" },
-  { value: "03", label: "خرداد" },
-  { value: "04", label: "تیر" },
-  { value: "05", label: "مرداد" },
-  { value: "06", label: "شهریور" },
-  { value: "07", label: "مهر" },
-  { value: "08", label: "آبان" },
-  { value: "09", label: "آذر" },
-  { value: "10", label: "دی" },
-  { value: "11", label: "بهمن" },
-  { value: "12", label: "اسفند" },
-];
+const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 
-function toEnglishDigits(str: string): string {
-  return str
-    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
-    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+function normalizeDigits(input: string): string {
+  return input
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
     .trim();
 }
 
-function formatCardNumber(raw: string): string {
-  const digits = toEnglishDigits(raw).replace(/\D/g, "");
-  return digits.length === 16 ? digits.replace(/(\d{4})(?=\d)/g, "$1-") : raw;
+function isValidJalaliDate(raw: string): boolean {
+  const cleaned = normalizeDigits(raw)
+    .replace(/[-.\\]/g, "/")
+    .replace(/\s+/g, "");
+  const parts = cleaned.split("/");
+  if (parts.length !== 3) return false;
+  const [y, m, d] = parts;
+  if (!/^\d{4}$/.test(y) || !/^\d{1,2}$/.test(m) || !/^\d{1,2}$/.test(d)) {
+    return false;
+  }
+  const yn = Number(y);
+  const mn = Number(m);
+  const dn = Number(d);
+  if (yn < 1390 || yn > 1450 || mn < 1 || mn > 12 || dn < 1) return false;
+  if (mn <= 6 && dn > 31) return false;
+  if (mn > 6 && dn > 30) return false;
+  return true;
 }
 
-function getTodayJalaliParts() {
-  try {
-    const parts = new Intl.DateTimeFormat("en-US-u-ca-persian", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      timeZone: "Asia/Tehran",
-    }).formatToParts(new Date());
+function normalizeJalaliDate(raw: string): string {
+  const cleaned = normalizeDigits(raw)
+    .replace(/[-.\\]/g, "/")
+    .replace(/\s+/g, "");
+  const parts = cleaned.split("/");
+  if (parts.length !== 3) return cleaned;
+  return `${parts[0]}/${parts[1].padStart(2, "0")}/${parts[2].padStart(2, "0")}`;
+}
 
-    const read = (type: string, fallback: string) =>
-      toEnglishDigits(parts.find((p) => p.type === type)?.value || "").replace(
-        /[^0-9]/g,
-        ""
-      ) || fallback;
+function formatToman(value: number): string {
+  return `${Number(value || 0).toLocaleString("fa-IR")} تومان`;
+}
 
-    return {
-      year: read("year", "1405"),
-      month: read("month", "01").padStart(2, "0"),
-      day: read("day", "01").padStart(2, "0"),
-    };
-  } catch {
-    return { year: "1405", month: "10", day: "01" };
+function resolveActorIdFromStorage(fallbackId: string): string {
+  if (typeof window === "undefined") return fallbackId;
+  const keys = ["kasra_user", "user", "profile", "academy_user"];
+  for (const key of keys) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as { id?: string; profile_id?: string };
+      const id = parsed?.id || parsed?.profile_id;
+      if (id && typeof id === "string") return id;
+    } catch {
+      // ignore malformed storage entry
+    }
   }
+  return fallbackId;
 }
 
 export default function ParentTuitionPaymentBox({
   athleteId,
-  parentId,
-  remainingTuition,
-  tuitionAmount,
-  paymentStatus,
+  actorProfileId,
+  athleteName,
+  outstandingAmount,
   onSuccess,
 }: ParentTuitionPaymentBoxProps) {
-  const today = useMemo(() => getTodayJalaliParts(), []);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const [cardInfo, setCardInfo] = useState<TuitionCardSettings>({
-    number: "",
-    holder: "",
-    bank: "",
-  });
-  const [enrollmentInfo, setEnrollmentInfo] =
-    useState<ActiveEnrollmentSummary | null>(null);
-  const [cardLoading, setCardLoading] = useState(true);
-  const [copied, setCopied] = useState(false);
-  const [copyError, setCopyError] = useState(false);
-  const [manualExpand, setManualExpand] = useState<boolean | null>(null);
-
-  const [amount, setAmount] = useState(
-    remainingTuition && remainingTuition > 0 ? String(remainingTuition) : ""
+  const [amount, setAmount] = useState<string>(
+    outstandingAmount && outstandingAmount > 0 ? String(outstandingAmount) : ""
   );
-  const [trackingCode, setTrackingCode] = useState("");
-  const [jalaliYear, setJalaliYear] = useState(today.year);
-  const [jalaliMonth, setJalaliMonth] = useState(today.month);
-  const [jalaliDay, setJalaliDay] = useState(today.day);
-  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptDate, setReceiptDate] = useState<string>("");
+  const [trackingCode, setTrackingCode] = useState<string>("");
+  const [paymentMethod, setPaymentMethod] = useState<string>("card_to_card");
+  const [file, setFile] = useState<File | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    let mounted = true;
-
-    async function loadMeta() {
-      setCardLoading(true);
-      const [settingsRes, enrRes] = await Promise.all([
-        supabase
-          .from("site_settings")
-          .select("tuition_card_number, tuition_card_holder, tuition_bank_name")
-          .eq("id", 1)
-          .maybeSingle(),
-        supabase
-          .from("enrollments")
-          .select(
-            "id, class_id, tuition_amount, discount_amount, paid_amount, payment_status, enrollment_status, enrolled_at"
-          )
-          .eq("athlete_id", athleteId)
-          .in("enrollment_status", ["active", "pending_approval"])
-          .order("enrolled_at", { ascending: false })
-          .limit(5),
-      ]);
-
-      if (!mounted) return;
-      if (!settingsRes.error && settingsRes.data) {
-        setCardInfo({
-          number: String(settingsRes.data.tuition_card_number || "").trim(),
-          holder: String(settingsRes.data.tuition_card_holder || "").trim(),
-          bank: String(settingsRes.data.tuition_bank_name || "").trim(),
-        });
-      }
-
-      if (!enrRes.error && Array.isArray(enrRes.data) && enrRes.data.length > 0) {
-        const rows = enrRes.data as Array<{
-          id: string;
-          class_id: string | null;
-          tuition_amount: number | null;
-          discount_amount: number | null;
-          paid_amount: number | null;
-          payment_status: string | null;
-          enrollment_status: string | null;
-        }>;
-        // اولویت با ثبت‌نام فعال و دارای مبلغ شهریه یا پرداختی
-        rows.sort((a, b) => {
-          const score = (r: typeof a) =>
-            (r.enrollment_status === "active" ? 10 : 0) +
-            (Number(r.tuition_amount || 0) > 0 ? 5 : 0) +
-            (Number(r.paid_amount || 0) > 0 ? 3 : 0);
-          return score(b) - score(a);
-        });
-        const best = rows[0];
-        const summary: ActiveEnrollmentSummary = {
-          id: best.id,
-          class_id: best.class_id,
-          tuition_amount: Number(best.tuition_amount || 0),
-          discount_amount: Number(best.discount_amount || 0),
-          paid_amount: Number(best.paid_amount || 0),
-          payment_status: best.payment_status,
-        };
-        setEnrollmentInfo(summary);
-        const net = Math.max(0, summary.tuition_amount - summary.discount_amount);
-        const rem = Math.max(0, net - summary.paid_amount);
-        if (rem > 0) setAmount((prev) => prev || String(rem));
-      }
-
-      setCardLoading(false);
-    }
-
-    if (athleteId) void loadMeta();
-    return () => {
-      mounted = false;
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    };
-  }, [athleteId]);
-
-  const effectiveStatus = paymentStatus ?? enrollmentInfo?.payment_status ?? null;
-  const effectiveTuition =
-    tuitionAmount !== undefined && tuitionAmount !== null
-      ? Number(tuitionAmount)
-      : enrollmentInfo?.tuition_amount ?? 0;
-  const effectiveDiscount = enrollmentInfo?.discount_amount ?? 0;
-  const effectiveNetFee = Math.max(0, effectiveTuition - effectiveDiscount);
-  const effectiveRemaining =
-    remainingTuition !== undefined && remainingTuition !== null
-      ? Math.max(
-          0,
-          effectiveNetFee > 0
-            ? Math.max(effectiveNetFee - (enrollmentInfo?.paid_amount ?? 0), Number(remainingTuition))
-            : Number(remainingTuition)
-        )
-      : Math.max(0, effectiveNetFee - (enrollmentInfo?.paid_amount ?? 0));
-
-  const feeNotConfigured =
-    effectiveStatus !== "exempt" && effectiveNetFee <= 0 && !cardLoading;
-
-  // تسویه واقعی: فقط معافیت یا پرداخت کامل یک شهریهٔ دارای مبلغ > 0
-  const isSettled =
-    !cardLoading &&
-    (effectiveStatus === "exempt" ||
-      (effectiveStatus === "paid" &&
-        effectiveNetFee > 0 &&
-        effectiveRemaining <= 0));
-
-  const isExpanded = manualExpand !== null ? manualExpand : !isSettled;
-
-  const years = useMemo(() => {
-    const current = Number(today.year) || 1405;
-    return [String(current - 1), String(current), String(current + 1)];
-  }, [today.year]);
-
-  const days = useMemo(
-    () => Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, "0")),
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState<boolean>(true);
+  const [submittedFingerprints, setSubmittedFingerprints] = useState<string[]>(
     []
   );
 
-  const cleanCardDigits = toEnglishDigits(cardInfo.number).replace(/\D/g, "");
-  const cardTextToCopy = cleanCardDigits || cardInfo.number;
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  async function handleCopyCard() {
-    if (!cardTextToCopy) return;
-    setCopyError(false);
-    let ok = false;
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(cardTextToCopy);
-        ok = true;
-      } catch {
-        ok = false;
+  // خواندن اثرانگشت‌های ثبت‌شده در نشست فعلی برای جلوگیری از ارسال تکراری
+  useEffect(() => {
+    if (typeof window === "undefined" || !athleteId) return;
+    try {
+      const saved = window.sessionStorage.getItem(
+        `kasra_receipt_fps_${athleteId}`
+      );
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setSubmittedFingerprints(parsed);
       }
+    } catch {
+      // ignore
     }
-    if (!ok && typeof document !== "undefined") {
-      try {
-        const textarea = document.createElement("textarea");
-        textarea.value = cardTextToCopy;
-        textarea.setAttribute("readonly", "");
-        textarea.style.position = "fixed";
-        textarea.style.top = "-9999px";
-        textarea.style.opacity = "0";
-        document.body.appendChild(textarea);
-        textarea.select();
-        ok = document.execCommand("copy");
-        document.body.removeChild(textarea);
-      } catch {
-        ok = false;
+  }, [athleteId]);
+
+  // دریافت سبک و سریع سوابق رسیدهای این ورزشکار (فقط ستون‌های لازم)
+  useEffect(() => {
+    let active = true;
+    if (!athleteId) return;
+
+    async function loadPayments() {
+      setLoadingHistory(true);
+      const { data, error } = await supabase
+        .from("tuition_payments")
+        .select(
+          "id, amount, status, tracking_code, receipt_date_jalali, receipt_url, admin_note, created_at"
+        )
+        .eq("athlete_id", athleteId)
+        .order("created_at", { ascending: false })
+        .limit(15);
+
+      if (!active) return;
+      if (!error && data) {
+        setPayments(data as PaymentRecord[]);
       }
+      setLoadingHistory(false);
     }
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    if (ok) {
-      setCopied(true);
-      copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
-    } else {
-      setCopyError(true);
-      copyTimerRef.current = setTimeout(() => setCopyError(false), 3000);
+
+    loadPayments();
+    return () => {
+      active = false;
+    };
+  }, [athleteId]);
+
+  const parsedAmount = useMemo(() => {
+    const clean = normalizeDigits(amount).replace(/[,،\s]/g, "");
+    const n = Number(clean);
+    return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+  }, [amount]);
+
+  const dateIsValid = useMemo(
+    () => isValidJalaliDate(receiptDate),
+    [receiptDate]
+  );
+
+  const currentFingerprint = useMemo(() => {
+    if (!parsedAmount || !dateIsValid) return "";
+    const normDate = normalizeJalaliDate(receiptDate);
+    const normTrack = normalizeDigits(trackingCode);
+    return `${athleteId}|${parsedAmount}|${normDate}|${normTrack}`;
+  }, [athleteId, parsedAmount, dateIsValid, receiptDate, trackingCode]);
+
+  const isDuplicateInHistory = useMemo(() => {
+    if (!currentFingerprint) return false;
+    if (submittedFingerprints.includes(currentFingerprint)) return true;
+
+    const normDate = normalizeJalaliDate(receiptDate);
+    const normTrack = normalizeDigits(trackingCode);
+    return payments.some(
+      (p) =>
+        (p.status === "pending" || p.status === "verified") &&
+        Number(p.amount) === parsedAmount &&
+        normalizeJalaliDate(p.receipt_date_jalali || "") === normDate &&
+        normalizeDigits(p.tracking_code || "") === normTrack
+    );
+  }, [
+    currentFingerprint,
+    submittedFingerprints,
+    payments,
+    parsedAmount,
+    receiptDate,
+    trackingCode,
+  ]);
+
+  const canSubmit =
+    !submitting &&
+    parsedAmount > 0 &&
+    dateIsValid &&
+    Boolean(file) &&
+    !isDuplicateInHistory;
+
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    setErrorMsg(null);
+    const selected = e.target.files?.[0] || null;
+    if (!selected) {
+      setFile(null);
+      return;
     }
+    if (selected.size > MAX_FILE_SIZE) {
+      setErrorMsg("حجم فایل رسید نباید بیشتر از ۵ مگابایت باشد.");
+      setFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+    setFile(selected);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -287,302 +220,313 @@ export default function ParentTuitionPaymentBox({
     setErrorMsg(null);
     setSuccessMsg(null);
 
-    const numericAmount = Number(
-      toEnglishDigits(amount).replace(/[^0-9]/g, "")
-    );
-    if (!numericAmount || numericAmount <= 0) {
-      setErrorMsg("لطفاً مبلغ معتبر (به تومان) وارد کنید.");
+    if (parsedAmount <= 0) {
+      setErrorMsg("وارد کردن مبلغ معتبر (بزرگ‌تر از صفر) الزامی است.");
+      return;
+    }
+    if (!dateIsValid) {
+      setErrorMsg("وارد کردن تاریخ معتبر واریز (مثلاً 1405/10/03) الزامی است.");
+      return;
+    }
+    if (!file) {
+      setErrorMsg("بارگذاری تصویر یا فایل رسید واریز الزامی است.");
+      return;
+    }
+    if (isDuplicateInHistory) {
+      setErrorMsg(
+        "این رسید با همین مبلغ، تاریخ و شماره پیگیری قبلاً ثبت شده است."
+      );
       return;
     }
 
     setSubmitting(true);
     try {
-      let receiptUrl: string | null = null;
+      const effectiveActorId =
+        actorProfileId || resolveActorIdFromStorage(athleteId);
 
-      if (receiptFile) {
-        const ext = receiptFile.name.split(".").pop()?.toLowerCase() || "jpg";
-        const filePath = `${athleteId}/${Date.now()}.${ext}`;
-        const { error: uploadError } = await supabase.storage
-          .from("receipts")
-          .upload(filePath, receiptFile, { upsert: true });
+      const formData = new FormData();
+      formData.append("actorProfileId", effectiveActorId);
+      formData.append("athleteId", athleteId);
+      formData.append("amount", String(parsedAmount));
+      formData.append("receipt_date_jalali", normalizeJalaliDate(receiptDate));
+      formData.append("tracking_code", normalizeDigits(trackingCode));
+      formData.append("payment_method", paymentMethod);
+      formData.append("file", file);
 
-        if (uploadError) {
-          throw new Error("خطا در آپلود تصویر رسید: " + uploadError.message);
-        }
+      const res = await fetch("/api/parent/tuition-receipt", {
+        method: "POST",
+        body: formData,
+      });
 
-        const { data: pubData } = supabase.storage
-          .from("receipts")
-          .getPublicUrl(filePath);
-        receiptUrl = pubData.publicUrl;
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        setErrorMsg(data.error || "خطا در ثبت رسید شهریه. لطفاً دوباره تلاش کنید.");
+        return;
       }
 
-      const paymentDateJalali = `${jalaliYear}/${jalaliMonth}/${jalaliDay}`;
+      // ثبت اثرانگشت برای جلوگیری از ارسال مجدد
+      if (currentFingerprint) {
+        const nextFps = Array.from(
+          new Set([...submittedFingerprints, currentFingerprint])
+        );
+        setSubmittedFingerprints(nextFps);
+        try {
+          window.sessionStorage.setItem(
+            `kasra_receipt_fps_${athleteId}`,
+            JSON.stringify(nextFps)
+          );
+        } catch {
+          // ignore
+        }
+      }
 
-      const { error: insertError } = await supabase
-        .from("tuition_payments")
-        .insert({
-          enrollment_id: enrollmentInfo?.id ?? null,
-          class_id: enrollmentInfo?.class_id ?? null,
-          athlete_id: athleteId,
-          parent_id: parentId,
-          amount: numericAmount,
-          payment_method: "card_receipt",
-          tracking_code: toEnglishDigits(trackingCode) || null,
-          receipt_url: receiptUrl,
-          payment_date_jalali: paymentDateJalali,
-          status: "pending",
-        });
-
-      if (insertError) {
-        throw new Error("خطا در ثبت پرداخت: " + insertError.message);
+      // آپدیت محلی لیست بدون ریلود کل صفحه
+      if (data.payment) {
+        setPayments((prev) => [data.payment as PaymentRecord, ...prev]);
       }
 
       setSuccessMsg(
-        `رسید پرداخت به مبلغ ${numericAmount.toLocaleString("fa-IR")} تومان در تاریخ ${paymentDateJalali} ثبت شد و پس از تأیید مدیریت اعمال می‌شود.`
+        "رسید واریز با موفقیت ثبت شد و در انتظار بررسی مدیریت آکادمی است."
       );
+      setFile(null);
       setTrackingCode("");
-      setReceiptFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
-      if (onSuccess) onSuccess();
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "خطای غیرمنتظره در ثبت رسید."
-      );
+      onSuccess?.();
+    } catch {
+      setErrorMsg("خطا در ارتباط با سرور. لطفاً اتصال اینترنت را بررسی کنید.");
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <section
+    <div
       dir="rtl"
-      className="rounded-2xl bg-white p-3.5 sm:p-4 shadow-sm border border-slate-200 space-y-3"
+      className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
     >
-      <button
-        type="button"
-        onClick={() => setManualExpand(!isExpanded)}
-        className="w-full flex flex-wrap items-center justify-between gap-2 text-right"
-      >
-        <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-          {isSettled ? (
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-          ) : (
-            <CreditCard className="h-4 w-4 text-rose-800 shrink-0" />
-          )}
-          <span>
-            {isSettled
-              ? "وضعیت شهریه دوره: تسویه شده"
-              : "ثبت رسید پرداخت شهریه (کارت‌به‌کارت)"}
-          </span>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div>
+          <h3 className="text-base font-bold text-slate-900">
+            ثبت رسید پرداخت شهریه
+            {athleteName ? ` — ${athleteName}` : ""}
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-500">
+            تکمیل مبلغ، تاریخ واریز و بارگذاری تصویر رسید الزامی است.
+          </p>
         </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {isSettled ? (
-            <span className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-              {effectiveStatus === "exempt" ? "معاف" : "تسویه کامل"}
-            </span>
-          ) : feeNotConfigured ? (
-            <span className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
-              مبلغ شهریه هنوز ثبت نشده
-            </span>
-          ) : effectiveRemaining > 0 ? (
-            <span className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-0.5 text-[11px] font-bold text-rose-800">
-              مانده: {effectiveRemaining.toLocaleString("fa-IR")} تومان
-            </span>
-          ) : null}
-
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500">
-            <span>{isExpanded ? "بستن" : "مشاهده / ثبت رسید"}</span>
-            <ChevronDown
-              className={`h-4 w-4 transition-transform ${
-                isExpanded ? "rotate-180" : ""
-              }`}
-            />
+        {typeof outstandingAmount === "number" && outstandingAmount > 0 && (
+          <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 border border-amber-200">
+            مانده قابل پرداخت: {formatToman(outstandingAmount)}
           </span>
-        </div>
-      </button>
+        )}
+      </div>
 
-      {isExpanded && (
-        <div className="space-y-3 pt-2 border-t border-slate-100">
-          {feeNotConfigured && (
-            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-bold text-amber-900">
-              مبلغ شهریه این دوره هنوز توسط مدیریت نهایی نشده است. در صورت واریز، می‌توانید رسید را ثبت کنید تا بررسی شود.
-            </div>
-          )}
-
-          {cardLoading ? (
-            <div className="flex items-center justify-center gap-2 rounded-xl bg-slate-50 border border-slate-200 py-4 text-xs text-slate-500">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>در حال دریافت شماره کارت شهریه...</span>
-            </div>
-          ) : cardInfo.number ? (
-            <div className="rounded-2xl bg-gradient-to-l from-slate-900 to-rose-950 p-4 text-white shadow-sm border border-rose-800/40 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-black text-amber-300">
-                  <CreditCard className="h-4 w-4 shrink-0" />
-                  <span>
-                    شماره کارت جهت واریز شهریه
-                    {cardInfo.bank ? ` (${cardInfo.bank})` : ""}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCopyCard}
-                  className="inline-flex items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1 text-[11px] font-bold text-white transition"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-300" />
-                      <span>کپی شد</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      <span>کپی شماره</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div
-                dir="ltr"
-                className="select-all text-center font-mono text-base sm:text-lg font-black tracking-wider bg-black/25 rounded-xl py-2.5 border border-white/10"
-              >
-                {formatCardNumber(cardInfo.number)}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-200 text-center">
-                {cardInfo.holder && (
-                  <span>
-                    به نام: <strong className="text-white">{cardInfo.holder}</strong>
-                  </span>
-                )}
-                {copyError && (
-                  <span className="text-amber-300 font-bold">
-                    کپی خودکار انجام نشد؛ روی شماره کارت نگه دارید و کپی کنید.
-                  </span>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 text-[11px] font-bold text-amber-900">
-              شماره کارت واریز شهریه هنوز در تنظیمات آکادمی ثبت نشده است.
-            </div>
-          )}
-
-          {errorMsg && (
-            <div className="flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-xs font-bold text-rose-800">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          {successMsg && (
-            <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-xs font-bold text-emerald-800">
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>{successMsg}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  مبلغ واریزی (تومان)
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  required
-                  placeholder="مثلاً 3900000"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-rose-800"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  کد پیگیری / شماره ارجاع
-                </label>
-                <input
-                  type="text"
-                  placeholder="اختیاری"
-                  value={trackingCode}
-                  onChange={(e) => setTrackingCode(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-rose-800"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 mb-1">
-                <Calendar className="h-3.5 w-3.5 text-rose-800" />
-                تاریخ واریز (شمسی)
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                <select
-                  value={jalaliDay}
-                  onChange={(e) => setJalaliDay(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold outline-none focus:border-rose-800"
-                >
-                  {days.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={jalaliMonth}
-                  onChange={(e) => setJalaliMonth(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold outline-none focus:border-rose-800"
-                >
-                  {JALALI_MONTHS.map((m) => (
-                    <option key={m.value} value={m.value}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={jalaliYear}
-                  onChange={(e) => setJalaliYear(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold outline-none focus:border-rose-800"
-                >
-                  {years.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <label className="cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 px-3 py-2.5 text-xs font-bold text-slate-700 transition">
-              <Upload className="h-4 w-4 text-rose-800 shrink-0" />
-              <span className="truncate">
-                {receiptFile
-                  ? receiptFile.name
-                  : "انتخاب تصویر رسید بانکی (اختیاری)"}
-              </span>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
-                className="hidden"
-              />
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              مبلغ واریزی (تومان) <span className="text-rose-600">*</span>
             </label>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={amount}
+              onChange={(e) => {
+                setAmount(e.target.value);
+                setErrorMsg(null);
+                setSuccessMsg(null);
+              }}
+              placeholder="مثلاً 3900000"
+              required
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+            />
+            {parsedAmount > 0 && (
+              <p className="mt-1 text-[11px] text-slate-500">
+                {formatToman(parsedAmount)}
+              </p>
+            )}
+          </div>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full rounded-xl bg-rose-900 hover:bg-rose-800 py-2.5 text-xs font-black text-white transition disabled:opacity-50"
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              تاریخ واریز (شمسی) <span className="text-rose-600">*</span>
+            </label>
+            <input
+              type="text"
+              value={receiptDate}
+              onChange={(e) => {
+                setReceiptDate(e.target.value);
+                setErrorMsg(null);
+                setSuccessMsg(null);
+              }}
+              placeholder="1405/10/03"
+              required
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+            />
+            {receiptDate.trim() !== "" && !dateIsValid && (
+              <p className="mt-1 text-[11px] text-rose-600">
+                فرمت صحیح تاریخ: YYYY/MM/DD (مثلاً 1405/10/03)
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              شماره پیگیری / ارجاع
+            </label>
+            <input
+              type="text"
+              value={trackingCode}
+              onChange={(e) => {
+                setTrackingCode(e.target.value);
+                setErrorMsg(null);
+              }}
+              placeholder="اختیاری (برای بررسی سریع‌تر)"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              روش پرداخت
+            </label>
+            <select
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
             >
-              {submitting ? "در حال ثبت و آپلود رسید..." : "ثبت و ارسال رسید شهریه"}
-            </button>
-          </form>
+              <option value="card_to_card">کارت به کارت</option>
+              <option value="pos">کارت‌خوان (POS)</option>
+              <option value="bank_transfer">انتقال بانکی / شبا</option>
+            </select>
+          </div>
         </div>
-      )}
-    </section>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-700">
+            تصویر یا فایل رسید واریز (حداکثر ۵ مگابایت){" "}
+            <span className="text-rose-600">*</span>
+          </label>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*,.pdf"
+            onChange={handleFileChange}
+            required
+            className="block w-full cursor-pointer rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 file:ml-3 file:rounded-lg file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:border-slate-400"
+          />
+          {file && (
+            <p className="mt-1 text-[11px] text-emerald-700">
+              فایل انتخاب‌شده: {file.name} (
+              {(file.size / 1024).toFixed(0)} کیلوبایت)
+            </p>
+          )}
+        </div>
+
+        {isDuplicateInHistory && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+            این رسید با همین مبلغ، تاریخ و شماره پیگیری قبلاً ثبت شده است و امکان
+            ارسال مجدد آن وجود ندارد.
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+            {errorMsg}
+          </div>
+        )}
+
+        {successMsg && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700">
+            {successMsg}
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={!canSubmit}
+          className="w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
+        >
+          {submitting ? "در حال ارسال و ثبت رسید..." : "ثبت و ارسال رسید شهریه"}
+        </button>
+      </form>
+
+      {/* سوابق رسیدهای ثبت‌شده */}
+      <div className="mt-5 border-t border-slate-100 pt-4">
+        <h4 className="mb-2 text-xs font-bold text-slate-700">
+          سوابق رسیدهای ارسال‌شده
+        </h4>
+
+        {loadingHistory ? (
+          <p className="text-xs text-slate-400">در حال بارگذاری سوابق...</p>
+        ) : payments.length === 0 ? (
+          <p className="text-xs text-slate-400">هنوز رسیدی ثبت نشده است.</p>
+        ) : (
+          <div className="space-y-2">
+            {payments.map((p) => {
+              const badge =
+                p.status === "verified"
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : p.status === "rejected"
+                  ? "bg-rose-50 text-rose-700 border-rose-200"
+                  : "bg-amber-50 text-amber-700 border-amber-200";
+              const label =
+                p.status === "verified"
+                  ? "تأیید شده"
+                  : p.status === "rejected"
+                  ? "رد شده"
+                  : "در انتظار بررسی";
+
+              return (
+                <div
+                  key={p.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs"
+                >
+                  <div className="space-y-0.5">
+                    <div className="font-bold text-slate-800">
+                      {formatToman(p.amount)}
+                      {p.receipt_date_jalali ? (
+                        <span className="mr-2 font-normal text-slate-500">
+                          ({p.receipt_date_jalali})
+                        </span>
+                      ) : null}
+                    </div>
+                    {p.tracking_code && (
+                      <div className="text-[11px] text-slate-500">
+                        کد پیگیری: {p.tracking_code}
+                      </div>
+                    )}
+                    {p.admin_note && (
+                      <div className="text-[11px] text-rose-600">
+                        توضیح مدیر: {p.admin_note}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {p.receipt_url && (
+                      <a
+                        href={p.receipt_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        مشاهده رسید
+                      </a>
+                    )}
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badge}`}
+                    >
+                      {label}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
