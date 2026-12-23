@@ -4,6 +4,10 @@ import React, { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { Tag, Plus, CheckCircle2, AlertCircle } from "lucide-react";
 
+export interface AdminDiscountCodesManagerProps {
+  actorProfileId?: string;
+}
+
 interface AthleteOption {
   id: string;
   full_name: string;
@@ -18,7 +22,10 @@ interface DiscountRow {
   assigned_count: number;
 }
 
-export default function AdminDiscountCodesManager() {
+export default function AdminDiscountCodesManager({
+  actorProfileId: propActorId,
+}: AdminDiscountCodesManagerProps) {
+  const [actorId, setActorId] = useState<string>(propActorId || "");
   const [athletes, setAthletes] = useState<AthleteOption[]>([]);
   const [codes, setCodes] = useState<DiscountRow[]>([]);
   const [codeInput, setCodeInput] = useState("");
@@ -33,38 +40,63 @@ export default function AdminDiscountCodesManager() {
     text: string;
   } | null>(null);
 
+  useEffect(() => {
+    if (propActorId) {
+      setActorId(propActorId);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem("kasra_user");
+      if (raw) {
+        const parsed = JSON.parse(raw) as { id?: string };
+        if (parsed?.id) setActorId(parsed.id);
+      }
+    } catch {
+      // ignore
+    }
+  }, [propActorId]);
+
   const loadData = useCallback(async () => {
-    const [athRes, codeRes, assignRes] = await Promise.all([
+    const [athRes, apiRes] = await Promise.all([
       supabase
         .from("profiles")
         .select("id, full_name")
         .eq("role", "athlete")
         .eq("is_active", true)
         .order("full_name", { ascending: true }),
-      supabase
-        .from("discount_codes")
-        .select("id, code, discount_type, value, is_active")
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("discount_code_assignments")
-        .select("discount_code_id"),
+      fetch("/api/admin/discount-codes", { cache: "no-store" }),
     ]);
 
     if (athRes.data) setAthletes(athRes.data as AthleteOption[]);
 
-    const countMap = new Map<string, number>();
-    for (const a of assignRes.data ?? []) {
-      const id = String((a as { discount_code_id: string }).discount_code_id);
-      countMap.set(id, (countMap.get(id) || 0) + 1);
-    }
+    if (apiRes.ok) {
+      const json = (await apiRes.json()) as {
+        codes?: Array<{
+          id: string;
+          code: string;
+          discount_type: "percent" | "fixed";
+          value: number;
+          is_active: boolean;
+        }>;
+        assignments?: Array<{ discount_code_id: string }>;
+      };
 
-    if (codeRes.data) {
+      const countMap = new Map<string, number>();
+      for (const a of json.assignments ?? []) {
+        countMap.set(a.discount_code_id, (countMap.get(a.discount_code_id) || 0) + 1);
+      }
+
       setCodes(
-        (codeRes.data as Omit<DiscountRow, "assigned_count">[]).map((c) => ({
+        (json.codes ?? []).map((c) => ({
           ...c,
           assigned_count: countMap.get(c.id) || 0,
         }))
       );
+    } else {
+      const errJson = await apiRes.json().catch(() => ({}));
+      if (errJson?.error) {
+        setFeedback({ type: "err", text: String(errJson.error) });
+      }
     }
   }, []);
 
@@ -93,48 +125,37 @@ export default function AdminDiscountCodesManager() {
       });
       return;
     }
+    if (!actorId) {
+      setFeedback({ type: "err", text: "شناسه مدیر یافت نشد؛ دوباره وارد شوید." });
+      return;
+    }
 
     setSaving(true);
     setFeedback(null);
 
     try {
-      const { data: created, error: codeErr } = await supabase
-        .from("discount_codes")
-        .upsert(
-          {
-            code: cleanCode,
-            discount_type: discountType,
-            value: numVal,
-            is_active: true,
-          },
-          { onConflict: "code" }
-        )
-        .select("id")
-        .single();
+      const res = await fetch("/api/admin/discount-codes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId: actorId,
+          code: cleanCode,
+          discount_type: discountType,
+          value: numVal,
+          athleteIds: selectedAthleteIds,
+        }),
+      });
 
-      if (codeErr || !created) {
-        throw new Error(codeErr?.message || "خطا در ثبت کد تخفیف.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "خطا در ثبت کد تخفیف.");
       }
-
-      const rows = selectedAthleteIds.map((athlete_id) => ({
-        discount_code_id: created.id,
-        athlete_id,
-      }));
-
-      const { error: assignErr } = await supabase
-        .from("discount_code_assignments")
-        .upsert(rows, {
-          onConflict: "discount_code_id,athlete_id",
-          ignoreDuplicates: true,
-        });
-
-      if (assignErr) throw new Error(assignErr.message);
 
       setCodeInput("");
       setSelectedAthleteIds([]);
       setFeedback({
         type: "ok",
-        text: `کد تخفیف «${cleanCode}» برای ${rows.length.toLocaleString("fa-IR")} عضو منتخب فعال شد.`,
+        text: `کد تخفیف «${cleanCode}» برای ${Number(data.assigned || selectedAthleteIds.length).toLocaleString("fa-IR")} عضو منتخب فعال شد.`,
       });
       await loadData();
     } catch (err: unknown) {
