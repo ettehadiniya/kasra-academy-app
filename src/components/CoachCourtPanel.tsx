@@ -20,6 +20,7 @@ import {
   CalendarDays,
   Lock,
   Unlock,
+  Sparkles,
 } from "lucide-react";
 
 export interface CoachClassItem {
@@ -141,6 +142,11 @@ export default function CoachCourtPanel({
   const [attendanceMap, setAttendanceMap] = useState<
     Record<string, AttendanceStatus>
   >({});
+  const [scoreMap, setScoreMap] = useState<Record<string, number>>({});
+  const [xpMap, setXpMap] = useState<Record<string, number>>({});
+  const [savingScoreMap, setSavingScoreMap] = useState<Record<string, boolean>>(
+    {}
+  );
   const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [savingMap, setSavingMap] = useState<Record<string, boolean>>({});
   const [bulkSaving, setBulkSaving] = useState(false);
@@ -192,6 +198,9 @@ export default function CoachCourtPanel({
     const actorId = recordedBy;
     if (!selectedClassId || !actorId) {
       setAttendanceMap({});
+      setScoreMap({});
+      setXpMap({});
+      setSavingScoreMap({});
       setSavingMap({});
       setBulkSaving(false);
       setAttendanceLoading(false);
@@ -209,6 +218,9 @@ export default function CoachCourtPanel({
     async function loadSessionAttendance() {
       setAttendanceLoading(true);
       setAttendanceMap({});
+      setScoreMap({});
+      setXpMap({});
+      setSavingScoreMap({});
       setSavingMap({});
       setBulkSaving(false);
       setErrorMsg(null);
@@ -217,7 +229,7 @@ export default function CoachCourtPanel({
       setCloseWarnings([]);
 
       try {
-        const [attRes, lockRes] = await Promise.all([
+        const [attRes, lockRes, evalRes] = await Promise.all([
           fetch(
             `/api/coach/session-records?actorProfileId=${encodeURIComponent(
               actorId
@@ -238,6 +250,17 @@ export default function CoachCourtPanel({
               signal: controller.signal,
             }
           ).catch(() => null),
+          fetch(
+            `/api/coach/session-evaluations?actorProfileId=${encodeURIComponent(
+              actorId
+            )}&classId=${encodeURIComponent(
+              selectedClassId
+            )}&sessionNumber=${encodeURIComponent(String(sessionNumber))}`,
+            {
+              cache: "no-store",
+              signal: controller.signal,
+            }
+          ).catch(() => null),
         ]);
 
         const data = await attRes.json().catch(() => ({}));
@@ -250,12 +273,40 @@ export default function CoachCourtPanel({
         const lockData = lockRes?.ok
           ? await lockRes.json().catch(() => null)
           : null;
+        const evalData = evalRes?.ok
+          ? await evalRes.json().catch(() => null)
+          : null;
 
         if (!mounted || controller.signal.aborted) return;
 
         if (Array.isArray(lockData?.lockedSessions)) {
           setLockedSessions(lockData.lockedSessions as number[]);
         }
+
+        const nextScores: Record<string, number> = {};
+        const nextXp: Record<string, number> = {};
+        const evalRows = Array.isArray(evalData?.evaluations)
+          ? evalData.evaluations
+          : [];
+        for (const ev of evalRows as {
+          athlete_id?: string;
+          learning_score?: number | null;
+          xp_awarded?: number | null;
+        }[]) {
+          if (
+            ev.athlete_id &&
+            typeof ev.learning_score === "number" &&
+            ev.learning_score >= 1 &&
+            ev.learning_score <= 5
+          ) {
+            nextScores[ev.athlete_id] = ev.learning_score;
+            if (typeof ev.xp_awarded === "number") {
+              nextXp[ev.athlete_id] = ev.xp_awarded;
+            }
+          }
+        }
+        setScoreMap(nextScores);
+        setXpMap(nextXp);
 
         const nextMap: Record<string, AttendanceStatus> = {};
         let existingDate: string | null = null;
@@ -412,6 +463,89 @@ export default function CoachCourtPanel({
     } finally {
       if (contextKeyRef.current === requestKey) {
         setSavingMap((prev) => {
+          const next = { ...prev };
+          delete next[row.athlete_id];
+          return next;
+        });
+      }
+    }
+  }
+
+  async function handleSetLearningScore(row: CoachBriefingRow, score: number) {
+    if (
+      !selectedClassId ||
+      isCurrentLocked ||
+      savingScoreMap[row.athlete_id]
+    ) {
+      return;
+    }
+
+    const actorId = recordedBy;
+    if (!actorId) {
+      setErrorMsg(
+        "شناسه مربی یافت نشد یا در حالت دمو هستید. لطفاً با حساب واقعی مربی وارد شوید."
+      );
+      return;
+    }
+
+    const previousScore = scoreMap[row.athlete_id];
+    const previousXp = xpMap[row.athlete_id];
+    const requestKey = `${selectedClassId}::${sessionNumber}::${actorId}`;
+
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setScoreMap((prev) => ({ ...prev, [row.athlete_id]: score }));
+    setSavingScoreMap((prev) => ({ ...prev, [row.athlete_id]: true }));
+
+    try {
+      const res = await fetch("/api/coach/session-evaluations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId: actorId,
+          classId: selectedClassId,
+          athleteId: row.athlete_id,
+          sessionNumber,
+          evalDate: sessionDate || getTodayIso(),
+          score,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+          data?.error || `خطا در ثبت نمره یادگیری ${row.full_name}`
+        );
+      }
+
+      if (contextKeyRef.current !== requestKey) return;
+
+      const xpAwarded = Number(data?.xpAwarded || 0);
+      setXpMap((prev) => ({ ...prev, [row.athlete_id]: xpAwarded }));
+      setInfoMsg(
+        `نمره یادگیری ${score.toLocaleString("fa-IR")} از ۵ و ${xpAwarded.toLocaleString("fa-IR")} XP برای ${row.full_name} ثبت شد.`
+      );
+    } catch (err: unknown) {
+      if (contextKeyRef.current === requestKey) {
+        setScoreMap((prev) => {
+          const next = { ...prev };
+          if (previousScore) next[row.athlete_id] = previousScore;
+          else delete next[row.athlete_id];
+          return next;
+        });
+        setXpMap((prev) => {
+          const next = { ...prev };
+          if (previousXp !== undefined) next[row.athlete_id] = previousXp;
+          else delete next[row.athlete_id];
+          return next;
+        });
+        setErrorMsg(
+          err instanceof Error ? err.message : "خطا در ثبت نمره یادگیری."
+        );
+      }
+    } finally {
+      if (contextKeyRef.current === requestKey) {
+        setSavingScoreMap((prev) => {
           const next = { ...prev };
           delete next[row.athlete_id];
           return next;
@@ -917,6 +1051,9 @@ export default function CoachCourtPanel({
           {visibleAthletes.map((row) => {
             const currentStatus = attendanceMap[row.athlete_id];
             const isSaving = Boolean(savingMap[row.athlete_id]);
+            const currentScore = scoreMap[row.athlete_id];
+            const currentXp = xpMap[row.athlete_id];
+            const isSavingScore = Boolean(savingScoreMap[row.athlete_id]);
 
             return (
               <div
@@ -960,7 +1097,7 @@ export default function CoachCourtPanel({
                   </button>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {isSaving && (
+                    {(isSaving || isSavingScore) && (
                       <Loader2 className="h-4 w-4 animate-spin text-slate-400 shrink-0" />
                     )}
                     <button
@@ -1021,6 +1158,42 @@ export default function CoachCourtPanel({
                     <X className="h-4 w-4 shrink-0" />
                     <span>غایب</span>
                   </button>
+                </div>
+
+                {/* ارزیابی یادگیری محتوای جلسه (۱ تا ۵) و XP */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-slate-700">
+                    <Sparkles className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                    <span>یادگیری محتوای جلسه (۱ تا ۵):</span>
+                    {currentXp !== undefined && (
+                      <span className="rounded-md bg-amber-100 text-amber-900 px-1.5 py-0.5 text-[10px] font-black">
+                        +{currentXp.toLocaleString("fa-IR")} XP
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((n) => {
+                      const active = currentScore === n;
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          disabled={
+                            isCurrentLocked || isSavingScore || !recordedBy
+                          }
+                          onClick={() => void handleSetLearningScore(row, n)}
+                          className={`h-9 w-9 rounded-lg text-xs font-black border transition active:scale-95 disabled:opacity-50 ${
+                            active
+                              ? "bg-amber-500 text-slate-950 border-amber-500 shadow-sm"
+                              : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-amber-50"
+                          }`}
+                        >
+                          {n.toLocaleString("fa-IR")}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             );
