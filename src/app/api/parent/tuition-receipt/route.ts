@@ -6,8 +6,18 @@ export const dynamic = "force-dynamic";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const MAX_RECEIPT_BYTES = 5 * 1024 * 1024; // 5MB
-const ALLOWED_EXTS = new Set(["jpg", "jpeg", "png", "webp", "pdf"]);
+
+const ALLOWED_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+  "application/pdf",
+]);
+
+const MAX_FILE_SIZE_BYTES = 8 * 1024 * 1024; // 8MB
 
 function getServiceClient() {
   const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
@@ -18,8 +28,6 @@ function getServiceClient() {
   });
 }
 
-type ServiceClient = NonNullable<ReturnType<typeof getServiceClient>>;
-
 function normalizeDigits(input: string): string {
   return input
     .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
@@ -27,78 +35,15 @@ function normalizeDigits(input: string): string {
     .trim();
 }
 
-function normalizeJalaliDate(raw: string): string {
-  const cleaned = normalizeDigits(raw)
-    .replace(/[-.\\]/g, "/")
-    .replace(/\s+/g, "");
-  const parts = cleaned.split("/");
-  if (parts.length !== 3) return "";
-  const [y, m, d] = parts;
-  if (!/^\d{4}$/.test(y) || !/^\d{1,2}$/.test(m) || !/^\d{1,2}$/.test(d)) {
-    return "";
-  }
-  const yn = Number(y);
-  const mn = Number(m);
-  const dn = Number(d);
-  if (yn < 1390 || yn > 1450 || mn < 1 || mn > 12 || dn < 1) return "";
-  if (mn <= 6 && dn > 31) return "";
-  if (mn > 6 && dn > 30) return "";
-  return `${y}/${m.padStart(2, "0")}/${d.padStart(2, "0")}`;
-}
-
-async function authorizeParentOrAthlete(
-  supabaseAdmin: ServiceClient,
-  actorProfileId: string,
-  athleteId: string
-): Promise<NextResponse | null> {
-  if (!UUID_REGEX.test(actorProfileId) || !UUID_REGEX.test(athleteId)) {
-    return NextResponse.json(
-      { error: "شناسه کاربری یا ورزشکار نامعتبر است." },
-      { status: 400 }
-    );
-  }
-
-  const [actorRes, athleteRes] = await Promise.all([
-    supabaseAdmin
-      .from("profiles")
-      .select("id, role, is_active")
-      .eq("id", actorProfileId)
-      .maybeSingle(),
-    supabaseAdmin
-      .from("profiles")
-      .select("id, parent_id")
-      .eq("id", athleteId)
-      .maybeSingle(),
-  ]);
-
-  if (actorRes.error || !actorRes.data || actorRes.data.is_active === false) {
-    return NextResponse.json(
-      { error: "حساب کاربری یافت نشد یا غیرفعال است." },
-      { status: 403 }
-    );
-  }
-
-  if (athleteRes.error || !athleteRes.data) {
-    return NextResponse.json(
-      { error: "پروفایل ورزشکار یافت نشد." },
-      { status: 404 }
-    );
-  }
-
-  const role = String(actorRes.data.role || "").toLowerCase();
-  const isAdmin = role === "admin" || role === "manager";
-  const isSelf = actorProfileId === athleteId;
-  const isParent =
-    role === "parent" && athleteRes.data.parent_id === actorProfileId;
-
-  if (!isAdmin && !isSelf && !isParent) {
-    return NextResponse.json(
-      { error: "شما مجاز به ثبت رسید برای این ورزشکار نیستید." },
-      { status: 403 }
-    );
-  }
-
-  return null;
+function detectExtension(file: File): string {
+  const mime = (file.type || "").toLowerCase();
+  if (mime === "application/pdf") return "pdf";
+  if (mime === "image/png") return "png";
+  if (mime === "image/webp") return "webp";
+  if (mime === "image/heic") return "heic";
+  if (mime === "image/heif") return "heif";
+  const fromName = (file.name.split(".").pop() || "jpg").toLowerCase();
+  return /^[a-z0-9]{2,5}$/.test(fromName) ? fromName : "jpg";
 }
 
 export async function POST(req: NextRequest) {
@@ -111,195 +56,302 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const contentType = req.headers.get("content-type") || "";
-    let actorProfileId = "";
-    let athleteId = "";
-    let rawAmount = "";
-    let rawDate = "";
-    let trackingCode = "";
-    let paymentMethod = "card_to_card";
-    let receiptUrl = "";
-    let receiptFile: File | null = null;
-
-    if (contentType.includes("multipart/form-data")) {
-      const formData = await req.formData();
-      actorProfileId = String(formData.get("actorProfileId") ?? "").trim();
-      athleteId = String(formData.get("athleteId") ?? "").trim();
-      rawAmount = String(formData.get("amount") ?? "").trim();
-      rawDate = String(formData.get("receipt_date_jalali") ?? "").trim();
-      trackingCode = normalizeDigits(
-        String(formData.get("tracking_code") ?? "")
+    const formData = await req.formData().catch(() => null);
+    if (!formData) {
+      return NextResponse.json(
+        { error: "فرمت ارسال اطلاعات نامعتبر است." },
+        { status: 400 }
       );
-      paymentMethod =
-        String(formData.get("payment_method") ?? "card_to_card").trim() ||
-        "card_to_card";
-      receiptUrl = String(formData.get("receipt_url") ?? "").trim();
-      const fileEntry = formData.get("file");
-      if (fileEntry instanceof File && fileEntry.size > 0) {
-        receiptFile = fileEntry;
-      }
-    } else {
-      const body = (await req.json().catch(() => null)) as Record<
-        string,
-        unknown
-      > | null;
-      if (!body) {
+    }
+
+    const actorProfileId = String(formData.get("actorProfileId") ?? "").trim();
+    const athleteId = String(formData.get("athleteId") ?? "").trim();
+    const rawAmount = normalizeDigits(
+      String(formData.get("amount") ?? "")
+    ).replace(/[,٬\s]/g, "");
+    const amount = Number(rawAmount);
+    const trackingCode =
+      normalizeDigits(String(formData.get("trackingCode") ?? "")) || null;
+    const receiptDateJalali = normalizeDigits(
+      String(formData.get("receiptDateJalali") ?? "")
+    );
+    const installmentStageRaw = String(
+      formData.get("installmentStage") ?? "full"
+    )
+      .trim()
+      .toLowerCase();
+    const installmentStage = [
+      "full",
+      "installment_1",
+      "installment_2",
+    ].includes(installmentStageRaw)
+      ? installmentStageRaw
+      : "full";
+
+    const rawDiscountCode = normalizeDigits(
+      String(formData.get("discountCode") ?? "")
+    )
+      .toUpperCase()
+      .replace(/\s+/g, "");
+
+    const file = formData.get("file");
+
+    if (!UUID_REGEX.test(actorProfileId) || !UUID_REGEX.test(athleteId)) {
+      return NextResponse.json(
+        { error: "شناسه کاربر یا ورزشکار نامعتبر است." },
+        { status: 400 }
+      );
+    }
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return NextResponse.json(
+        { error: "مبلغ واریزی باید عددی بزرگ‌تر از صفر باشد." },
+        { status: 400 }
+      );
+    }
+
+    if (!receiptDateJalali) {
+      return NextResponse.json(
+        { error: "وارد کردن تاریخ شمسی واریز الزامی است." },
+        { status: 400 }
+      );
+    }
+
+    if (!(file instanceof File) || file.size <= 0) {
+      return NextResponse.json(
+        { error: "آپلود تصویر یا فایل رسید واریز الزامی است." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      file.type &&
+      !ALLOWED_MIME_TYPES.has(file.type.toLowerCase())
+    ) {
+      return NextResponse.json(
+        { error: "فرمت فایل رسید مجاز نیست (فقط تصویر یا PDF)." },
+        { status: 400 }
+      );
+    }
+
+    if (file.size > MAX_FILE_SIZE_BYTES) {
+      return NextResponse.json(
+        { error: "حجم فایل رسید نباید بیشتر از ۸ مگابایت باشد." },
+        { status: 400 }
+      );
+    }
+
+    // بررسی هویت و رابطه والد-فرزند
+    const [actorRes, athleteRes] = await Promise.all([
+      supabaseAdmin
+        .from("profiles")
+        .select("id, role, is_active")
+        .eq("id", actorProfileId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from("profiles")
+        .select("id, parent_id, is_active")
+        .eq("id", athleteId)
+        .maybeSingle(),
+    ]);
+
+    if (actorRes.error || !actorRes.data || actorRes.data.is_active === false) {
+      return NextResponse.json(
+        { error: "حساب کاربری یافت نشد یا غیرفعال است." },
+        { status: 403 }
+      );
+    }
+
+    if (athleteRes.error || !athleteRes.data) {
+      return NextResponse.json(
+        { error: "پرونده ورزشکار یافت نشد." },
+        { status: 404 }
+      );
+    }
+
+    const actorRole = String(actorRes.data.role || "").toLowerCase();
+    const isAdmin = actorRole === "admin" || actorRole === "manager";
+    const isParentOfAthlete =
+      actorRole === "parent" && athleteRes.data.parent_id === actorProfileId;
+    const isSelfAthlete =
+      actorRole === "athlete" && athleteRes.data.id === actorProfileId;
+
+    if (!isAdmin && !isParentOfAthlete && !isSelfAthlete) {
+      return NextResponse.json(
+        { error: "شما مجاز به ثبت رسید برای این ورزشکار نیستید." },
+        { status: 403 }
+      );
+    }
+
+    // بررسی کد تخفیف اختصاصی اعضای منتخب در سمت سرور
+    let verifiedDiscountCode: string | null = null;
+    let verifiedDiscountAmount = 0;
+    let discountAssignmentId: string | null = null;
+
+    if (rawDiscountCode) {
+      const { data: discountRow, error: discErr } = await supabaseAdmin
+        .from("discount_codes")
+        .select("id, code, discount_type, value, is_active, expires_at")
+        .eq("code", rawDiscountCode)
+        .maybeSingle();
+
+      if (discErr || !discountRow || !discountRow.is_active) {
         return NextResponse.json(
-          { error: "بدنه درخواست نامعتبر است." },
+          { error: "کد تخفیف واردشده معتبر یا فعال نیست." },
           { status: 400 }
         );
       }
-      actorProfileId = String(body.actorProfileId ?? "").trim();
-      athleteId = String(body.athleteId ?? "").trim();
-      rawAmount = String(body.amount ?? "").trim();
-      rawDate = String(body.receipt_date_jalali ?? "").trim();
-      trackingCode = normalizeDigits(String(body.tracking_code ?? ""));
-      paymentMethod =
-        String(body.payment_method ?? "card_to_card").trim() || "card_to_card";
-      receiptUrl = String(body.receipt_url ?? "").trim();
-    }
 
-    // ۱. بررسی دسترسی
-    const authErr = await authorizeParentOrAthlete(
-      supabaseAdmin,
-      actorProfileId,
-      athleteId
-    );
-    if (authErr) return authErr;
+      if (
+        discountRow.expires_at &&
+        new Date(discountRow.expires_at) < new Date()
+      ) {
+        return NextResponse.json(
+          { error: "مهلت استفاده از کد تخفیف به پایان رسیده است." },
+          { status: 400 }
+        );
+      }
 
-    // ۲. اعتبارسنجی اجباری مبلغ، تاریخ و فایل/لینک رسید
-    const cleanAmountStr = normalizeDigits(rawAmount).replace(/[,،\s]/g, "");
-    const amount = Number(cleanAmountStr);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return NextResponse.json(
-        { error: "وارد کردن مبلغ معتبر (بزرگ‌تر از صفر) الزامی است." },
-        { status: 400 }
+      const { data: assignmentRow, error: assignErr } = await supabaseAdmin
+        .from("discount_code_assignments")
+        .select("id, is_used")
+        .eq("discount_code_id", discountRow.id)
+        .eq("athlete_id", athleteId)
+        .maybeSingle();
+
+      if (assignErr || !assignmentRow) {
+        return NextResponse.json(
+          { error: "این کد تخفیف برای این ورزشکار فعال نشده است." },
+          { status: 403 }
+        );
+      }
+
+      if (assignmentRow.is_used) {
+        return NextResponse.json(
+          { error: "این کد تخفیف قبلاً برای این ورزشکار استفاده شده است." },
+          { status: 409 }
+        );
+      }
+
+      const { data: activeEnrollment } = await supabaseAdmin
+        .from("enrollments")
+        .select("tuition_amount, discount_amount, paid_amount")
+        .eq("athlete_id", athleteId)
+        .eq("enrollment_status", "active")
+        .order("enrolled_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const baseTuition = Math.max(
+        0,
+        Number(activeEnrollment?.tuition_amount || 0) -
+          Number(activeEnrollment?.discount_amount || 0) -
+          Number(activeEnrollment?.paid_amount || 0)
       );
+      const refBase = baseTuition > 0 ? baseTuition : amount;
+      const rawVal = Number(discountRow.value || 0);
+
+      verifiedDiscountCode = discountRow.code;
+      verifiedDiscountAmount =
+        discountRow.discount_type === "percent"
+          ? Math.round((refBase * Math.min(100, Math.max(0, rawVal))) / 100)
+          : Math.min(refBase, Math.max(0, rawVal));
+      discountAssignmentId = assignmentRow.id;
     }
 
-    const receiptDateJalali = normalizeJalaliDate(rawDate);
-    if (!receiptDateJalali) {
-      return NextResponse.json(
-        { error: "وارد کردن تاریخ معتبر واریز (مثلاً 1405/10/03) الزامی است." },
-        { status: 400 }
-      );
-    }
-
-    if (!receiptFile && !receiptUrl) {
-      return NextResponse.json(
-        { error: "بارگذاری تصویر یا فایل رسید واریز الزامی است." },
-        { status: 400 }
-      );
-    }
-
-    // ۳. بررسی عدم ثبت تکراری (Fingerprint سمت سرور)
-    const { data: duplicates, error: dupErr } = await supabaseAdmin
+    // جلوگیری از ثبت تکراری رسید در بازه کوتاه
+    const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const { data: recentDupes } = await supabaseAdmin
       .from("tuition_payments")
-      .select("id, status")
+      .select("id, amount, receipt_date_jalali, tracking_code")
       .eq("athlete_id", athleteId)
-      .eq("amount", Math.round(amount))
-      .eq("receipt_date_jalali", receiptDateJalali)
-      .in("status", ["pending", "verified"]);
+      .gte("created_at", fiveMinutesAgo);
 
-    if (dupErr) {
+    const isDuplicate = (recentDupes ?? []).some(
+      (row: {
+        amount?: number | null;
+        receipt_date_jalali?: string | null;
+        tracking_code?: string | null;
+      }) =>
+        Number(row.amount || 0) === amount &&
+        (row.receipt_date_jalali || "") === receiptDateJalali &&
+        ((trackingCode && row.tracking_code === trackingCode) || !trackingCode)
+    );
+
+    if (isDuplicate) {
       return NextResponse.json(
-        { error: `خطا در بررسی سوابق رسید: ${dupErr.message}` },
+        {
+          error:
+            "این رسید با همین مبلغ و تاریخ در دقایق اخیر ثبت شده است. از ارسال تکراری خودداری کنید.",
+        },
+        { status: 409 }
+      );
+    }
+
+    // آپلود فایل رسید در Storage
+    const ext = detectExtension(file);
+    const storagePath = `receipts/${athleteId}/${Date.now()}-${Math.random()
+      .toString(36)
+      .slice(2, 8)}.${ext}`;
+
+    const arrayBuffer = await file.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+
+    const { error: uploadErr } = await supabaseAdmin.storage
+      .from("tuition-receipts")
+      .upload(storagePath, buffer, {
+        contentType: file.type || "application/octet-stream",
+        upsert: false,
+      });
+
+    if (uploadErr) {
+      return NextResponse.json(
+        { error: `خطا در آپلود فایل رسید: ${uploadErr.message}` },
         { status: 500 }
       );
     }
 
-    const hasSameTracking = (duplicates ?? []).length > 0;
-    if (hasSameTracking) {
-      // اگر کد پیگیری هم مشابه (یا هر دو خالی) باشد، تکراری محسوب می‌شود
-      const { data: exactMatch } = await supabaseAdmin
-        .from("tuition_payments")
-        .select("id, tracking_code")
-        .eq("athlete_id", athleteId)
-        .eq("amount", Math.round(amount))
-        .eq("receipt_date_jalali", receiptDateJalali)
-        .in("status", ["pending", "verified"]);
+    const { data: publicUrlData } = supabaseAdmin.storage
+      .from("tuition-receipts")
+      .getPublicUrl(storagePath);
 
-      const isDuplicate = (exactMatch ?? []).some(
-        (row) => normalizeDigits(String(row.tracking_code ?? "")) === trackingCode
-      );
+    const receiptUrl = publicUrlData?.publicUrl || storagePath;
 
-      if (isDuplicate) {
-        return NextResponse.json(
-          {
-            error:
-              "این رسید با همین مبلغ، تاریخ و شماره پیگیری قبلاً ثبت شده است و امکان ارسال مجدد وجود ندارد.",
-          },
-          { status: 409 }
-        );
-      }
-    }
-
-    // ۴. آپلود فایل رسید در صورت ارسال به‌صورت FormData
-    let finalReceiptUrl = receiptUrl;
-    if (receiptFile) {
-      if (receiptFile.size > MAX_RECEIPT_BYTES) {
-        return NextResponse.json(
-          { error: "حجم فایل رسید نباید بیشتر از ۵ مگابایت باشد." },
-          { status: 400 }
-        );
-      }
-      const rawExt = receiptFile.name.split(".").pop()?.toLowerCase() || "jpg";
-      const ext = ALLOWED_EXTS.has(rawExt) ? rawExt : "jpg";
-      const filePath = `${athleteId}/${Date.now()}-${Math.random()
-        .toString(36)
-        .slice(2, 8)}.${ext}`;
-      const buffer = Buffer.from(await receiptFile.arrayBuffer());
-
-      const { error: uploadError } = await supabaseAdmin.storage
-        .from("receipts")
-        .upload(filePath, buffer, {
-          contentType: receiptFile.type || "image/jpeg",
-          cacheControl: "3600",
-          upsert: false,
-        });
-
-      if (uploadError) {
-        return NextResponse.json(
-          { error: `خطا در آپلود فایل رسید: ${uploadError.message}` },
-          { status: 500 }
-        );
-      }
-
-      const { data: pub } = supabaseAdmin.storage
-        .from("receipts")
-        .getPublicUrl(filePath);
-      finalReceiptUrl = pub.publicUrl;
-    }
-
-    // ۵. ثبت نهایی در جدول tuition_payments
-    const { data: inserted, error: insertError } = await supabaseAdmin
+    const { data: inserted, error: insertErr } = await supabaseAdmin
       .from("tuition_payments")
       .insert({
         athlete_id: athleteId,
-        amount: Math.round(amount),
-        payment_method: paymentMethod,
-        tracking_code: trackingCode || null,
-        receipt_date_jalali: receiptDateJalali,
-        receipt_url: finalReceiptUrl,
+        submitted_by: actorProfileId,
+        amount,
         status: "pending",
+        installment_stage: installmentStage,
+        discount_code: verifiedDiscountCode,
+        discount_amount: verifiedDiscountAmount,
+        tracking_code: trackingCode,
+        receipt_date_jalali: receiptDateJalali,
+        receipt_url: receiptUrl,
       })
-      .select("*")
+      .select(
+        "id, athlete_id, amount, status, installment_stage, discount_code, discount_amount, tracking_code, receipt_date_jalali, receipt_url, created_at"
+      )
       .single();
 
-    if (insertError) {
-      if (insertError.code === "23505") {
-        return NextResponse.json(
-          {
-            error:
-              "این رسید قبلاً ثبت شده است و امکان ارسال مجدد با اطلاعات یکسان وجود ندارد.",
-          },
-          { status: 409 }
-        );
-      }
+    if (insertErr || !inserted) {
       return NextResponse.json(
-        { error: `خطا در ثبت رسید: ${insertError.message}` },
+        {
+          error: `خطا در ثبت رسید در دیتابیس: ${
+            insertErr?.message || "نامشخص"
+          }`,
+        },
         { status: 500 }
       );
+    }
+
+    if (discountAssignmentId) {
+      await supabaseAdmin
+        .from("discount_code_assignments")
+        .update({ is_used: true, used_at: new Date().toISOString() })
+        .eq("id", discountAssignmentId);
     }
 
     return NextResponse.json(
@@ -308,7 +360,9 @@ export async function POST(req: NextRequest) {
     );
   } catch (err: unknown) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "خطای غیرمنتظره در سرور" },
+      {
+        error: err instanceof Error ? err.message : "خطای غیرمنتظره در سرور",
+      },
       { status: 500 }
     );
   }
