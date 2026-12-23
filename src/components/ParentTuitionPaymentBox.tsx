@@ -101,8 +101,8 @@ export default function ParentTuitionPaymentBox({
   actorProfileId,
   athleteName,
   outstandingAmount = 0,
-  cardNumber = "6037-9979-0000-0000",
-  cardHolder = "آکادمی بسکتبال کسری",
+  cardNumber = "6037-9982-6068-6869",
+  cardHolder = "مجتبی اتحادی نیا",
   defaultOpen = false,
   onSuccess,
 }: ParentTuitionPaymentBoxProps) {
