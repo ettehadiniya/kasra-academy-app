@@ -12,6 +12,8 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  ChevronDown,
+  Wallet,
 } from "lucide-react";
 
 export interface ParentTuitionPaymentBoxProps {
@@ -21,6 +23,7 @@ export interface ParentTuitionPaymentBoxProps {
   outstandingAmount?: number;
   cardNumber?: string;
   cardHolder?: string;
+  defaultOpen?: boolean;
   onSuccess?: () => void;
 }
 
@@ -100,8 +103,10 @@ export default function ParentTuitionPaymentBox({
   outstandingAmount = 0,
   cardNumber = "6037-9979-0000-0000",
   cardHolder = "آکادمی بسکتبال کسری",
+  defaultOpen = false,
   onSuccess,
 }: ParentTuitionPaymentBoxProps) {
+  const [isOpen, setIsOpen] = useState<boolean>(defaultOpen);
   const [copiedCard, setCopiedCard] = useState(false);
 
   // سوابق رسیدهای ثبت‌شده برای همین ورزشکار
@@ -193,6 +198,62 @@ export default function ParentTuitionPaymentBox({
       ),
     [recentPayments]
   );
+
+  // خلاصه وضعیت برای نمایش روی هدر بازشونده
+  const headerStatus = useMemo(() => {
+    const latest = recentPayments[0];
+    const hasPending = recentPayments.some((p) => p.status === "pending");
+
+    if (outstandingAmount <= 0 && recentPayments.length > 0) {
+      return {
+        label: "تسویه کامل",
+        cls: "bg-emerald-100 text-emerald-900 border border-emerald-200",
+        sub: "بدهی فعلی صفر است",
+      };
+    }
+    if (hasPending) {
+      return {
+        label: "رسید در انتظار بررسی",
+        cls: "bg-amber-100 text-amber-900 border border-amber-200",
+        sub:
+          outstandingAmount > 0
+            ? `مانده: ${effectiveOutstanding.toLocaleString("fa-IR")} تومان`
+            : "در حال بررسی توسط مدیر",
+      };
+    }
+    if (hasStage1Done && !hasStage2Done) {
+      return {
+        label: "قسط اول ثبت‌شده • در انتظار قسط دوم",
+        cls: "bg-sky-100 text-sky-900 border border-sky-200",
+        sub: "سررسید قسط دوم: قبل از جلسه ۱۲",
+      };
+    }
+    if (latest?.status === "rejected") {
+      return {
+        label: "آخرین رسید رد شده",
+        cls: "bg-rose-100 text-rose-900 border border-rose-200",
+        sub: "نیاز به ارسال مجدد رسید",
+      };
+    }
+    if (outstandingAmount > 0) {
+      return {
+        label: `بدهکار (${effectiveOutstanding.toLocaleString("fa-IR")} تومان)`,
+        cls: "bg-rose-100 text-rose-900 border border-rose-200",
+        sub: "آماده پرداخت کامل یا دو مرحله‌ای",
+      };
+    }
+    return {
+      label: "وضعیت نامشخص",
+      cls: "bg-slate-100 text-slate-700 border border-slate-200",
+      sub: "برای ارسال رسید باز کنید",
+    };
+  }, [
+    recentPayments,
+    outstandingAmount,
+    effectiveOutstanding,
+    hasStage1Done,
+    hasStage2Done,
+  ]);
 
   async function handleCopyCard() {
     const plain = cardNumber.replace(/[^0-9]/g, "");
@@ -398,358 +459,394 @@ export default function ParentTuitionPaymentBox({
   return (
     <section
       dir="rtl"
-      className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4"
+      className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-        <div>
-          <h3 className="text-sm font-black text-slate-900">
-            پرداخت شهریه و ارسال رسید — {athleteName}
-          </h3>
-          <p className="text-[11px] text-slate-500 mt-0.5">
-            پیش‌فرض: پرداخت کامل (یک‌جا) • امکان انتخاب دو مرحله‌ای (ابتدای ترم و قبل از جلسه ۱۲)
-          </p>
-        </div>
-        {outstandingAmount > 0 && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-1.5 text-xs font-extrabold text-rose-800">
-            مانده قابل پرداخت: {effectiveOutstanding.toLocaleString("fa-IR")} تومان
+      {/* هدر بازشونده با نمایش وضعیت شهریه */}
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        aria-expanded={isOpen}
+        className="w-full flex flex-wrap items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-10 w-10 rounded-xl bg-rose-950/10 text-rose-900 flex items-center justify-center shrink-0">
+            <Wallet className="h-5 w-5" />
           </div>
-        )}
-      </div>
-
-      {/* ۱. شماره کارت و دکمه کپی */}
-      <div className="rounded-2xl bg-slate-900 text-white p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="rounded-xl bg-amber-400/20 p-2.5 text-amber-300">
-            <CreditCard className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="text-[11px] text-slate-300">
-              شماره کارت واریز شهریه ({cardHolder})
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-black text-slate-900 truncate">
+                پرداخت شهریه و ارسال رسید — {athleteName}
+              </h3>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold shrink-0 ${headerStatus.cls}`}
+              >
+                {headerStatus.label}
+              </span>
             </div>
-            <div
-              dir="ltr"
-              className="font-mono text-sm sm:text-base font-black tracking-wider text-amber-300 mt-0.5"
-            >
-              {cardNumber}
-            </div>
+            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+              {headerStatus.sub} • کلیک برای {isOpen ? "بستن" : "باز کردن"}
+            </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void handleCopyCard()}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-3.5 py-2 text-xs font-black transition"
-        >
-          {copiedCard ? (
-            <>
-              <Check className="h-4 w-4" />
-              <span>کپی شد</span>
-            </>
-          ) : (
-            <>
-              <Copy className="h-4 w-4" />
-              <span>کپی شماره کارت</span>
-            </>
-          )}
-        </button>
-      </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">
+            {isOpen ? "بستن" : "باز کردن"}
+          </span>
+          <ChevronDown
+            className={`h-4 w-4 text-slate-500 transition-transform duration-200 ${
+              isOpen ? "rotate-180" : ""
+            }`}
+          />
+        </div>
+      </button>
 
-      {/* وضعیت اقساط ثبت‌شده */}
-      {recentPayments.length > 0 && (
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs">
-          <div className="flex items-center gap-1.5 font-bold text-slate-700">
-            <Clock className="h-3.5 w-3.5 text-slate-500" />
-            <span>وضعیت آخرین رسیدها و اقساط</span>
-          </div>
-          <div className="divide-y divide-slate-200/70">
-            {recentPayments.slice(0, 3).map((p) => {
-              const badge = formatStatusBadge(p.status);
-              return (
-                <div
-                  key={p.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-[11px]"
-                >
-                  <span className="font-bold text-slate-800">
-                    {formatStageLabel(p.installment_stage)} —{" "}
-                    {Number(p.amount || 0).toLocaleString("fa-IR")} تومان
-                    {p.discount_code ? ` (کد: ${p.discount_code})` : ""}
-                  </span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}
-                  >
-                    {badge.label}
-                  </span>
+      {isOpen && (
+        <div className="border-t border-slate-100 p-4 space-y-4">
+          {/* ۱. شماره کارت و دکمه کپی */}
+          <div className="rounded-2xl bg-slate-900 text-white p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="rounded-xl bg-amber-400/20 p-2.5 text-amber-300">
+                <CreditCard className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-300">
+                  شماره کارت واریز شهریه ({cardHolder})
                 </div>
-              );
-            })}
+                <div
+                  dir="ltr"
+                  className="font-mono text-sm sm:text-base font-black tracking-wider text-amber-300 mt-0.5"
+                >
+                  {cardNumber}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleCopyCard()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-3.5 py-2 text-xs font-black transition"
+            >
+              {copiedCard ? (
+                <>
+                  <Check className="h-4 w-4" />
+                  <span>کپی شد</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-4 w-4" />
+                  <span>کپی شماره کارت</span>
+                </>
+              )}
+            </button>
           </div>
+
+          {/* وضعیت اقساط ثبت‌شده */}
+          {recentPayments.length > 0 && (
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs">
+              <div className="flex items-center gap-1.5 font-bold text-slate-700">
+                <Clock className="h-3.5 w-3.5 text-slate-500" />
+                <span>وضعیت آخرین رسیدها و اقساط</span>
+              </div>
+              <div className="divide-y divide-slate-200/70">
+                {recentPayments.slice(0, 3).map((p) => {
+                  const badge = formatStatusBadge(p.status);
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-[11px]"
+                    >
+                      <span className="font-bold text-slate-800">
+                        {formatStageLabel(p.installment_stage)} —{" "}
+                        {Number(p.amount || 0).toLocaleString("fa-IR")} تومان
+                        {p.discount_code ? ` (کد: ${p.discount_code})` : ""}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}
+                      >
+                        {badge.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ۲. کد تخفیف اختصاصی اعضای منتخب */}
+          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+              <Tag className="h-4 w-4 text-rose-800" />
+              <span>کد تخفیف اختصاصی (ویژه اعضای منتخب)</span>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                dir="ltr"
+                value={discountInput}
+                onChange={(e) => setDiscountInput(e.target.value)}
+                placeholder="کد فعال‌شده برای ورزشکار..."
+                className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-left"
+              />
+              <button
+                type="button"
+                disabled={checkingDiscount}
+                onClick={() => void handleApplyDiscount()}
+                className="rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white px-4 py-2 text-xs font-bold transition"
+              >
+                {checkingDiscount ? "در حال بررسی..." : "اعمال کد تخفیف"}
+              </button>
+            </div>
+            {discountError && (
+              <p className="text-[11px] font-bold text-rose-700">
+                {discountError}
+              </p>
+            )}
+            {appliedDiscount && (
+              <div className="flex items-center justify-between rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-[11px] font-bold text-emerald-900">
+                <span>
+                  کد «{appliedDiscount.code}» اعمال شد ({appliedDiscount.label})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAppliedDiscount(null)}
+                  className="text-rose-700 underline"
+                >
+                  حذف
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* ۳. انتخاب تسویه کامل (پیش‌فرض) یا پرداخت دو مرحله‌ای */}
+          <div className="rounded-2xl bg-amber-50/60 border border-amber-200/80 p-3 space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                <Layers className="h-4 w-4 text-amber-700" />
+                <span>نحوه پرداخت شهریه</span>
+              </div>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleSelectPlanFull}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                    paymentPlan === "full"
+                      ? "bg-slate-900 text-white"
+                      : "bg-white text-slate-700 border border-slate-200"
+                  }`}
+                >
+                  پرداخت کامل (یک‌جا)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSelectStage(
+                      hasStage1Done ? "installment_2" : "installment_1"
+                    )
+                  }
+                  className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                    paymentPlan === "two_stage"
+                      ? "bg-rose-900 text-white"
+                      : "bg-white text-slate-700 border border-slate-200"
+                  }`}
+                >
+                  دو مرحله‌ای
+                </button>
+              </div>
+            </div>
+
+            {paymentPlan === "two_stage" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => handleSelectStage("installment_1")}
+                  className={`rounded-xl p-2.5 text-right border transition ${
+                    stage === "installment_1"
+                      ? "bg-white border-rose-700 ring-2 ring-rose-200"
+                      : "bg-white/70 border-slate-200"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-black text-slate-900">
+                      مرحله اول (ابتدای ترم)
+                    </span>
+                    {hasStage1Done && (
+                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                        ثبت‌شده
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    پیشنهادی: {suggestedHalf.toLocaleString("fa-IR")} تومان
+                  </div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={stage1Amount}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => {
+                      const v = normalizeDigits(e.target.value);
+                      setStage1Amount(v);
+                      setHasEditedAmount(true);
+                      if (stage === "installment_1") setAmountInput(v);
+                    }}
+                    placeholder={String(suggestedHalf)}
+                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs"
+                  />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectStage("installment_2")}
+                  className={`rounded-xl p-2.5 text-right border transition ${
+                    stage === "installment_2"
+                      ? "bg-white border-rose-700 ring-2 ring-rose-200"
+                      : "bg-white/70 border-slate-200"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-black text-slate-900">
+                      مرحله دوم (قبل از جلسه ۱۲)
+                    </span>
+                    {hasStage2Done && (
+                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                        ثبت‌شده
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-amber-800 mt-0.5">
+                    سررسید: پیش از شروع جلسه دوازدهم ترم
+                  </div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={stage2Amount}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => {
+                      const v = normalizeDigits(e.target.value);
+                      setStage2Amount(v);
+                      setHasEditedAmount(true);
+                      if (stage === "installment_2") setAmountInput(v);
+                    }}
+                    placeholder={String(
+                      Math.max(
+                        0,
+                        effectiveOutstanding -
+                          (Number(normalizeDigits(stage1Amount)) ||
+                            suggestedHalf)
+                      )
+                    )}
+                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs"
+                  />
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* ۴. فرم ثبت رسید */}
+          <form
+            onSubmit={(e) => void handleSubmit(e)}
+            className="space-y-3 text-xs"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  مبلغ واریزی (تومان) *
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={amountInput}
+                  onChange={(e) => {
+                    setHasEditedAmount(true);
+                    setAmountInput(e.target.value);
+                  }}
+                  placeholder="مثلاً 3900000"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  تاریخ واریز (شمسی) *
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={receiptDateJalali}
+                  onChange={(e) => setReceiptDateJalali(e.target.value)}
+                  placeholder="1405/10/02"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-left font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  کد پیگیری (اختیاری)
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={trackingCode}
+                  onChange={(e) => setTrackingCode(e.target.value)}
+                  placeholder="شماره پیگیری بانک"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-left font-mono"
+                />
+              </div>
+            </div>
+
+            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 px-3.5 py-2.5 transition">
+              <span className="flex items-center gap-2 font-bold text-slate-700">
+                <Upload className="h-4 w-4 text-rose-800" />
+                <span>
+                  {receiptFile
+                    ? `فایل انتخاب‌شده: ${receiptFile.name}`
+                    : "انتخاب تصویر رسید واریز (الزامی) *"}
+                </span>
+              </span>
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
+                className="hidden"
+              />
+            </label>
+
+            {feedback && (
+              <div
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2 font-bold ${
+                  feedback.type === "ok"
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                    : "border-rose-200 bg-rose-50 text-rose-900"
+                }`}
+              >
+                {feedback.type === "ok" ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                ) : (
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                )}
+                <span>{feedback.text}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={!canSubmit}
+              className="w-full rounded-xl bg-rose-900 hover:bg-rose-800 disabled:bg-slate-300 text-white py-2.5 text-xs font-black transition"
+            >
+              {submitting
+                ? "در حال ارسال رسید..."
+                : paymentPlan === "full"
+                ? "ثبت رسید تسویه کامل شهریه"
+                : `ثبت رسید ${
+                    stage === "installment_1"
+                      ? "مرحله اول (ابتدای ترم)"
+                      : "مرحله دوم (قبل از جلسه ۱۲)"
+                  }`}
+            </button>
+          </form>
         </div>
       )}
-
-      {/* ۲. کد تخفیف اختصاصی اعضای منتخب */}
-      <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-2">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-          <Tag className="h-4 w-4 text-rose-800" />
-          <span>کد تخفیف اختصاصی (ویژه اعضای منتخب)</span>
-        </div>
-        <div className="flex flex-col sm:flex-row gap-2">
-          <input
-            type="text"
-            dir="ltr"
-            value={discountInput}
-            onChange={(e) => setDiscountInput(e.target.value)}
-            placeholder="کد فعال‌شده برای ورزشکار..."
-            className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-left"
-          />
-          <button
-            type="button"
-            disabled={checkingDiscount}
-            onClick={() => void handleApplyDiscount()}
-            className="rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white px-4 py-2 text-xs font-bold transition"
-          >
-            {checkingDiscount ? "در حال بررسی..." : "اعمال کد تخفیف"}
-          </button>
-        </div>
-        {discountError && (
-          <p className="text-[11px] font-bold text-rose-700">{discountError}</p>
-        )}
-        {appliedDiscount && (
-          <div className="flex items-center justify-between rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-[11px] font-bold text-emerald-900">
-            <span>
-              کد «{appliedDiscount.code}» اعمال شد ({appliedDiscount.label})
-            </span>
-            <button
-              type="button"
-              onClick={() => setAppliedDiscount(null)}
-              className="text-rose-700 underline"
-            >
-              حذف
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* ۳. انتخاب تسویه کامل (پیش‌فرض) یا پرداخت دو مرحله‌ای */}
-      <div className="rounded-2xl bg-amber-50/60 border border-amber-200/80 p-3 space-y-3">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
-            <Layers className="h-4 w-4 text-amber-700" />
-            <span>نحوه پرداخت شهریه</span>
-          </div>
-          <div className="flex gap-1.5">
-            <button
-              type="button"
-              onClick={handleSelectPlanFull}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                paymentPlan === "full"
-                  ? "bg-slate-900 text-white"
-                  : "bg-white text-slate-700 border border-slate-200"
-              }`}
-            >
-              پرداخت کامل (یک‌جا)
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                handleSelectStage(hasStage1Done ? "installment_2" : "installment_1")
-              }
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                paymentPlan === "two_stage"
-                  ? "bg-rose-900 text-white"
-                  : "bg-white text-slate-700 border border-slate-200"
-              }`}
-            >
-              دو مرحله‌ای
-            </button>
-          </div>
-        </div>
-
-        {paymentPlan === "two_stage" && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-            <button
-              type="button"
-              onClick={() => handleSelectStage("installment_1")}
-              className={`rounded-xl p-2.5 text-right border transition ${
-                stage === "installment_1"
-                  ? "bg-white border-rose-700 ring-2 ring-rose-200"
-                  : "bg-white/70 border-slate-200"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-black text-slate-900">
-                  مرحله اول (ابتدای ترم)
-                </span>
-                {hasStage1Done && (
-                  <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                    ثبت‌شده
-                  </span>
-                )}
-              </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
-                پیشنهادی: {suggestedHalf.toLocaleString("fa-IR")} تومان
-              </div>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={stage1Amount}
-                onClick={(e) => e.stopPropagation()}
-                onChange={(e) => {
-                  const v = normalizeDigits(e.target.value);
-                  setStage1Amount(v);
-                  setHasEditedAmount(true);
-                  if (stage === "installment_1") setAmountInput(v);
-                }}
-                placeholder={String(suggestedHalf)}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs"
-              />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSelectStage("installment_2")}
-              className={`rounded-xl p-2.5 text-right border transition ${
-                stage === "installment_2"
-                  ? "bg-white border-rose-700 ring-2 ring-rose-200"
-                  : "bg-white/70 border-slate-200"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-black text-slate-900">
-                  مرحله دوم (قبل از جلسه ۱۲)
-                </span>
-                {hasStage2Done && (
-                  <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                    ثبت‌شده
-                  </span>
-                )}
-              </div>
-              <div className="text-[11px] text-amber-800 mt-0.5">
-                سررسید: پیش از شروع جلسه دوازدهم ترم
-              </div>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={stage2Amount}
-                onClick={(e) => e.stopPropagation()}
-                onChange={(e) => {
-                  const v = normalizeDigits(e.target.value);
-                  setStage2Amount(v);
-                  setHasEditedAmount(true);
-                  if (stage === "installment_2") setAmountInput(v);
-                }}
-                placeholder={String(
-                  Math.max(
-                    0,
-                    effectiveOutstanding -
-                      (Number(normalizeDigits(stage1Amount)) || suggestedHalf)
-                  )
-                )}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs"
-              />
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* ۴. فرم ثبت رسید */}
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3 text-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">
-              مبلغ واریزی (تومان) *
-            </label>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={amountInput}
-              onChange={(e) => {
-                setHasEditedAmount(true);
-                setAmountInput(e.target.value);
-              }}
-              placeholder="مثلاً 3900000"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
-            />
-          </div>
-
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">
-              تاریخ واریز (شمسی) *
-            </label>
-            <input
-              type="text"
-              dir="ltr"
-              value={receiptDateJalali}
-              onChange={(e) => setReceiptDateJalali(e.target.value)}
-              placeholder="1405/10/02"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-left font-mono"
-            />
-          </div>
-
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">
-              کد پیگیری (اختیاری)
-            </label>
-            <input
-              type="text"
-              dir="ltr"
-              value={trackingCode}
-              onChange={(e) => setTrackingCode(e.target.value)}
-              placeholder="شماره پیگیری بانک"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-left font-mono"
-            />
-          </div>
-        </div>
-
-        <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 px-3.5 py-2.5 transition">
-          <span className="flex items-center gap-2 font-bold text-slate-700">
-            <Upload className="h-4 w-4 text-rose-800" />
-            <span>
-              {receiptFile
-                ? `فایل انتخاب‌شده: ${receiptFile.name}`
-                : "انتخاب تصویر رسید واریز (الزامی) *"}
-            </span>
-          </span>
-          <input
-            type="file"
-            accept="image/*,application/pdf"
-            onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
-            className="hidden"
-          />
-        </label>
-
-        {feedback && (
-          <div
-            className={`flex items-center gap-2 rounded-xl border px-3 py-2 font-bold ${
-              feedback.type === "ok"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-                : "border-rose-200 bg-rose-50 text-rose-900"
-            }`}
-          >
-            {feedback.type === "ok" ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-            ) : (
-              <AlertCircle className="h-4 w-4 shrink-0" />
-            )}
-            <span>{feedback.text}</span>
-          </div>
-        )}
-
-        <button
-          type="submit"
-          disabled={!canSubmit}
-          className="w-full rounded-xl bg-rose-900 hover:bg-rose-800 disabled:bg-slate-300 text-white py-2.5 text-xs font-black transition"
-        >
-          {submitting
-            ? "در حال ارسال رسید..."
-            : paymentPlan === "full"
-            ? "ثبت رسید تسویه کامل شهریه"
-            : `ثبت رسید ${
-                stage === "installment_1"
-                  ? "مرحله اول (ابتدای ترم)"
-                  : "مرحله دوم (قبل از جلسه ۱۲)"
-              }`}
-        </button>
-      </form>
     </section>
   );
 }
