@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { uploadProfileAvatar } from "@/lib/avatar";
 import { resolveMediaUrl } from "@/lib/media";
 import AdminOperationsAccordions from "@/components/AdminOperationsAccordions";
+import AdminDiscountCodesManager from "@/components/AdminDiscountCodesManager";
 import CoachCourtPanel, { CoachClassItem } from "@/components/CoachCourtPanel";
 import CoachHomeDrillQuickBar from "@/components/CoachHomeDrillQuickBar";
 import TargetedDrillAssigner from "@/components/TargetedDrillAssigner";
@@ -45,6 +46,7 @@ import {
   CalendarDays,
   Dumbbell,
   Lock,
+  Tag,
 } from "lucide-react";
 
 type UserSession = {
@@ -222,6 +224,7 @@ export default function DashboardPage() {
   const [showTermsManager, setShowTermsManager] = useState(false);
   const [showHomeDrills, setShowHomeDrills] = useState(false);
   const [showPayroll, setShowPayroll] = useState(false);
+  const [showDiscountCodes, setShowDiscountCodes] = useState(false);
   const [showWeeklyDrills, setShowWeeklyDrills] = useState(false);
   const [showCurriculum, setShowCurriculum] = useState(false);
 
@@ -745,6 +748,27 @@ export default function DashboardPage() {
                   role={user.role as "admin" | "manager"}
                 />
               )}
+            </section>
+
+            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Tag className="h-4 w-4 text-rose-800" />
+                  <h2 className="text-sm font-extrabold text-slate-900">
+                    کد تخفیف اختصاصی اعضای منتخب
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowDiscountCodes((prev) => !prev)}
+                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition"
+                >
+                  {showDiscountCodes
+                    ? "بستن کدهای تخفیف"
+                    : "مدیریت کد تخفیف"}
+                </button>
+              </div>
+              {showDiscountCodes && <AdminDiscountCodesManager />}
             </section>
 
             <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-4">
