@@ -21,6 +21,7 @@ export interface ParentTuitionPaymentBoxProps {
   actorProfileId: string;
   athleteName: string;
   outstandingAmount?: number;
+  adminDiscountPercent?: number;
   cardNumber?: string;
   cardHolder?: string;
   defaultOpen?: boolean;
@@ -101,6 +102,7 @@ export default function ParentTuitionPaymentBox({
   actorProfileId,
   athleteName,
   outstandingAmount = 0,
+  adminDiscountPercent = 0,
   cardNumber = "6037-9982-6068-6869",
   cardHolder = "مجتبی اتحادی نیا",
   defaultOpen = false,
@@ -543,6 +545,12 @@ export default function ParentTuitionPaymentBox({
               >
                 {headerStatus.label}
               </span>
+              {adminDiscountPercent > 0 && (
+                <span className="rounded-full bg-emerald-100 text-emerald-900 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-black shrink-0">
+                  با احتساب {adminDiscountPercent.toLocaleString("fa-IR")} درصد
+                  تخفیف مدیریت
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5 truncate">
               {headerStatus.sub} • کلیک برای {isOpen ? "بستن" : "باز کردن"}
@@ -815,6 +823,12 @@ export default function ParentTuitionPaymentBox({
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
                   مبلغ واریزی (تومان) *
+                  {adminDiscountPercent > 0 && (
+                    <span className="mr-1.5 text-[10px] font-black text-emerald-700">
+                      (با احتساب {adminDiscountPercent.toLocaleString("fa-IR")}{" "}
+                      درصد تخفیف مدیریت)
+                    </span>
+                  )}
                 </label>
                 <input
                   type="text"
