@@ -16,6 +16,9 @@ interface ProfileRow {
   parent_id: string | null;
   is_active: boolean;
   avatar_url?: string | null;
+  panel_access_restricted?: boolean | null;
+  panel_restriction_category?: string | null;
+  panel_restriction_reason?: string | null;
 }
 
 interface AthleteProfileRow {
@@ -45,6 +48,12 @@ const ROLE_BADGES: Record<Role, string> = {
   athlete: "bg-sky-100 text-sky-900",
   parent: "bg-amber-100 text-amber-900",
 };
+
+const RESTRICTION_CATEGORIES = [
+  { value: "unpaid_tuition", label: "عدم تسویه حساب شهریه" },
+  { value: "insurance_docs", label: "نقص بیمه یا مدارک" },
+  { value: "disciplinary_admin", label: "محدودیت اداری / سایر موارد" },
+] as const;
 
 function normalizeDigits(input: string): string {
   return input
@@ -173,13 +182,19 @@ export default function MembersManagementPage() {
   const [editEmergencyPhone, setEditEmergencyPhone] = useState("");
   const [editActive, setEditActive] = useState<boolean>(true);
   const [editAvatarUrl, setEditAvatarUrl] = useState<string | null>(null);
+  const [editRestricted, setEditRestricted] = useState<boolean>(false);
+  const [editRestrictionCategory, setEditRestrictionCategory] =
+    useState<string>("unpaid_tuition");
+  const [editRestrictionReason, setEditRestrictionReason] = useState<string>("");
 
   const loadData = useCallback(async () => {
     setLoading(true);
     const [pRes, aRes] = await Promise.all([
       supabase
         .from("profiles")
-        .select("id, full_name, phone, username, role, parent_id, is_active, avatar_url")
+        .select(
+          "id, full_name, phone, username, role, parent_id, is_active, avatar_url, panel_access_restricted, panel_restriction_category, panel_restriction_reason"
+        )
         .order("full_name", { ascending: true }),
       supabase
         .from("athlete_profiles")
@@ -442,6 +457,11 @@ export default function MembersManagementPage() {
     setEditParentId(member.parent_id || "");
     setEditActive(member.is_active);
     setEditAvatarUrl(member.avatar_url || null);
+    setEditRestricted(Boolean(member.panel_access_restricted));
+    setEditRestrictionCategory(
+      member.panel_restriction_category || "unpaid_tuition"
+    );
+    setEditRestrictionReason(member.panel_restriction_reason || "");
     const ath = athleteMap[member.id];
     setEditLevelId(ath?.current_level_id || 1);
     setEditEmergencyPhone(ath?.emergency_contact_phone || "");
@@ -594,6 +614,14 @@ export default function MembersManagementPage() {
     const normalizedUsername = normalizeDigits(editUsername).toLowerCase();
     const cleanNewPass = normalizeDigits(editNewPassword);
     const normalizedEmergency = normalizeDigits(editEmergencyPhone) || null;
+    const normalizedReason = editRestricted
+      ? editRestrictionReason.trim() ||
+        (editRestrictionCategory === "unpaid_tuition"
+          ? "عدم تسویه حساب شهریه"
+          : editRestrictionCategory === "insurance_docs"
+          ? "نقص بیمه یا مدارک"
+          : "محدودیت اداری")
+      : null;
 
     if (!cleanName || !normalizedPhone) {
       setMessage({ type: "error", text: "نام و شماره تماس نمی‌تواند خالی باشد." });
@@ -613,6 +641,11 @@ export default function MembersManagementPage() {
           full_name: cleanName,
           phone: normalizedPhone,
           is_active: editActive,
+          panel_access_restricted: editRestricted,
+          panel_restriction_category: editRestricted
+            ? editRestrictionCategory
+            : null,
+          panel_restriction_reason: normalizedReason,
         },
       }),
     });
@@ -718,7 +751,7 @@ export default function MembersManagementPage() {
           <div>
             <h1 className="text-xl md:text-2xl font-black">مدیریت اعضا و دسترسی‌ها</h1>
             <p className="text-slate-300 text-sm mt-1">
-              ثبت عضو، غیرفعال‌سازی خروج، تعیین نام کاربری و رمز عبور، عکس پروفایل و والدین
+              ثبت عضو، محدودیت دسترسی با علت، غیرفعال‌سازی خروج، رمز عبور، عکس و والدین
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1056,11 +1089,16 @@ export default function MembersManagementPage() {
                           <div className="flex items-center gap-3">
                             <AvatarCircle name={m.full_name} avatarUrl={m.avatar_url} size="md" />
                             <div>
-                              <div className="font-bold text-slate-900">
-                                {m.full_name}
+                              <div className="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+                                <span>{m.full_name}</span>
                                 {!m.is_active && (
-                                  <span className="mr-2 text-[11px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">
+                                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">
                                     غیرفعال
+                                  </span>
+                                )}
+                                {m.panel_access_restricted && (
+                                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+                                    محدودیت پنل
                                   </span>
                                 )}
                               </div>
@@ -1095,6 +1133,11 @@ export default function MembersManagementPage() {
                           {m.role === "parent" && linkedChildren.length > 0 && (
                             <div className="text-sky-800">
                               فرزندان: {linkedChildren.map((c) => c.full_name).join(" ، ")}
+                            </div>
+                          )}
+                          {m.panel_access_restricted && m.panel_restriction_reason && (
+                            <div className="text-rose-700">
+                              علت قفل: {m.panel_restriction_reason}
                             </div>
                           )}
                         </td>
@@ -1136,7 +1179,7 @@ export default function MembersManagementPage() {
         </div>
       </div>
 
-      {/* پنجره ویرایش، رمز عبور و عکس پروفایل */}
+      {/* پنجره ویرایش، محدودیت پنل، رمز عبور و عکس پروفایل */}
       {editing && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <form
@@ -1343,6 +1386,58 @@ export default function MembersManagementPage() {
                   </div>
                 </>
               )}
+
+              {/* باکس محدودیت دسترسی به اطلاعات پنل با علت */}
+              <div className="rounded-2xl bg-rose-50/70 p-3.5 border border-rose-200 space-y-3">
+                <div className="flex items-center gap-2">
+                  <input
+                    id="editRestricted"
+                    type="checkbox"
+                    checked={editRestricted}
+                    onChange={(e) => setEditRestricted(e.target.checked)}
+                    className="h-4 w-4"
+                  />
+                  <label
+                    htmlFor="editRestricted"
+                    className="text-xs font-extrabold text-rose-950"
+                  >
+                    محدود کردن دسترسی به اطلاعات پنل (نمایش علت به عضو/والدین)
+                  </label>
+                </div>
+
+                {editRestricted && (
+                  <div className="grid grid-cols-1 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-rose-900 mb-1">
+                        دسته‌بندی علت
+                      </label>
+                      <select
+                        value={editRestrictionCategory}
+                        onChange={(e) => setEditRestrictionCategory(e.target.value)}
+                        className="w-full rounded-xl border border-rose-300 bg-white px-3 py-2 text-xs"
+                      >
+                        {RESTRICTION_CATEGORIES.map((cat) => (
+                          <option key={cat.value} value={cat.value}>
+                            {cat.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-rose-900 mb-1">
+                        توضیح علت برای نمایش در پنل
+                      </label>
+                      <input
+                        type="text"
+                        value={editRestrictionReason}
+                        onChange={(e) => setEditRestrictionReason(e.target.value)}
+                        placeholder="مثلاً: مانده شهریه ترم زمستان تسویه نشده است."
+                        className="w-full rounded-xl border border-rose-300 bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
 
               <div className="flex items-center gap-2 pt-1">
                 <input
