@@ -631,6 +631,9 @@ export default function MembersManagementPage() {
         patch: {
           full_name: cleanName,
           phone: normalizedPhone,
+          role: editRole,
+          parent_id: editRole === "athlete" && editParentId ? editParentId : null,
+          avatar_url: editAvatarUrl,
           is_active: editActive,
           panel_access_restricted: editRestricted,
           panel_restriction_category: editRestricted
@@ -646,27 +649,6 @@ export default function MembersManagementPage() {
       setMessage({
         type: "error",
         text: apiData?.error || "خطا در ذخیره تغییرات پروفایل.",
-      });
-      setSaving(false);
-      return;
-    }
-
-    const { error: updateErr } = await supabase
-      .from("profiles")
-      .update({
-        role: editRole,
-        parent_id: editRole === "athlete" && editParentId ? editParentId : null,
-        avatar_url: editAvatarUrl,
-      })
-      .eq("id", editing.id);
-
-    if (updateErr) {
-      setMessage({
-        type: "error",
-        text:
-          updateErr.code === "23505"
-            ? "این شماره موبایل برای عضو دیگری ثبت شده است."
-            : "خطا در ذخیره تغییرات: " + updateErr.message,
       });
       setSaving(false);
       return;
