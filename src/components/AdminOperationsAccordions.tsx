@@ -1,0 +1,796 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
+
+export interface AdminOperationsAccordionsProps {
+  actorProfileId: string;
+}
+
+type SectionKey = "debtors" | "receipts" | "classes" | "placements";
+
+interface DebtorRow {
+  enrollment_id: string;
+  athlete_id: string;
+  athlete_name: string;
+  phone: string | null;
+  class_title: string;
+  tuition_amount: number;
+  discount_amount: number;
+  paid_amount: number;
+  remaining: number;
+}
+
+interface ReceiptRow {
+  id: string;
+  athlete_id: string;
+  athlete_name: string;
+  amount: number;
+  status: string;
+  tracking_code: string | null;
+  receipt_date_jalali: string | null;
+  receipt_url: string | null;
+  admin_note: string | null;
+  created_at: string;
+}
+
+interface ClassFinancialRow {
+  class_id: string;
+  class_code: string;
+  class_title: string;
+  capacity: number;
+  enrolled_count: number;
+  total_collected_tuition: number;
+  total_outstanding_tuition: number;
+}
+
+interface PlacementRow {
+  id: string;
+  full_name?: string | null;
+  athlete_name?: string | null;
+  phone?: string | null;
+  age?: number | null;
+  status?: string | null;
+  created_at?: string | null;
+}
+
+function formatToman(value: number): string {
+  return `${Number(value || 0).toLocaleString("fa-IR")} تومان`;
+}
+
+export default function AdminOperationsAccordions({
+  actorProfileId,
+}: AdminOperationsAccordionsProps) {
+  const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>({
+    debtors: false,
+    receipts: false,
+    classes: false,
+    placements: false,
+  });
+
+  // KPIهای سبک هدر (در لحظه ورود لود می‌شوند)
+  const [kpi, setKpi] = useState({
+    debtorsCount: 0,
+    debtorsTotal: 0,
+    receiptsPendingCount: 0,
+    receiptsTotalCount: 0,
+    receiptsTotalAmount: 0,
+    classesCount: 0,
+    classesEnrolled: 0,
+    classesCapacity: 0,
+    classesCollected: 0,
+    classesOutstanding: 0,
+    placementsTotal: 0,
+    placementsPending: 0,
+  });
+
+  // داده‌های کامل هر بخش (فقط هنگام باز شدن لود می‌شوند)
+  const [debtors, setDebtors] = useState<DebtorRow[] | null>(null);
+  const [receipts, setReceipts] = useState<ReceiptRow[] | null>(null);
+  const [classesData, setClassesData] = useState<ClassFinancialRow[] | null>(null);
+  const [placements, setPlacements] = useState<PlacementRow[] | null>(null);
+
+  const [loadingSection, setLoadingSection] = useState<Record<SectionKey, boolean>>({
+    debtors: false,
+    receipts: false,
+    classes: false,
+    placements: false,
+  });
+
+  // استیت ویرایش درون‌خطی رسیدها
+  const [drafts, setDrafts] = useState<
+    Record<string, { amount: string; tracking_code: string; admin_note: string }>
+  >({});
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(
+    null
+  );
+
+  // ۱. لود سریع و موازی فقط KPIهای هدر
+  const loadHeaderKpis = useCallback(async () => {
+    const [enrRes, payRes, clsRes, plcRes] = await Promise.all([
+      supabase
+        .from("enrollments")
+        .select("tuition_amount, discount_amount, paid_amount, payment_status")
+        .eq("enrollment_status", "active"),
+      supabase.from("tuition_payments").select("amount, status"),
+      supabase
+        .from("class_financial_summary_view")
+        .select(
+          "class_id, capacity, enrolled_count, total_collected_tuition, total_outstanding_tuition"
+        ),
+      supabase.from("placement_requests").select("id, status"),
+    ]);
+
+    let debtorsCount = 0;
+    let debtorsTotal = 0;
+    for (const e of enrRes.data ?? []) {
+      const status = String(e.payment_status || "unpaid");
+      if (status === "paid" || status === "exempt") continue;
+      const rem = Math.max(
+        0,
+        Number(e.tuition_amount || 0) -
+          Number(e.discount_amount || 0) -
+          Number(e.paid_amount || 0)
+      );
+      if (rem > 0) {
+        debtorsCount += 1;
+        debtorsTotal += rem;
+      }
+    }
+
+    const payRows = payRes.data ?? [];
+    const receiptsPendingCount = payRows.filter((p) => p.status === "pending").length;
+    const receiptsTotalAmount = payRows.reduce(
+      (s, p) => s + Number(p.amount || 0),
+      0
+    );
+
+    const clsRows = (clsRes.data ?? []) as Array<{
+      capacity: number;
+      enrolled_count: number;
+      total_collected_tuition: number;
+      total_outstanding_tuition: number;
+    }>;
+
+    const plcRows = plcRes.error ? [] : (plcRes.data ?? []);
+    const placementsPending = plcRows.filter(
+      (r: { status?: string | null }) =>
+        !r.status || r.status === "pending" || r.status === "new"
+    ).length;
+
+    setKpi({
+      debtorsCount,
+      debtorsTotal,
+      receiptsPendingCount,
+      receiptsTotalCount: payRows.length,
+      receiptsTotalAmount,
+      classesCount: clsRows.length,
+      classesEnrolled: clsRows.reduce((s, c) => s + Number(c.enrolled_count || 0), 0),
+      classesCapacity: clsRows.reduce((s, c) => s + Number(c.capacity || 0), 0),
+      classesCollected: clsRows.reduce(
+        (s, c) => s + Number(c.total_collected_tuition || 0),
+        0
+      ),
+      classesOutstanding: clsRows.reduce(
+        (s, c) => s + Number(c.total_outstanding_tuition || 0),
+        0
+      ),
+      placementsTotal: plcRows.length,
+      placementsPending,
+    });
+  }, []);
+
+  useEffect(() => {
+    loadHeaderKpis();
+  }, [loadHeaderKpis]);
+
+  // ۲. توابع لود تنبل هر بخش هنگام باز شدن
+  const loadDebtors = useCallback(async () => {
+    setLoadingSection((prev) => ({ ...prev, debtors: true }));
+    const { data: enrRows } = await supabase
+      .from("enrollments")
+      .select(
+        "id, athlete_id, class_id, tuition_amount, discount_amount, paid_amount, payment_status"
+      )
+      .eq("enrollment_status", "active");
+
+    const filtered = (enrRows ?? [])
+      .map((e) => {
+        const rem = Math.max(
+          0,
+          Number(e.tuition_amount || 0) -
+            Number(e.discount_amount || 0) -
+            Number(e.paid_amount || 0)
+        );
+        return { ...e, remaining: rem };
+      })
+      .filter(
+        (e) =>
+          e.remaining > 0 &&
+          e.payment_status !== "paid" &&
+          e.payment_status !== "exempt"
+      );
+
+    const athleteIds = Array.from(new Set(filtered.map((e) => e.athlete_id)));
+    const classIds = Array.from(
+      new Set(filtered.map((e) => e.class_id).filter(Boolean))
+    );
+
+    const [profRes, clsRes] = await Promise.all([
+      athleteIds.length
+        ? supabase
+            .from("profiles")
+            .select("id, full_name, phone")
+            .in("id", athleteIds)
+        : Promise.resolve({ data: [] }),
+      classIds.length
+        ? supabase.from("classes").select("id, title").in("id", classIds)
+        : Promise.resolve({ data: [] }),
+    ]);
+
+    const profMap = new Map(
+      (profRes.data ?? []).map((p: { id: string; full_name: string; phone: string | null }) => [
+        p.id,
+        p,
+      ])
+    );
+    const clsMap = new Map(
+      (clsRes.data ?? []).map((c: { id: string; title: string }) => [c.id, c.title])
+    );
+
+    const rows: DebtorRow[] = filtered
+      .map((e) => {
+        const prof = profMap.get(e.athlete_id);
+        return {
+          enrollment_id: e.id,
+          athlete_id: e.athlete_id,
+          athlete_name: prof?.full_name || "ورزشکار",
+          phone: prof?.phone || null,
+          class_title: clsMap.get(e.class_id) || "—",
+          tuition_amount: Number(e.tuition_amount || 0),
+          discount_amount: Number(e.discount_amount || 0),
+          paid_amount: Number(e.paid_amount || 0),
+          remaining: e.remaining,
+        };
+      })
+      .sort((a, b) => b.remaining - a.remaining);
+
+    setDebtors(rows);
+    setLoadingSection((prev) => ({ ...prev, debtors: false }));
+  }, []);
+
+  const loadReceipts = useCallback(async () => {
+    setLoadingSection((prev) => ({ ...prev, receipts: true }));
+    const { data: payRows } = await supabase
+      .from("tuition_payments")
+      .select(
+        "id, athlete_id, amount, status, tracking_code, receipt_date_jalali, receipt_url, admin_note, created_at"
+      )
+      .order("created_at", { ascending: false })
+      .limit(80);
+
+    const list = payRows ?? [];
+    const athleteIds = Array.from(new Set(list.map((p) => p.athlete_id)));
+    const { data: profRows } = athleteIds.length
+      ? await supabase
+          .from("profiles")
+          .select("id, full_name")
+          .in("id", athleteIds)
+      : { data: [] };
+
+    const profMap = new Map(
+      (profRows ?? []).map((p: { id: string; full_name: string }) => [
+        p.id,
+        p.full_name,
+      ])
+    );
+
+    const mapped: ReceiptRow[] = list.map((p) => ({
+      ...p,
+      athlete_name: profMap.get(p.athlete_id) || "ورزشکار",
+    }));
+
+    const nextDrafts: Record<
+      string,
+      { amount: string; tracking_code: string; admin_note: string }
+    > = {};
+    for (const r of mapped) {
+      nextDrafts[r.id] = {
+        amount: String(r.amount ?? ""),
+        tracking_code: r.tracking_code ?? "",
+        admin_note: r.admin_note ?? "",
+      };
+    }
+
+    setDrafts(nextDrafts);
+    setReceipts(mapped);
+    setLoadingSection((prev) => ({ ...prev, receipts: false }));
+  }, []);
+
+  const loadClasses = useCallback(async () => {
+    setLoadingSection((prev) => ({ ...prev, classes: true }));
+    const { data } = await supabase
+      .from("class_financial_summary_view")
+      .select("*")
+      .order("class_code", { ascending: true });
+    setClassesData((data ?? []) as ClassFinancialRow[]);
+    setLoadingSection((prev) => ({ ...prev, classes: false }));
+  }, []);
+
+  const loadPlacements = useCallback(async () => {
+    setLoadingSection((prev) => ({ ...prev, placements: true }));
+    const { data } = await supabase
+      .from("placement_requests")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(50);
+    setPlacements((data ?? []) as PlacementRow[]);
+    setLoadingSection((prev) => ({ ...prev, placements: false }));
+  }, []);
+
+  function toggleSection(key: SectionKey) {
+    const willOpen = !openSections[key];
+    setOpenSections((prev) => ({ ...prev, [key]: willOpen }));
+    if (!willOpen) return;
+
+    if (key === "debtors" && debtors === null) loadDebtors();
+    if (key === "receipts" && receipts === null) loadReceipts();
+    if (key === "classes" && classesData === null) loadClasses();
+    if (key === "placements" && placements === null) loadPlacements();
+  }
+
+  // ۳. ذخیره ویرایش مبلغ / کد پیگیری / وضعیت رسید از طریق API امن
+  async function handleSaveReceipt(
+    paymentId: string,
+    overrideStatus?: "verified" | "rejected" | "pending"
+  ) {
+    const draft = drafts[paymentId];
+    if (!draft) return;
+
+    setSavingId(paymentId);
+    setToast(null);
+    try {
+      const res = await fetch(`/api/admin/tuition-payments/${paymentId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId,
+          amount: draft.amount,
+          tracking_code: draft.tracking_code,
+          admin_note: draft.admin_note,
+          ...(overrideStatus ? { status: overrideStatus } : {}),
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setToast({ type: "err", text: data.error || "خطا در ذخیره رسید" });
+        return;
+      }
+
+      // آپدیت محلی سریع بدون ریلود کل صفحه
+      if (data.payment) {
+        setReceipts((prev) =>
+          prev
+            ? prev.map((r) =>
+                r.id === paymentId
+                  ? {
+                      ...r,
+                      amount: data.payment.amount,
+                      status: data.payment.status,
+                      tracking_code: data.payment.tracking_code,
+                      admin_note: data.payment.admin_note,
+                    }
+                  : r
+              )
+            : prev
+        );
+      }
+
+      setToast({
+        type: "ok",
+        text: "تغییرات رسید ذخیره و مانده شهریه ورزشکار به‌روزرسانی شد.",
+      });
+      // تازه‌سازی سبک KPIها
+      loadHeaderKpis();
+    } catch {
+      setToast({ type: "err", text: "خطا در ارتباط با سرور" });
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  const occupancyPct =
+    kpi.classesCapacity > 0
+      ? Math.round((kpi.classesEnrolled / kpi.classesCapacity) * 100)
+      : 0;
+
+  return (
+    <div dir="rtl" className="space-y-3">
+      {toast && (
+        <div
+          className={`rounded-xl border px-3 py-2 text-xs font-medium ${
+            toast.type === "ok"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-rose-200 bg-rose-50 text-rose-700"
+          }`}
+        >
+          {toast.text}
+        </div>
+      )}
+
+      {/* ۱. آکاردئون لیست بدهکاران */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <button
+          type="button"
+          onClick={() => toggleSection("debtors")}
+          className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3.5 text-right hover:bg-slate-50"
+        >
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-bold text-slate-900">
+              لیست بدهکاران شهریه
+            </span>
+            <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700 border border-rose-200">
+              {kpi.debtorsCount.toLocaleString("fa-IR")} نفر
+            </span>
+          </div>
+          <div className="flex items-center gap-3 text-xs">
+            <span className="font-bold text-rose-700">
+              جمع مانده: {formatToman(kpi.debtorsTotal)}
+            </span>
+            <span className="text-slate-400">
+              {openSections.debtors ? "▲" : "▼"}
+            </span>
+          </div>
+        </button>
+
+        {openSections.debtors && (
+          <div className="border-t border-slate-100 p-4">
+            {loadingSection.debtors ? (
+              <p className="text-xs text-slate-400">در حال دریافت لیست بدهکاران...</p>
+            ) : !debtors || debtors.length === 0 ? (
+              <p className="text-xs text-emerald-700">بدهکار فعالی وجود ندارد.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-right text-xs">
+                  <thead className="border-b border-slate-200 text-slate-500">
+                    <tr>
+                      <th className="py-2 pl-2">ورزشکار</th>
+                      <th className="py-2 pl-2">کلاس</th>
+                      <th className="py-2 pl-2">پرداختی</th>
+                      <th className="py-2">مانده</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {debtors.map((d) => (
+                      <tr key={d.enrollment_id}>
+                        <td className="py-2 pl-2 font-semibold text-slate-800">
+                          {d.athlete_name}
+                          {d.phone && (
+                            <span className="mr-1.5 text-[11px] font-normal text-slate-400">
+                              ({d.phone})
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 pl-2 text-slate-600">{d.class_title}</td>
+                        <td className="py-2 pl-2 text-emerald-700">
+                          {formatToman(d.paid_amount)}
+                        </td>
+                        <td className="py-2 font-bold text-rose-700">
+                          {formatToman(d.remaining)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* ۲. آکاردئون پرداخت‌ها و رسیدهای شهریه (با ویرایش مبلغ و کد پیگیری) */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <button
+          type="button"
+          onClick={() => toggleSection("receipts")}
+          className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3.5 text-right hover:bg-slate-50"
+        >
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-bold text-slate-900">
+              پرداخت‌ها و رسیدهای شهریه
+            </span>
+            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 border border-amber-200">
+              {kpi.receiptsPendingCount.toLocaleString("fa-IR")} در انتظار
+            </span>
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600">
+              کل: {kpi.receiptsTotalCount.toLocaleString("fa-IR")}
+            </span>
+          </div>
+          <div className="flex items-center gap-3 text-xs">
+            <span className="font-bold text-slate-800">
+              جمع رسیدها: {formatToman(kpi.receiptsTotalAmount)}
+            </span>
+            <span className="text-slate-400">
+              {openSections.receipts ? "▲" : "▼"}
+            </span>
+          </div>
+        </button>
+
+        {openSections.receipts && (
+          <div className="border-t border-slate-100 p-4">
+            {loadingSection.receipts ? (
+              <p className="text-xs text-slate-400">در حال دریافت رسیدها...</p>
+            ) : !receipts || receipts.length === 0 ? (
+              <p className="text-xs text-slate-400">رسیدی ثبت نشده است.</p>
+            ) : (
+              <div className="space-y-3">
+                {receipts.map((r) => {
+                  const d = drafts[r.id] || {
+                    amount: String(r.amount),
+                    tracking_code: r.tracking_code || "",
+                    admin_note: r.admin_note || "",
+                  };
+                  const isBusy = savingId === r.id;
+
+                  return (
+                    <div
+                      key={r.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs"
+                    >
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-bold text-slate-900">
+                          {r.athlete_name}
+                          {r.receipt_date_jalali && (
+                            <span className="mr-2 font-normal text-slate-500">
+                              تاریخ: {r.receipt_date_jalali}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {r.receipt_url && (
+                            <a
+                              href={r.receipt_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                            >
+                              مشاهده تصویر رسید
+                            </a>
+                          )}
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                              r.status === "verified"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : r.status === "rejected"
+                                ? "bg-rose-100 text-rose-800"
+                                : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {r.status === "verified"
+                              ? "تأیید شده"
+                              : r.status === "rejected"
+                              ? "رد شده"
+                              : "در انتظار"}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={d.amount}
+                          onChange={(e) =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [r.id]: { ...d, amount: e.target.value },
+                            }))
+                          }
+                          placeholder="مبلغ (تومان)"
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={d.tracking_code}
+                          onChange={(e) =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [r.id]: { ...d, tracking_code: e.target.value },
+                            }))
+                          }
+                          placeholder="شماره پیگیری"
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={d.admin_note}
+                          onChange={(e) =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [r.id]: { ...d, admin_note: e.target.value },
+                            }))
+                          }
+                          placeholder="یادداشت مدیر (اختیاری)"
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleSaveReceipt(r.id, "verified")}
+                          className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          تأیید و ذخیره
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleSaveReceipt(r.id, "rejected")}
+                          className="rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                        >
+                          رد رسید
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleSaveReceipt(r.id)}
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+                        >
+                          {isBusy ? "در حال ذخیره..." : "ذخیره ویرایش مبلغ/کدپیگیری"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* ۳. آکاردئون وضعیت ظرفیت و مالی کلاس‌ها (زنده از دیتابیس) */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <button
+          type="button"
+          onClick={() => toggleSection("classes")}
+          className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3.5 text-right hover:bg-slate-50"
+        >
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-bold text-slate-900">
+              وضعیت ظرفیت و مالی کلاس‌ها (زنده)
+            </span>
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+              {kpi.classesCount.toLocaleString("fa-IR")} کلاس • اشغال{" "}
+              {occupancyPct.toLocaleString("fa-IR")}%
+            </span>
+          </div>
+          <div className="flex items-center gap-3 text-xs">
+            <span className="font-semibold text-emerald-700">
+              وصولی: {formatToman(kpi.classesCollected)}
+            </span>
+            <span className="font-semibold text-rose-700">
+              مطالبات: {formatToman(kpi.classesOutstanding)}
+            </span>
+            <span className="text-slate-400">
+              {openSections.classes ? "▲" : "▼"}
+            </span>
+          </div>
+        </button>
+
+        {openSections.classes && (
+          <div className="border-t border-slate-100 p-4">
+            {loadingSection.classes ? (
+              <p className="text-xs text-slate-400">در حال دریافت اطلاعات کلاس‌ها...</p>
+            ) : !classesData || classesData.length === 0 ? (
+              <p className="text-xs text-slate-400">کلاس فعالی یافت نشد.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-right text-xs">
+                  <thead className="border-b border-slate-200 text-slate-500">
+                    <tr>
+                      <th className="py-2 pl-2">کلاس</th>
+                      <th className="py-2 pl-2">ظرفیت / ثبت‌نام</th>
+                      <th className="py-2 pl-2">وصولی</th>
+                      <th className="py-2">مطالبات</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {classesData.map((c) => {
+                      const over = c.enrolled_count > c.capacity;
+                      return (
+                        <tr key={c.class_id}>
+                          <td className="py-2 pl-2 font-semibold text-slate-800">
+                            {c.class_title}
+                          </td>
+                          <td className="py-2 pl-2">
+                            <span
+                              className={`rounded-full px-2 py-0.5 font-semibold ${
+                                over
+                                  ? "bg-rose-50 text-rose-700"
+                                  : "bg-slate-100 text-slate-700"
+                              }`}
+                            >
+                              {c.enrolled_count.toLocaleString("fa-IR")} /{" "}
+                              {c.capacity.toLocaleString("fa-IR")}
+                            </span>
+                          </td>
+                          <td className="py-2 pl-2 font-medium text-emerald-700">
+                            {formatToman(c.total_collected_tuition)}
+                          </td>
+                          <td className="py-2 font-bold text-rose-700">
+                            {formatToman(c.total_outstanding_tuition)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* ۴. آکاردئون درخواست‌های تعیین سطح */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <button
+          type="button"
+          onClick={() => toggleSection("placements")}
+          className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3.5 text-right hover:bg-slate-50"
+        >
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-bold text-slate-900">
+              درخواست‌های تعیین سطح
+            </span>
+            <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 border border-indigo-200">
+              {kpi.placementsPending.toLocaleString("fa-IR")} در انتظار
+            </span>
+          </div>
+          <div className="flex items-center gap-3 text-xs">
+            <span className="text-slate-600">
+              کل درخواست‌ها: {kpi.placementsTotal.toLocaleString("fa-IR")}
+            </span>
+            <span className="text-slate-400">
+              {openSections.placements ? "▲" : "▼"}
+            </span>
+          </div>
+        </button>
+
+        {openSections.placements && (
+          <div className="border-t border-slate-100 p-4">
+            {loadingSection.placements ? (
+              <p className="text-xs text-slate-400">در حال دریافت درخواست‌ها...</p>
+            ) : !placements || placements.length === 0 ? (
+              <p className="text-xs text-slate-400">درخواست تعیین سطحی ثبت نشده است.</p>
+            ) : (
+              <div className="space-y-2">
+                {placements.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <span className="font-bold text-slate-800">
+                        {p.full_name || p.athlete_name || "متقاضی"}
+                      </span>
+                      {p.phone && (
+                        <span className="mr-2 text-slate-500">{p.phone}</span>
+                      )}
+                    </div>
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 border border-slate-200">
+                      {p.status || "در انتظار بررسی"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
