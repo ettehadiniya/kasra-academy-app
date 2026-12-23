@@ -7,37 +7,44 @@ export const dynamic = "force-dynamic";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const GENERAL_FIELDS = new Set([
+const VALID_ROLES = new Set([
+  "admin",
+  "manager",
+  "coach",
+  "instructor",
+  "athlete",
+  "parent",
+]);
+
+const ALLOWED_PATCH_KEYS = new Set([
   "full_name",
   "phone",
-  "birth_date",
-  "jersey_size",
-  "medical_notes",
-  "insurance_status",
-  "insurance_expiry_jalali",
-]);
-
-const TECHNICAL_FIELDS = new Set([
-  "height_cm",
-  "weight_kg",
-  "dominant_hand",
-  "experience_years",
-]);
-
-const ADMIN_ONLY_BOOLEAN_FIELDS = new Set([
+  "role",
+  "parent_id",
+  "avatar_url",
   "is_active",
   "panel_access_restricted",
-]);
-
-const ADMIN_ONLY_TEXT_FIELDS = new Set([
-  "panel_restriction_reason",
   "panel_restriction_category",
-]);
-
-const NUMERIC_FIELDS = new Set([
-  "height_cm",
-  "weight_kg",
-  "experience_years",
+  "panel_restriction_reason",
+  "national_id",
+  "blood_type",
+  "emergency_phone",
+  "insurance_status",
+  "insurance_expiry_jalali",
+  "playing_position",
+  "jersey_number",
+  "shoe_size",
+  "wingspan_cm",
+  "standing_reach_cm",
+  "sitting_height_cm",
+  "father_height_cm",
+  "mother_height_cm",
+  "school_name",
+  "school_grade",
+  "term_goal",
+  "training_waiver_signed",
+  "media_consent_signed",
+  "waiver_signed_at",
 ]);
 
 function getServiceClient() {
@@ -47,13 +54,6 @@ function getServiceClient() {
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-}
-
-function normalizeDigits(input: string): string {
-  return input
-    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632))
-    .trim();
 }
 
 export async function POST(req: NextRequest) {
@@ -66,190 +66,126 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = (await req.json().catch(() => null)) as Record<
-      string,
-      unknown
-    > | null;
-    if (!body) {
-      return NextResponse.json(
-        { error: "بدنه درخواست نامعتبر است." },
-        { status: 400 }
-      );
-    }
+    const body = (await req.json().catch(() => null)) as {
+      actorProfileId?: string;
+      targetProfileId?: string;
+      patch?: Record<string, unknown>;
+    } | null;
 
-    const actorProfileId = String(body.actorProfileId ?? "").trim();
-    const targetProfileId = String(body.targetProfileId ?? "").trim();
+    const actorProfileId = String(body?.actorProfileId || "").trim();
+    const targetProfileId = String(body?.targetProfileId || "").trim();
+    const rawPatch = body?.patch;
 
     if (!UUID_REGEX.test(actorProfileId) || !UUID_REGEX.test(targetProfileId)) {
       return NextResponse.json(
-        { error: "شناسه کاربر یا ورزشکار نامعتبر است." },
+        { error: "شناسه کاربر نامعتبر است." },
         { status: 400 }
       );
     }
 
-    const [actorRes, targetRes] = await Promise.all([
-      supabaseAdmin
-        .from("profiles")
-        .select("id, role, is_active")
-        .eq("id", actorProfileId)
-        .maybeSingle(),
-      supabaseAdmin
-        .from("profiles")
-        .select("id, parent_id")
-        .eq("id", targetProfileId)
-        .maybeSingle(),
-    ]);
-
-    if (actorRes.error || !actorRes.data || actorRes.data.is_active === false) {
+    if (!rawPatch || typeof rawPatch !== "object") {
       return NextResponse.json(
-        { error: "حساب کاربری یافت نشد یا غیرفعال است." },
+        { error: "بدنه تغییرات نامعتبر است." },
+        { status: 400 }
+      );
+    }
+
+    const { data: actor, error: actorErr } = await supabaseAdmin
+      .from("profiles")
+      .select("id, role, is_active")
+      .eq("id", actorProfileId)
+      .maybeSingle();
+
+    if (actorErr || !actor || actor.is_active === false) {
+      return NextResponse.json(
+        { error: "دسترسی غیرمجاز است." },
         { status: 403 }
       );
     }
 
-    if (targetRes.error || !targetRes.data) {
+    const actorRole = String(actor.role || "").toLowerCase();
+    const isAdminOrManager = actorRole === "admin" || actorRole === "manager";
+
+    const { data: target, error: targetErr } = await supabaseAdmin
+      .from("profiles")
+      .select("id, parent_id")
+      .eq("id", targetProfileId)
+      .maybeSingle();
+
+    if (targetErr || !target) {
       return NextResponse.json(
-        { error: "پروفایل ورزشکار یافت نشد." },
+        { error: "پروفایل هدف یافت نشد." },
         { status: 404 }
       );
     }
 
-    const role = String(actorRes.data.role || "").toLowerCase();
-    const isAdmin = role === "admin" || role === "manager";
-    const isCoach = role === "coach" || role === "instructor";
     const isParentOfTarget =
-      role === "parent" && targetRes.data.parent_id === actorProfileId;
+      actorRole === "parent" && target.parent_id === actorProfileId;
+    const isSelf = actorProfileId === targetProfileId;
 
-    if (!isAdmin && !isCoach && !isParentOfTarget) {
+    if (!isAdminOrManager && !isParentOfTarget && !isSelf) {
       return NextResponse.json(
-        { error: "شما مجاز به ویرایش پروفایل این ورزشکار نیستید." },
+        { error: "شما مجاز به ویرایش این پروفایل نیستید." },
         { status: 403 }
       );
     }
 
-    const allowedFields = new Set<string>();
-    if (isAdmin) {
-      GENERAL_FIELDS.forEach((f) => allowedFields.add(f));
-      TECHNICAL_FIELDS.forEach((f) => allowedFields.add(f));
-      ADMIN_ONLY_BOOLEAN_FIELDS.forEach((f) => allowedFields.add(f));
-      ADMIN_ONLY_TEXT_FIELDS.forEach((f) => allowedFields.add(f));
-    } else if (isCoach) {
-      TECHNICAL_FIELDS.forEach((f) => allowedFields.add(f));
-    } else if (isParentOfTarget) {
-      GENERAL_FIELDS.forEach((f) => allowedFields.add(f));
-    }
+    const cleanPatch: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(rawPatch)) {
+      if (!ALLOWED_PATCH_KEYS.has(key)) continue;
 
-    const rawPatch =
-      body.patch && typeof body.patch === "object" && !Array.isArray(body.patch)
-        ? (body.patch as Record<string, unknown>)
-        : null;
-
-    if (!rawPatch) {
-      return NextResponse.json(
-        { error: "داده‌های ویرایش (patch) ارسال نشده است." },
-        { status: 400 }
-      );
-    }
-
-    const safePatch: Record<string, unknown> = {
-      updated_at: new Date().toISOString(),
-    };
-
-    let hasValidField = false;
-
-    for (const [key, rawVal] of Object.entries(rawPatch)) {
-      if (!allowedFields.has(key)) continue;
-
-      if (ADMIN_ONLY_BOOLEAN_FIELDS.has(key)) {
-        if (typeof rawVal !== "boolean") {
-          return NextResponse.json(
-            { error: `مقدار فیلد ${key} باید true یا false باشد.` },
-            { status: 400 }
-          );
-        }
-        safePatch[key] = rawVal;
-        hasValidField = true;
-        continue;
-      }
-
-      if (ADMIN_ONLY_TEXT_FIELDS.has(key)) {
-        const cleaned =
-          rawVal === null || rawVal === undefined
-            ? null
-            : String(rawVal).trim() || null;
-        safePatch[key] = cleaned;
-        hasValidField = true;
-        continue;
-      }
-
+      // فیلدهای مدیریتی فقط برای admin/manager مجازند
       if (
-        rawVal === null ||
-        rawVal === undefined ||
-        String(rawVal).trim() === ""
+        (key === "role" ||
+          key === "parent_id" ||
+          key === "is_active" ||
+          key === "panel_access_restricted" ||
+          key === "panel_restriction_category" ||
+          key === "panel_restriction_reason") &&
+        !isAdminOrManager
       ) {
-        if (key === "full_name") {
-          return NextResponse.json(
-            { error: "نام و نام خانوادگی نمی‌تواند خالی باشد." },
-            { status: 400 }
-          );
-        }
-        safePatch[key] = null;
-        hasValidField = true;
         continue;
       }
 
-      if (NUMERIC_FIELDS.has(key)) {
-        const cleaned = normalizeDigits(String(rawVal)).replace(/[٫,]/g, ".");
-        const num = Number(cleaned);
-        if (!Number.isFinite(num) || num < 0) {
-          return NextResponse.json(
-            { error: `مقدار فیلد ${key} باید عددی معتبر و غیرمنفی باشد.` },
-            { status: 400 }
-          );
-        }
-        safePatch[key] = num;
-        hasValidField = true;
+      if (key === "role") {
+        const r = String(val || "").toLowerCase();
+        if (!VALID_ROLES.has(r)) continue;
+        cleanPatch.role = r;
         continue;
       }
 
-      const strVal =
-        key === "phone" ||
-        key === "insurance_expiry_jalali" ||
-        key === "birth_date"
-          ? normalizeDigits(String(rawVal))
-          : String(rawVal).trim();
+      if (key === "parent_id") {
+        const pId = String(val || "").trim();
+        cleanPatch.parent_id = UUID_REGEX.test(pId) ? pId : null;
+        continue;
+      }
 
-      safePatch[key] = strVal;
-      hasValidField = true;
+      cleanPatch[key] = val;
     }
 
-    if (!hasValidField) {
+    if (Object.keys(cleanPatch).length === 0) {
       return NextResponse.json(
-        { error: "هیچ فیلد مجازی برای ذخیره ارسال نشده است." },
+        { error: "تغییر معتبری برای ذخیره ارسال نشده است." },
         { status: 400 }
       );
     }
 
     const { data: updated, error: updateErr } = await supabaseAdmin
       .from("profiles")
-      .update(safePatch)
+      .update(cleanPatch)
       .eq("id", targetProfileId)
-      .select(
-        "id, full_name, phone, birth_date, height_cm, weight_kg, dominant_hand, jersey_size, experience_years, medical_notes, insurance_status, insurance_expiry_jalali, is_active, panel_access_restricted, panel_restriction_category, panel_restriction_reason, updated_at"
-      )
-      .maybeSingle();
+      .select("id")
+      .single();
 
     if (updateErr) {
       return NextResponse.json(
-        { error: `خطا در ذخیره پروفایل: ${updateErr.message}` },
-        { status: 500 }
-      );
-    }
-
-    if (!updated) {
-      return NextResponse.json(
-        { error: "پروفایل ورزشکار یافت نشد." },
-        { status: 404 }
+        {
+          error:
+            updateErr.code === "23505"
+              ? "این شماره موبایل یا شناسه برای عضو دیگری ثبت شده است."
+              : "خطا در ذخیره تغییرات: " + updateErr.message,
+        },
+        { status: updateErr.code === "23505" ? 409 : 500 }
       );
     }
 
