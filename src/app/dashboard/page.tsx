@@ -91,6 +91,11 @@ type ParentChildRow = {
   panel_restriction_reason?: string | null;
 };
 
+const DEFAULT_TUITION_CARD = {
+  number: "6037-9982-6068-6869",
+  holder: "مجتبی اتحادی‌نیا",
+};
+
 function getRestrictionCategoryLabel(category?: string | null): string {
   switch (category) {
     case "unpaid_tuition":
@@ -208,6 +213,7 @@ export default function DashboardPage() {
   const [briefing, setBriefing] = useState<BriefingRow[]>([]);
   const [coachClasses, setCoachClasses] = useState<CoachClassItem[]>([]);
   const [parentChildren, setParentChildren] = useState<ParentChildRow[]>([]);
+  const [tuitionCard, setTuitionCard] = useState(DEFAULT_TUITION_CARD);
   const [athleteMeta, setAthleteMeta] = useState<{
     classCode: string | null;
     levelTitle: string | null;
@@ -348,7 +354,14 @@ export default function DashboardPage() {
           setAvatarsById(map);
         }
       } else if (activeSession.role === "parent") {
-        const [viewRes, childrenRes] = await Promise.all([
+        const [siteRes, viewRes, childrenRes] = await Promise.all([
+          supabase
+            .from("site_settings")
+            .select(
+              "tuition_card_number, tuition_card_holder, tuition_bank_name"
+            )
+            .eq("id", 1)
+            .maybeSingle(),
           supabase
             .from("parent_athlete_dashboard_view")
             .select("*")
@@ -362,6 +375,26 @@ export default function DashboardPage() {
             .eq("is_active", true)
             .order("full_name", { ascending: true }),
         ]);
+
+        if (!siteRes.error && siteRes.data) {
+          const s = siteRes.data as {
+            tuition_card_number?: string | null;
+            tuition_card_holder?: string | null;
+            tuition_bank_name?: string | null;
+          };
+          const holderBase = (s.tuition_card_holder || "").trim();
+          const bankBase = (s.tuition_bank_name || "").trim();
+          const formattedHolder =
+            holderBase && bankBase
+              ? `${holderBase} — ${bankBase}`
+              : holderBase || DEFAULT_TUITION_CARD.holder;
+          setTuitionCard({
+            number:
+              (s.tuition_card_number || "").trim() ||
+              DEFAULT_TUITION_CARD.number,
+            holder: formattedHolder,
+          });
+        }
 
         const avatarMap: Record<string, string | null> = {};
         const restrictionMap = new Map<
@@ -1139,6 +1172,8 @@ export default function DashboardPage() {
                           ? Number(child.remaining_tuition)
                           : undefined
                       }
+                      cardNumber={tuitionCard.number}
+                      cardHolder={tuitionCard.holder}
                       defaultOpen={isChildRestricted}
                       onSuccess={() => void loadRoleData(user)}
                     />
