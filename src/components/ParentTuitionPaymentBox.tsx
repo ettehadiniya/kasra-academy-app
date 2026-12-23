@@ -116,15 +116,16 @@ export default function ParentTuitionPaymentBox({
   const [discountError, setDiscountError] = useState<string | null>(null);
   const [checkingDiscount, setCheckingDiscount] = useState(false);
 
-  // طرح پرداخت: تسویه کامل یا دو مرحله‌ای (ابتدای ترم / قبل از جلسه ۱۲)
-  const [paymentPlan, setPaymentPlan] = useState<PaymentPlan>("two_stage");
-  const [stage, setStage] = useState<InstallmentStage>("installment_1");
+  // طرح پرداخت: پیش‌فرض روی پرداخت کامل (یک‌جا)
+  const [paymentPlan, setPaymentPlan] = useState<PaymentPlan>("full");
+  const [stage, setStage] = useState<InstallmentStage>("full");
   const [stage1Amount, setStage1Amount] = useState<string>("");
   const [stage2Amount, setStage2Amount] = useState<string>("");
+  const [hasEditedAmount, setHasEditedAmount] = useState(false);
 
   // اطلاعات رسید
   const [amountInput, setAmountInput] = useState<string>(
-    outstandingAmount > 0 ? String(Math.round(outstandingAmount / 2)) : ""
+    outstandingAmount > 0 ? String(outstandingAmount) : ""
   );
   const [trackingCode, setTrackingCode] = useState("");
   const [receiptDateJalali, setReceiptDateJalali] = useState<string>(() =>
@@ -163,6 +164,12 @@ export default function ParentTuitionPaymentBox({
     const disc = appliedDiscount ? Math.max(0, appliedDiscount.amount) : 0;
     return Math.max(0, base - disc);
   }, [outstandingAmount, appliedDiscount]);
+
+  useEffect(() => {
+    if (paymentPlan === "full" && !hasEditedAmount && effectiveOutstanding > 0) {
+      setAmountInput(String(effectiveOutstanding));
+    }
+  }, [effectiveOutstanding, paymentPlan, hasEditedAmount]);
 
   const suggestedHalf = useMemo(
     () => Math.round(effectiveOutstanding / 2),
@@ -274,6 +281,7 @@ export default function ParentTuitionPaymentBox({
       });
 
       const afterDisc = Math.max(0, base - calculatedDiscount);
+      setHasEditedAmount(false);
       if (paymentPlan === "full") {
         setAmountInput(String(afterDisc));
       } else {
@@ -293,6 +301,7 @@ export default function ParentTuitionPaymentBox({
   function handleSelectPlanFull() {
     setPaymentPlan("full");
     setStage("full");
+    setHasEditedAmount(false);
     if (effectiveOutstanding > 0) {
       setAmountInput(String(effectiveOutstanding));
     }
@@ -376,6 +385,7 @@ export default function ParentTuitionPaymentBox({
       setReceiptFile(null);
       setAppliedDiscount(null);
       setDiscountInput("");
+      setHasEditedAmount(false);
       await loadPaymentHistory();
       onSuccess?.();
     } catch {
@@ -396,7 +406,7 @@ export default function ParentTuitionPaymentBox({
             پرداخت شهریه و ارسال رسید — {athleteName}
           </h3>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            تسویه کامل یا دو مرحله‌ای (قسط اول: ابتدای ترم • قسط دوم: قبل از جلسه ۱۲ ترم)
+            پیش‌فرض: پرداخت کامل (یک‌جا) • امکان انتخاب دو مرحله‌ای (ابتدای ترم و قبل از جلسه ۱۲)
           </p>
         </div>
         {outstandingAmount > 0 && (
@@ -519,7 +529,7 @@ export default function ParentTuitionPaymentBox({
         )}
       </div>
 
-      {/* ۳. انتخاب تسویه کامل یا پرداخت دو مرحله‌ای */}
+      {/* ۳. انتخاب تسویه کامل (پیش‌فرض) یا پرداخت دو مرحله‌ای */}
       <div className="rounded-2xl bg-amber-50/60 border border-amber-200/80 p-3 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
@@ -586,6 +596,7 @@ export default function ParentTuitionPaymentBox({
                 onChange={(e) => {
                   const v = normalizeDigits(e.target.value);
                   setStage1Amount(v);
+                  setHasEditedAmount(true);
                   if (stage === "installment_1") setAmountInput(v);
                 }}
                 placeholder={String(suggestedHalf)}
@@ -623,6 +634,7 @@ export default function ParentTuitionPaymentBox({
                 onChange={(e) => {
                   const v = normalizeDigits(e.target.value);
                   setStage2Amount(v);
+                  setHasEditedAmount(true);
                   if (stage === "installment_2") setAmountInput(v);
                 }}
                 placeholder={String(
@@ -650,8 +662,11 @@ export default function ParentTuitionPaymentBox({
               type="text"
               inputMode="numeric"
               value={amountInput}
-              onChange={(e) => setAmountInput(e.target.value)}
-              placeholder="مثلاً 1950000"
+              onChange={(e) => {
+                setHasEditedAmount(true);
+                setAmountInput(e.target.value);
+              }}
+              placeholder="مثلاً 3900000"
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
             />
           </div>
