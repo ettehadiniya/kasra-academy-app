@@ -87,6 +87,7 @@ type ParentChildRow = {
   total_xp: number | null;
   tuition_amount?: number | null;
   discount_amount?: number | null;
+  admin_discount_percent?: number | null;
   paid_amount?: number | null;
   panel_access_restricted?: boolean;
   panel_restriction_category?: string | null;
@@ -437,6 +438,7 @@ export default function DashboardPage() {
               last_attendance_status: null,
               total_xp: 0,
               tuition_amount: null,
+              admin_discount_percent: 0,
               panel_access_restricted: Boolean(child.panel_access_restricted),
               panel_restriction_category:
                 child.panel_restriction_category ?? null,
@@ -450,10 +452,51 @@ export default function DashboardPage() {
             const rest = restrictionMap.get(row.athlete_id);
             merged.set(row.athlete_id, {
               ...row,
+              admin_discount_percent: row.admin_discount_percent ?? 0,
               panel_access_restricted: rest?.restricted ?? false,
               panel_restriction_category: rest?.category ?? null,
               panel_restriction_reason: rest?.reason ?? null,
             });
+          }
+        }
+
+        const childIds = Array.from(merged.keys());
+        if (childIds.length > 0) {
+          const { data: enrDiscounts } = await supabase
+            .from("enrollments")
+            .select(
+              "athlete_id, tuition_amount, discount_amount, paid_amount, admin_discount_percent"
+            )
+            .in("athlete_id", childIds)
+            .eq("enrollment_status", "active");
+
+          if (enrDiscounts) {
+            for (const e of enrDiscounts as {
+              athlete_id: string;
+              tuition_amount?: number | null;
+              discount_amount?: number | null;
+              paid_amount?: number | null;
+              admin_discount_percent?: number | null;
+            }[]) {
+              const existing = merged.get(e.athlete_id);
+              if (!existing) continue;
+              const pct = Number(e.admin_discount_percent || 0);
+              const tuition = Number(e.tuition_amount || 0);
+              const disc = Number(e.discount_amount || 0);
+              const paid = Number(e.paid_amount || 0);
+              merged.set(e.athlete_id, {
+                ...existing,
+                admin_discount_percent: pct,
+                tuition_amount:
+                  tuition > 0 ? tuition : existing.tuition_amount,
+                discount_amount: disc,
+                paid_amount: paid,
+                remaining_tuition:
+                  tuition > 0
+                    ? Math.max(0, tuition - disc - paid)
+                    : existing.remaining_tuition,
+              });
+            }
           }
         }
 
@@ -791,7 +834,7 @@ export default function DashboardPage() {
                 <div className="flex items-center gap-2">
                   <Tag className="h-4 w-4 text-rose-800" />
                   <h2 className="text-sm font-extrabold text-slate-900">
-                    کد تخفیف اختصاصی اعضای منتخب
+                    مدیریت تخفیف‌ها (تخفیف مستقیم مدیریت و کد تخفیف)
                   </h2>
                 </div>
                 <button
@@ -800,8 +843,8 @@ export default function DashboardPage() {
                   className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold transition"
                 >
                   {showDiscountCodes
-                    ? "بستن کدهای تخفیف"
-                    : "مدیریت کد تخفیف"}
+                    ? "بستن بخش تخفیف‌ها"
+                    : "مدیریت تخفیف‌ها"}
                 </button>
               </div>
               {showDiscountCodes && (
@@ -1094,6 +1137,9 @@ export default function DashboardPage() {
             ) : (
               parentChildren.map((child) => {
                 const isChildRestricted = Boolean(child.panel_access_restricted);
+                const adminDiscountPct = Number(
+                  child.admin_discount_percent || 0
+                );
                 return (
                   <div key={child.athlete_id} className="space-y-3">
                     <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
@@ -1153,16 +1199,25 @@ export default function DashboardPage() {
                           <div className="text-[10px] text-slate-500">
                             مانده شهریه
                           </div>
-                          <div className="font-bold text-rose-800 mt-0.5">
-                            {child.tuition_amount !== undefined &&
-                            child.tuition_amount !== null &&
-                            Number(child.tuition_amount) <= 0
-                              ? "—"
-                              : child.remaining_tuition !== null
-                              ? Number(child.remaining_tuition).toLocaleString(
-                                  "fa-IR"
-                                ) + " تومان"
-                              : "—"}
+                          <div className="font-bold text-rose-800 mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <span>
+                              {child.tuition_amount !== undefined &&
+                              child.tuition_amount !== null &&
+                              Number(child.tuition_amount) <= 0
+                                ? "—"
+                                : child.remaining_tuition !== null
+                                ? Number(child.remaining_tuition).toLocaleString(
+                                    "fa-IR"
+                                  ) + " تومان"
+                                : "—"}
+                            </span>
+                            {adminDiscountPct > 0 && (
+                              <span className="rounded-full bg-emerald-100 text-emerald-900 px-2 py-0.5 text-[10px] font-black">
+                                با احتساب{" "}
+                                {adminDiscountPct.toLocaleString("fa-IR")} درصد
+                                تخفیف مدیریت
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1198,6 +1253,7 @@ export default function DashboardPage() {
                           ? Number(child.remaining_tuition)
                           : undefined
                       }
+                      adminDiscountPercent={adminDiscountPct}
                       cardNumber={tuitionCard.number}
                       cardHolder={tuitionCard.holder}
                       defaultOpen={isChildRestricted}
