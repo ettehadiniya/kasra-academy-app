@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const VALID_STATUSES = new Set(["pending", "verified", "rejected"]);
+const VALID_STATUSES = new Set(["pending", "verified", "approved", "rejected"]);
 
 function getServiceClient() {
   const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
@@ -60,18 +60,19 @@ async function authorizeAdmin(
 
 async function recalculateAthleteEnrollment(
   supabaseAdmin: ServiceClient,
-  athleteId: string
+  athleteId: string,
+  discountToApply?: { code: string | null; amount: number; shouldApply: boolean }
 ) {
   const [verifiedRes, enrRes] = await Promise.all([
     supabaseAdmin
       .from("tuition_payments")
-      .select("amount")
+      .select("amount, status")
       .eq("athlete_id", athleteId)
-      .eq("status", "verified"),
+      .in("status", ["verified", "approved"]),
     supabaseAdmin
       .from("enrollments")
       .select(
-        "id, tuition_amount, discount_amount, paid_amount, payment_status, enrollment_status, enrolled_at"
+        "id, tuition_amount, discount_amount, discount_code, paid_amount, payment_status, enrollment_status, enrolled_at"
       )
       .eq("athlete_id", athleteId)
       .in("enrollment_status", ["active", "pending_approval"])
@@ -90,7 +91,8 @@ async function recalculateAthleteEnrollment(
   }
 
   const totalVerifiedPaid = (verifiedRes.data ?? []).reduce(
-    (sum, row: { amount: number | null }) => sum + Math.max(0, Number(row.amount || 0)),
+    (sum, row: { amount: number | null }) =>
+      sum + Math.max(0, Number(row.amount || 0)),
     0
   );
 
@@ -98,6 +100,7 @@ async function recalculateAthleteEnrollment(
     id: string;
     tuition_amount: number | null;
     discount_amount: number | null;
+    discount_code: string | null;
     paid_amount: number | null;
     payment_status: string | null;
     enrollment_status: string | null;
@@ -116,9 +119,29 @@ async function recalculateAthleteEnrollment(
   });
 
   const target = enrollments[0];
+
+  // اعمال تخفیف یک‌باره هنگام تأیید رسید (بدون تکرار در ویرایش‌های بعدی)
+  let nextDiscountAmount = Math.max(0, Number(target.discount_amount || 0));
+  let nextDiscountCode = target.discount_code || null;
+
+  if (discountToApply?.shouldApply && discountToApply.amount > 0) {
+    const alreadyHasCode =
+      Boolean(discountToApply.code) &&
+      target.discount_code === discountToApply.code &&
+      nextDiscountAmount >= discountToApply.amount;
+
+    if (!alreadyHasCode) {
+      nextDiscountAmount = Math.min(
+        Math.max(0, Number(target.tuition_amount || 0)),
+        nextDiscountAmount + Math.max(0, Number(discountToApply.amount || 0))
+      );
+      nextDiscountCode = discountToApply.code || nextDiscountCode;
+    }
+  }
+
   const netTuition = Math.max(
     0,
-    Number(target.tuition_amount || 0) - Number(target.discount_amount || 0)
+    Number(target.tuition_amount || 0) - nextDiscountAmount
   );
 
   let nextPaymentStatus = target.payment_status || "unpaid";
@@ -136,10 +159,14 @@ async function recalculateAthleteEnrollment(
     .from("enrollments")
     .update({
       paid_amount: totalVerifiedPaid,
+      discount_amount: nextDiscountAmount,
+      discount_code: nextDiscountCode,
       payment_status: nextPaymentStatus,
     })
     .eq("id", target.id)
-    .select("id, tuition_amount, discount_amount, paid_amount, payment_status")
+    .select(
+      "id, tuition_amount, discount_amount, discount_code, paid_amount, payment_status"
+    )
     .single();
 
   if (updErr) {
@@ -187,7 +214,9 @@ export async function PATCH(
 
     const { data: existing, error: fetchErr } = await supabaseAdmin
       .from("tuition_payments")
-      .select("id, athlete_id, amount, status, tracking_code, admin_note")
+      .select(
+        "id, athlete_id, amount, status, tracking_code, admin_note, discount_code, discount_amount"
+      )
       .eq("id", paymentId)
       .maybeSingle();
 
@@ -202,15 +231,20 @@ export async function PATCH(
       updated_at: new Date().toISOString(),
     };
 
+    let normalizedNextStatus: string | null = null;
     if (body.status !== undefined) {
       const nextStatus = String(body.status).trim().toLowerCase();
       if (!VALID_STATUSES.has(nextStatus)) {
         return NextResponse.json(
-          { error: "وضعیت ارسال‌شده نامعتبر است (pending / verified / rejected)." },
+          {
+            error:
+              "وضعیت ارسال‌شده نامعتبر است (pending / verified / approved / rejected).",
+          },
           { status: 400 }
         );
       }
       patch.status = nextStatus;
+      normalizedNextStatus = nextStatus;
     }
 
     if (body.amount !== undefined) {
@@ -261,10 +295,30 @@ export async function PATCH(
       );
     }
 
-    // بازمحاسبه خودکار paid_amount و payment_status در enrollments
+    const prevStatus = String(existing.status || "").toLowerCase();
+    const isNewlyVerified =
+      (normalizedNextStatus === "verified" ||
+        normalizedNextStatus === "approved") &&
+      prevStatus !== "verified" &&
+      prevStatus !== "approved";
+
+    const discountAmountFromRow = Number(
+      updatedPayment?.discount_amount ?? existing.discount_amount ?? 0
+    );
+    const discountCodeFromRow =
+      (updatedPayment?.discount_code ?? existing.discount_code ?? null) as
+        | string
+        | null;
+
+    // بازمحاسبه خودکار paid_amount، discount_amount و payment_status در enrollments
     const recalc = await recalculateAthleteEnrollment(
       supabaseAdmin,
-      existing.athlete_id
+      existing.athlete_id,
+      {
+        code: discountCodeFromRow,
+        amount: discountAmountFromRow,
+        shouldApply: isNewlyVerified && discountAmountFromRow > 0,
+      }
     );
 
     if (recalc.error) {
