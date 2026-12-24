@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { resolveMediaUrl } from "@/lib/media";
 import {
   QrCode,
   TrendingUp,
@@ -18,6 +19,7 @@ interface AthleteExtrasPanelProps {
   avatarUrl?: string | null;
   classCode?: string;
   levelTitle?: string;
+  hideCard?: boolean;
 }
 
 interface MeasurementRow {
@@ -56,6 +58,7 @@ export default function AthleteExtrasPanel({
   avatarUrl = null,
   classCode = "کد کلاس ثبت نشده",
   levelTitle = "بازیکن آکادمی کسری",
+  hideCard = false,
 }: AthleteExtrasPanelProps) {
   const [measurements, setMeasurements] = useState<MeasurementRow[]>([]);
   const [reports, setReports] = useState<AbsenceReportRow[]>([]);
@@ -70,6 +73,7 @@ export default function AthleteExtrasPanel({
   const safeName = (athleteName || "ورزشکار").trim() || "ورزشکار";
   const safeInitial = safeName.charAt(0) || "ک";
   const safeMemberCode = memberCode || "—";
+  const resolvedAvatarUrl = resolveMediaUrl(avatarUrl);
 
   async function loadExtras() {
     if (!athleteId) return;
@@ -86,17 +90,26 @@ export default function AthleteExtrasPanel({
         .eq("athlete_id", athleteId)
         .order("created_at", { ascending: false })
         .limit(5),
-      supabase
-        .from("site_settings")
-        .select("member_card_bg_url")
-        .eq("id", 1)
-        .maybeSingle(),
+      hideCard
+        ? Promise.resolve({
+            data: null as { member_card_bg_url?: string | null } | null,
+            error: null,
+          })
+        : supabase
+            .from("site_settings")
+            .select("member_card_bg_url")
+            .eq("id", 1)
+            .maybeSingle(),
     ]);
 
     if (measRes.data) setMeasurements(measRes.data as MeasurementRow[]);
     if (repRes.data) setReports(repRes.data as AbsenceReportRow[]);
-    if (!settingsRes.error && settingsRes.data?.member_card_bg_url) {
-      setCardBgUrl(settingsRes.data.member_card_bg_url);
+    if (
+      !hideCard &&
+      !settingsRes.error &&
+      settingsRes.data?.member_card_bg_url
+    ) {
+      setCardBgUrl(resolveMediaUrl(settingsRes.data.member_card_bg_url));
     } else {
       setCardBgUrl(null);
     }
@@ -131,9 +144,10 @@ export default function AthleteExtrasPanel({
 
   useEffect(() => {
     if (athleteId) {
-      loadExtras();
+      void loadExtras();
     }
-  }, [athleteId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [athleteId, hideCard]);
 
   const maxHeight = Math.max(
     180,
@@ -151,63 +165,65 @@ export default function AthleteExtrasPanel({
   return (
     <div className="space-y-4">
       {/* کارت عضویت رسمی با QR و بک‌گراند داینامیک */}
-      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-bl from-slate-950 via-rose-950 to-slate-900 p-5 text-white shadow-lg border border-amber-400/30">
-        {cardBgUrl && (
-          <>
-            <img
-              src={cardBgUrl}
-              alt="بک‌گراند کارت عضویت"
-              className="absolute inset-0 h-full w-full object-cover z-0"
-            />
-            <div className="absolute inset-0 bg-slate-950/65 z-0" />
-          </>
-        )}
-
-        <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            {avatarUrl ? (
+      {!hideCard && (
+        <section className="relative overflow-hidden rounded-2xl bg-gradient-to-bl from-slate-950 via-rose-950 to-slate-900 p-5 text-white shadow-lg border border-amber-400/30">
+          {cardBgUrl && (
+            <>
               <img
-                src={avatarUrl}
-                alt={safeName}
-                className="h-16 w-16 rounded-2xl object-cover border-2 border-amber-400 shadow-md"
+                src={cardBgUrl}
+                alt="بک‌گراند کارت عضویت"
+                className="absolute inset-0 h-full w-full object-cover z-0"
               />
-            ) : (
-              <div className="h-16 w-16 rounded-2xl bg-white/10 border-2 border-amber-400 flex items-center justify-center text-2xl font-black text-amber-300">
-                {safeInitial}
-              </div>
-            )}
-            <div className="space-y-1">
-              <div className="text-[10px] font-bold text-amber-300 tracking-wide">
-                کارت عضویت رسمی آکادمی بسکتبال کسری
-              </div>
-              <div className="text-base font-black">{safeName}</div>
-              <div className="flex flex-wrap gap-2 text-[11px] text-slate-200">
-                <span className="rounded-md bg-white/10 px-2 py-0.5">
-                  کد عضویت: <strong>{safeMemberCode}</strong>
-                </span>
-                <span className="rounded-md bg-white/10 px-2 py-0.5">
-                  کلاس: <strong>{classCode}</strong>
-                </span>
-                <span className="rounded-md bg-amber-400/20 text-amber-200 px-2 py-0.5 font-bold">
-                  {levelTitle}
-                </span>
+              <div className="absolute inset-0 bg-slate-950/65 z-0" />
+            </>
+          )}
+
+          <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              {resolvedAvatarUrl ? (
+                <img
+                  src={resolvedAvatarUrl}
+                  alt={safeName}
+                  className="h-16 w-16 rounded-2xl object-cover border-2 border-amber-400 shadow-md"
+                />
+              ) : (
+                <div className="h-16 w-16 rounded-2xl bg-white/10 border-2 border-amber-400 flex items-center justify-center text-2xl font-black text-amber-300">
+                  {safeInitial}
+                </div>
+              )}
+              <div className="space-y-1">
+                <div className="text-[10px] font-bold text-amber-300 tracking-wide">
+                  کارت عضویت رسمی آکادمی بسکتبال کسری
+                </div>
+                <div className="text-base font-black">{safeName}</div>
+                <div className="flex flex-wrap gap-2 text-[11px] text-slate-200">
+                  <span className="rounded-md bg-white/10 px-2 py-0.5">
+                    کد عضویت: <strong>{safeMemberCode}</strong>
+                  </span>
+                  <span className="rounded-md bg-white/10 px-2 py-0.5">
+                    کلاس: <strong>{classCode}</strong>
+                  </span>
+                  <span className="rounded-md bg-amber-400/20 text-amber-200 px-2 py-0.5 font-bold">
+                    {levelTitle}
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="flex flex-col items-center rounded-xl bg-white p-2 shadow-md shrink-0">
-            <img
-              src={`https://api.qrserver.com/v1/create-qr-code/?size=110x110&margin=4&data=${qrPayload}`}
-              alt="QR کد عضویت ورزشکار"
-              className="h-20 w-20 object-contain"
-            />
-            <span className="mt-1 inline-flex items-center gap-1 text-[9px] font-black text-slate-900">
-              <QrCode className="h-3 w-3 text-rose-800" />
-              اسکن حضور و غیاب
-            </span>
+            <div className="flex flex-col items-center rounded-xl bg-white p-2 shadow-md shrink-0">
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=110x110&margin=4&data=${qrPayload}`}
+                alt="QR کد عضویت ورزشکار"
+                className="h-20 w-20 object-contain"
+              />
+              <span className="mt-1 inline-flex items-center gap-1 text-[9px] font-black text-slate-900">
+                <QrCode className="h-3 w-3 text-rose-800" />
+                اسکن حضور و غیاب
+              </span>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* نمودار رشد قد، وزن و BMI */}
       {measurements.length > 0 && (
