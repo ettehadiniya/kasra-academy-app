@@ -1,18 +1,19 @@
 import type { MetadataRoute } from "next";
 
+const SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL || "https://kasrasport.ir"
+).replace(/\/+$/, "");
+
 export default function sitemap(): MetadataRoute.Sitemap {
+  const now = new Date();
+
   return [
     {
-      url: "https://kasrasport.ir",
-      lastModified: new Date(),
+      url: `${SITE_URL}/`,
+      lastModified: now,
       changeFrequency: "weekly",
       priority: 1,
     },
-    {
-      url: "https://kasrasport.ir/login",
-      lastModified: new Date(),
-      changeFrequency: "monthly",
-      priority: 0.6,
-    },
+    // پس از ساخت صفحات فروشگاه و پادکست، آدرس آن‌ها و محصولات را اینجا اضافه می‌کنیم
   ];
 }
