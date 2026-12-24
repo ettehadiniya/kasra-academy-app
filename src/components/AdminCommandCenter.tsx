@@ -406,7 +406,7 @@ export default function AdminCommandCenter({
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white border border-slate-200 px-4 py-3 shadow-sm">
         <div>
           <h2 className="text-sm sm:text-base font-black text-slate-900">
-            مرکز فرماندهی مدیریت آکادمی
+            مرکز مدیریت آکادمی کسری
           </h2>
           <p className="text-[11px] text-slate-500 mt-0.5">
             برای اجرای هر عملیات، روی کاشی مربوطه کلیک کنید
