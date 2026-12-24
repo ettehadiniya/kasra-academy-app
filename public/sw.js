@@ -20,6 +20,8 @@ self.addEventListener("push", (event) => {
     body: "پیام جدیدی برای شما ثبت شده است.",
     url: "/dashboard",
     tag: "kasra-general",
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
   };
 
   if (event.data) {
@@ -34,12 +36,23 @@ self.addEventListener("push", (event) => {
     }
   }
 
+  const iconUrl =
+    typeof data.icon === "string" && data.icon.trim()
+      ? data.icon.trim()
+      : "/icon-192.png";
+  const badgeUrl =
+    typeof data.badge === "string" && data.badge.trim()
+      ? data.badge.trim()
+      : "/icon-192.png";
+
   const options = {
     body: String(data.body || ""),
     dir: "rtl",
     lang: "fa",
     tag: String(data.tag || "kasra-general"),
     renotify: true,
+    icon: iconUrl,
+    badge: badgeUrl,
     data: {
       url:
         typeof data.url === "string" &&
@@ -49,13 +62,6 @@ self.addEventListener("push", (event) => {
           : "/dashboard",
     },
   };
-
-  if (typeof data.icon === "string" && data.icon.trim()) {
-    options.icon = data.icon.trim();
-  }
-  if (typeof data.badge === "string" && data.badge.trim()) {
-    options.badge = data.badge.trim();
-  }
 
   event.waitUntil(
     self.registration.showNotification(
