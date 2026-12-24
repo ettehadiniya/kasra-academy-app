@@ -176,9 +176,7 @@ export default function AthleteReportCard({
 
   const [loading, setLoading] = useState(true);
   const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
-  const [approvedDrillXp, setApprovedDrillXp] = useState(0);
-  const [ledgerHomeworkXp, setLedgerHomeworkXp] = useState(0);
-  const [ledgerOtherXp, setLedgerOtherXp] = useState(0);
+  const [totalXp, setTotalXp] = useState(0);
   const [measurements, setMeasurements] = useState<MeasurementRow[]>([]);
   const [fitnessRecords, setFitnessRecords] = useState<FitnessResultRow[]>([]);
   const [behaviorLogs, setBehaviorLogs] = useState<BehaviorLogRow[]>([]);
@@ -213,9 +211,7 @@ export default function AthleteReportCard({
 
     if (!athleteId) {
       setAttendance([]);
-      setApprovedDrillXp(0);
-      setLedgerHomeworkXp(0);
-      setLedgerOtherXp(0);
+      setTotalXp(0);
       setMeasurements([]);
       setFitnessRecords([]);
       setBehaviorLogs([]);
@@ -237,7 +233,6 @@ export default function AthleteReportCard({
         profRes,
         enrRes,
         attRes,
-        subRes,
         ledgerRes,
         measRes,
         fitRes,
@@ -267,13 +262,8 @@ export default function AthleteReportCard({
           .eq("athlete_id", athleteId)
           .order("session_number", { ascending: true }),
         supabase
-          .from("athlete_drill_submissions")
-          .select("status, home_drills:drill_id(xp_reward)")
-          .eq("athlete_id", athleteId)
-          .eq("status", "approved_by_coach"),
-        supabase
           .from("xp_ledger")
-          .select("points, source_type")
+          .select("points")
           .eq("athlete_id", athleteId),
         supabase
           .from("athlete_measurements")
@@ -360,41 +350,13 @@ export default function AthleteReportCard({
         setAttendance([]);
       }
 
-      if (!subRes.error && subRes.data) {
-        const drillXp = (
-          subRes.data as Array<{
-            home_drills?:
-              | { xp_reward?: number | null }
-              | Array<{ xp_reward?: number | null }>
-              | null;
-          }>
-        ).reduce((sum, row) => {
-          const hd = Array.isArray(row.home_drills)
-            ? row.home_drills[0]
-            : row.home_drills;
-          return sum + Number(hd?.xp_reward ?? 0);
-        }, 0);
-        setApprovedDrillXp(drillXp);
-      } else {
-        setApprovedDrillXp(0);
-      }
-
       if (!ledgerRes.error && ledgerRes.data) {
-        let hw = 0;
-        let other = 0;
-        for (const row of ledgerRes.data as Array<{
-          points: number | null;
-          source_type: string | null;
-        }>) {
-          const pts = Number(row.points || 0);
-          if (row.source_type === "homework") hw += pts;
-          else other += pts;
-        }
-        setLedgerHomeworkXp(hw);
-        setLedgerOtherXp(other);
+        const ledgerSum = (
+          ledgerRes.data as Array<{ points: number | null }>
+        ).reduce((sum, row) => sum + Number(row.points || 0), 0);
+        setTotalXp(ledgerSum);
       } else {
-        setLedgerHomeworkXp(0);
-        setLedgerOtherXp(0);
+        setTotalXp(0);
       }
 
       if (!measRes.error && measRes.data) {
@@ -445,16 +407,6 @@ export default function AthleteReportCard({
     void loadAll();
   }, [loadAll]);
 
-  const totalXp = useMemo(() => {
-    const attXp = attendance.reduce((sum, a) => {
-      const status = normalizeAttendanceStatus(a.status);
-      if (status === "present") return sum + 15;
-      if (status === "late") return sum + 5;
-      return sum;
-    }, 0);
-    return attXp + Math.max(approvedDrillXp, ledgerHomeworkXp) + ledgerOtherXp;
-  }, [attendance, approvedDrillXp, ledgerHomeworkXp, ledgerOtherXp]);
-
   const currentRank = useMemo(() => {
     if (totalXp >= 600) return { title: "ستاره طلایی کسری", next: 1000 };
     if (totalXp >= 300) return { title: "بازیکن پیشرفته", next: 600 };
@@ -462,9 +414,9 @@ export default function AthleteReportCard({
     return { title: "استعداد نوظهور", next: 120 };
   }, [totalXp]);
 
-  const xpProgress = Math.min(
-    100,
-    Math.round((totalXp / currentRank.next) * 100)
+  const xpProgress = Math.max(
+    0,
+    Math.min(100, Math.round((totalXp / currentRank.next) * 100))
   );
 
   const attendanceBySession = useMemo(() => {
