@@ -9,7 +9,14 @@ export const dynamic = "force-dynamic";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const ALLOWED_ROLES = ["athlete", "parent", "coach", "admin"] as const;
+const ALLOWED_ROLES = [
+  "athlete",
+  "parent",
+  "coach",
+  "instructor",
+  "admin",
+  "manager",
+] as const;
 type AllowedRole = (typeof ALLOWED_ROLES)[number];
 
 interface SendPushBody {
@@ -55,6 +62,18 @@ function sanitizeRelativeUrl(raw?: string): string {
   return trimmed;
 }
 
+function sanitizeIconUrl(raw?: string): string | undefined {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return undefined;
+  if (
+    (trimmed.startsWith("/") && !trimmed.startsWith("//")) ||
+    trimmed.startsWith("https://")
+  ) {
+    return trimmed;
+  }
+  return undefined;
+}
+
 function normalizeVapidSubject(raw: string): string {
   const trimmed = raw.trim();
   if (
@@ -81,6 +100,12 @@ function verifySecretHeader(req: Request): boolean {
   const b = Buffer.from(token);
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
+}
+
+function expandTargetRoles(role: AllowedRole): AllowedRole[] {
+  if (role === "coach") return ["coach", "instructor"];
+  if (role === "admin") return ["admin", "manager"];
+  return [role];
 }
 
 export async function POST(req: Request) {
@@ -119,6 +144,13 @@ export async function POST(req: Request) {
       );
     }
 
+    if (target !== "all" && target !== "role" && target !== "profiles") {
+      return NextResponse.json(
+        { error: "نوع گروه هدف نامعتبر است." },
+        { status: 400 }
+      );
+    }
+
     const hasValidSecret = verifySecretHeader(req);
     let senderRole: "admin" | "coach" = "admin";
 
@@ -144,14 +176,22 @@ export async function POST(req: Request) {
         );
       }
 
-      if (sender.role !== "admin" && sender.role !== "coach") {
+      if (
+        sender.role !== "admin" &&
+        sender.role !== "manager" &&
+        sender.role !== "coach" &&
+        sender.role !== "instructor"
+      ) {
         return NextResponse.json(
           { error: "فقط مدیر یا مربی مجاز به ارسال اعلان است." },
           { status: 403 }
         );
       }
 
-      senderRole = sender.role;
+      senderRole =
+        sender.role === "coach" || sender.role === "instructor"
+          ? "coach"
+          : "admin";
     }
 
     if (senderRole === "coach" && target === "all") {
@@ -191,11 +231,12 @@ export async function POST(req: Request) {
         );
       }
 
+      const targetRoles = expandTargetRoles(role);
       const { data: roleProfiles, error: roleErr } = await supabase
         .from("profiles")
         .select("id")
-        .eq("role", role)
-        .neq("is_active", false);
+        .in("role", targetRoles)
+        .or("is_active.is.null,is_active.eq.true");
 
       if (roleErr) {
         return NextResponse.json(
@@ -231,7 +272,7 @@ export async function POST(req: Request) {
     } else {
       const ids = Array.from(
         new Set(
-          (payload.profileIds || [])
+          (Array.isArray(payload.profileIds) ? payload.profileIds : [])
             .map((id) => String(id || "").trim())
             .filter((id) => UUID_REGEX.test(id))
         )
@@ -275,15 +316,13 @@ export async function POST(req: Request) {
       privateKey
     );
 
+    const icon = sanitizeIconUrl(payload.icon);
     const notificationPayload = JSON.stringify({
       title: title.slice(0, 120),
       body: bodyText.slice(0, 500),
       url: sanitizeRelativeUrl(payload.url),
       tag: String(payload.tag || "kasra-general").slice(0, 80),
-      icon:
-        typeof payload.icon === "string" && payload.icon.trim()
-          ? payload.icon.trim()
-          : undefined,
+      ...(icon ? { icon } : {}),
     });
 
     const results = await Promise.allSettled(
@@ -310,8 +349,9 @@ export async function POST(req: Request) {
         sent += 1;
       } else {
         failed += 1;
-        const statusCode = (result.reason as { statusCode?: number } | undefined)
-          ?.statusCode;
+        const reason = result.reason as { statusCode?: unknown } | undefined;
+        const statusCode =
+          typeof reason?.statusCode === "number" ? reason.statusCode : undefined;
         if (statusCode === 404 || statusCode === 410) {
           expiredEndpoints.push(subscriptions[index].endpoint);
         } else {
