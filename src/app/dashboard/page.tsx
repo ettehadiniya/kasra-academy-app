@@ -19,6 +19,7 @@ import AthleteReportCard from "@/components/AthleteReportCard";
 import AthleteReport360 from "@/components/AthleteReport360";
 import ParentTuitionPaymentBox from "@/components/ParentTuitionPaymentBox";
 import UserNotificationsBox from "@/components/UserNotificationsBox";
+import PushNotificationToggle from "@/components/PushNotificationToggle";
 import {
   LogOut,
   Users,
@@ -589,7 +590,10 @@ export default function DashboardPage() {
 
       <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
         {!user.is_demo && !isAdmin && (
-          <UserNotificationsBox userId={user.id} role={user.role} />
+          <>
+            <PushNotificationToggle profileId={user.id} />
+            <UserNotificationsBox userId={user.id} role={user.role} />
+          </>
         )}
 
         {statusMsg && (
