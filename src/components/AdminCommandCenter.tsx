@@ -16,6 +16,8 @@ import AdminProfileModulesControl from "@/components/AdminProfileModulesControl"
 import AdminInsuranceAlert from "@/components/AdminInsuranceAlert";
 import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
 import AthleteReport360 from "@/components/AthleteReport360";
+import PushNotificationToggle from "@/components/PushNotificationToggle";
+import AdminPushBroadcast from "@/components/AdminPushBroadcast";
 import {
   Users,
   Layers,
@@ -34,6 +36,7 @@ import {
   ShieldAlert,
   Receipt,
   Scale,
+  BellRing,
   X,
   ArrowUpLeft,
 } from "lucide-react";
@@ -50,6 +53,7 @@ type ActiveModuleKey =
   | "assets"
   | "modules"
   | "insurance"
+  | "push"
   | null;
 
 interface AdminCommandCenterProps {
@@ -369,6 +373,16 @@ export default function AdminCommandCenter({
       href: "/dashboard/content",
     },
     {
+      id: "push",
+      title: "نوتیفیکیشن گوشی",
+      subtitle: "فعال‌سازی و ارسال اعلان فوری",
+      kpiLabel: "اعلان وب",
+      kpiValue: "ارسال",
+      icon: <BellRing className="h-5 w-5" />,
+      accent: "from-rose-900 to-indigo-950 text-white",
+      moduleKey: "push",
+    },
+    {
       id: "podcasts",
       title: "پادکست‌های آموزشی",
       subtitle: "آپلود صوت و لینک پادکست",
@@ -563,6 +577,16 @@ export default function AdminCommandCenter({
           {activeModule === "modules" && <AdminProfileModulesControl />}
 
           {activeModule === "insurance" && <AdminInsuranceAlert />}
+
+          {activeModule === "push" && (
+            <div className="space-y-4">
+              <PushNotificationToggle profileId={actorProfileId} />
+              <AdminPushBroadcast
+                senderProfileId={actorProfileId}
+                senderRole="admin"
+              />
+            </div>
+          )}
 
           {activeModule === "report360" && (
             <div className="space-y-3">
