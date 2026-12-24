@@ -152,7 +152,6 @@ export async function POST(req: Request) {
     }
 
     const hasValidSecret = verifySecretHeader(req);
-    let senderRole: "admin" | "coach" = "admin";
 
     if (!hasValidSecret) {
       const senderProfileId = String(payload.senderProfileId || "").trim();
@@ -176,29 +175,12 @@ export async function POST(req: Request) {
         );
       }
 
-      if (
-        sender.role !== "admin" &&
-        sender.role !== "manager" &&
-        sender.role !== "coach" &&
-        sender.role !== "instructor"
-      ) {
+      if (sender.role !== "admin" && sender.role !== "manager") {
         return NextResponse.json(
-          { error: "فقط مدیر یا مربی مجاز به ارسال اعلان است." },
+          { error: "فقط مدیر آکادمی مجاز به ارسال اعلان است." },
           { status: 403 }
         );
       }
-
-      senderRole =
-        sender.role === "coach" || sender.role === "instructor"
-          ? "coach"
-          : "admin";
-    }
-
-    if (senderRole === "coach" && target === "all") {
-      return NextResponse.json(
-        { error: "ارسال همگانی فقط برای مدیر مجاز است." },
-        { status: 403 }
-      );
     }
 
     let subscriptions: SubscriptionRow[] = [];
@@ -222,12 +204,6 @@ export async function POST(req: Request) {
         return NextResponse.json(
           { error: "نقش هدف نامعتبر است." },
           { status: 400 }
-        );
-      }
-      if (senderRole === "coach" && role !== "athlete" && role !== "parent") {
-        return NextResponse.json(
-          { error: "مربی فقط می‌تواند برای ورزشکاران و والدین اعلان ارسال کند." },
-          { status: 403 }
         );
       }
 
