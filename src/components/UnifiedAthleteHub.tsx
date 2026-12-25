@@ -191,8 +191,8 @@ export default function UnifiedAthleteHub({
     useState<FeedbackAudience>("parent");
   const [feedbackDraft, setFeedbackDraft] = useState("");
   const [copied, setCopied] = useState(false);
-  const [sendingTg, setSendingTg] = useState(false);
-  const [tgNotice, setTgNotice] = useState<{
+  const [sendingApp, setSendingApp] = useState(false);
+  const [appNotice, setAppNotice] = useState<{
     type: "ok" | "err";
     text: string;
   } | null>(null);
@@ -258,7 +258,7 @@ export default function UnifiedAthleteHub({
   function handleSwitchAudience(aud: FeedbackAudience) {
     setFeedbackAudience(aud);
     setCopied(false);
-    setTgNotice(null);
+    setAppNotice(null);
     if (payload) {
       setFeedbackDraft(payload.synthesis.feedback[aud] || "");
     }
@@ -274,9 +274,9 @@ export default function UnifiedAthleteHub({
     }
   }
 
-  async function handleSendTelegramFeedback() {
+  async function handleSendInAppFeedback() {
     if (!actor.id) {
-      setTgNotice({
+      setAppNotice({
         type: "err",
         text: "اطلاعات ورود یافت نشد. لطفاً مجدداً وارد پنل شوید.",
       });
@@ -284,10 +284,19 @@ export default function UnifiedAthleteHub({
     }
     if (!payload || !feedbackDraft.trim()) return;
 
-    setSendingTg(true);
-    setTgNotice(null);
+    setSendingApp(true);
+    setAppNotice(null);
     try {
-      const res = await fetch("/api/telegram/send-feedback", {
+      const athleteLabel =
+        payload.intel.full_name || payload.intel.username || "ورزشکار";
+      const audienceLabel =
+        feedbackAudience === "parent"
+          ? "والدین"
+          : feedbackAudience === "coach"
+          ? "مربی"
+          : "ورزشکار";
+
+      const res = await fetch("/api/notifications", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -295,28 +304,33 @@ export default function UnifiedAthleteHub({
           targetType: feedbackAudience,
           athleteId: payload.intel.athlete_id,
           classId: payload.intel.class_id || undefined,
+          title: `بازخورد ${audienceLabel} — ${athleteLabel}`,
           message: feedbackDraft,
         }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setTgNotice({
+        setAppNotice({
           type: "err",
-          text: json?.error || "ارسال پیام به تلگرام ناموفق بود.",
+          text: json?.error || "ارسال پیام در اپ ناموفق بود.",
         });
       } else {
-        setTgNotice({
+        const pushInfo =
+          Number(json?.pushDelivered || 0) > 0
+            ? ` و نوتیفیکیشن گوشی (${Number(json.pushDelivered).toLocaleString("fa-IR")} دستگاه)`
+            : "";
+        setAppNotice({
           type: "ok",
-          text: `پیام با موفقیت به تلگرام (${json.recipient || "گیرنده"}) ارسال شد.`,
+          text: `پیام با موفقیت در صندوق پیام (${json.recipient || audienceLabel}) ثبت شد${pushInfo}.`,
         });
       }
     } catch {
-      setTgNotice({
+      setAppNotice({
         type: "err",
-        text: "خطای ارتباط با سرور هنگام ارسال تلگرام.",
+        text: "خطای ارتباط با سرور هنگام ارسال پیام در اپ.",
       });
     } finally {
-      setSendingTg(false);
+      setSendingApp(false);
     }
   }
 
@@ -398,7 +412,6 @@ export default function UnifiedAthleteHub({
 
   return (
     <div dir="rtl" className="mx-auto max-w-6xl p-4 sm:p-6 space-y-5">
-      {/* نوار بازگشت و وضعیت */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Link
@@ -428,7 +441,6 @@ export default function UnifiedAthleteHub({
         </span>
       </div>
 
-      {/* کارت هدر یکپارچه با شاخص کل عملکرد */}
       <section className="rounded-3xl bg-gradient-to-l from-slate-900 via-slate-900 to-rose-950 text-white p-5 sm:p-6 shadow-md space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
@@ -473,7 +485,6 @@ export default function UnifiedAthleteHub({
           </div>
         </div>
 
-        {/* ۶ شاخص کلیدی */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-1">
           <div className="rounded-2xl bg-white/10 border border-white/10 p-3">
             <div className="text-[11px] text-slate-300 flex items-center gap-1">
@@ -572,7 +583,6 @@ export default function UnifiedAthleteHub({
         </div>
       </section>
 
-      {/* تب‌های یکپارچه */}
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 print:hidden">
         {(
           [
@@ -614,10 +624,8 @@ export default function UnifiedAthleteHub({
         ))}
       </div>
 
-      {/* محتوای تب ۱ */}
       {activeTab === "overview" && (
         <div className="space-y-4">
-          {/* نقاط قوت و اولویت‌های بهبود */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="rounded-2xl bg-white border border-emerald-200 p-4 space-y-2.5 shadow-sm">
               <h2 className="text-sm font-black text-emerald-900 flex items-center gap-1.5">
@@ -667,7 +675,6 @@ export default function UnifiedAthleteHub({
             </div>
           </div>
 
-          {/* هشدارهای ترکیبی و بازخورد آماده */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-3 shadow-sm">
               <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
@@ -733,15 +740,15 @@ export default function UnifiedAthleteHub({
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-rose-400 outline-none p-3 text-xs leading-6 text-slate-800 transition"
               />
 
-              {tgNotice && (
+              {appNotice && (
                 <div
                   className={`rounded-xl border p-2.5 text-[11px] font-bold ${
-                    tgNotice.type === "ok"
+                    appNotice.type === "ok"
                       ? "bg-emerald-50 border-emerald-200 text-emerald-900"
                       : "bg-rose-50 border-rose-200 text-rose-900"
                   }`}
                 >
-                  {tgNotice.text}
+                  {appNotice.text}
                 </div>
               )}
 
@@ -766,20 +773,17 @@ export default function UnifiedAthleteHub({
 
                 <button
                   type="button"
-                  disabled={sendingTg || !feedbackDraft.trim()}
-                  onClick={() => void handleSendTelegramFeedback()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white px-4 py-2 text-xs font-black transition disabled:opacity-50"
+                  disabled={sendingApp || !feedbackDraft.trim()}
+                  onClick={() => void handleSendInAppFeedback()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white px-4 py-2 text-xs font-black transition disabled:opacity-50"
                 >
                   <Send className="h-4 w-4" />
-                  <span>
-                    {sendingTg ? "در حال ارسال..." : "ارسال مستقیم به تلگرام"}
-                  </span>
+                  <span>{sendingApp ? "در حال ارسال..." : "ارسال در اپ"}</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* نمودار کوتاه و جدول روند ارزیابی ۵ نمره‌ای جلسات */}
           <section className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
@@ -906,7 +910,6 @@ export default function UnifiedAthleteHub({
         </div>
       )}
 
-      {/* محتوای تب ۲: گزارش ۳۶۰ درجه */}
       {activeTab === "report360" && (
         <AthleteReport360
           athleteId={intel.athlete_id}
@@ -914,7 +917,6 @@ export default function UnifiedAthleteHub({
         />
       )}
 
-      {/* محتوای تب ۳: پرونده پیشرفته و IDP */}
       {activeTab === "advanced" && (
         <AthleteAdvancedProfile
           athleteId={intel.athlete_id}
@@ -923,7 +925,6 @@ export default function UnifiedAthleteHub({
         />
       )}
 
-      {/* محتوای تب ۴: مالی و فروشگاه */}
       {activeTab === "finance" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3 shadow-sm">
