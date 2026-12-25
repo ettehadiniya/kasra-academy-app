@@ -37,6 +37,7 @@ import {
   Receipt,
   Scale,
   BellRing,
+  ShoppingBag,
   X,
   ArrowUpLeft,
 } from "lucide-react";
@@ -240,6 +241,16 @@ export default function AdminCommandCenter({
       icon: <Receipt className="h-5 w-5" />,
       accent: "from-rose-950 to-rose-800 text-white",
       moduleKey: "operations",
+    },
+    {
+      id: "shop",
+      title: "فروشگاه تجهیزات",
+      subtitle: "محصولات، سفارش‌ها و تنظیمات فروش",
+      kpiLabel: "پنل مستقل",
+      kpiValue: "مدیریت",
+      icon: <ShoppingBag className="h-5 w-5" />,
+      accent: "from-amber-700 to-rose-950 text-white",
+      href: "/admin/shop",
     },
     {
       id: "finance",
