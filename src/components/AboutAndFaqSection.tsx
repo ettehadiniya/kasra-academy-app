@@ -64,9 +64,9 @@ export default function AboutAndFaqSection({
         </div>
 
         <p className="text-xs sm:text-sm text-slate-700 leading-7 text-justify">
-          <strong>{academyTitle}</strong> با سابقه فعالیت از سال{"13"}
-          <strong>{establishedYear}</strong>، یکی از مراکز تخصصی{" "}
-          <strong>آموزش بسکتبال در نیشابور</strong> است که با مجوز رسمی در{" "}
+          <strong>{academyTitle}</strong> با سابقه فعالیت از سال{" "}
+          <strong>{establishedYear}</strong>، اولین تخصصی{" "}
+          <strong>آموزش بسکتبال در نیشابور</strong> است که با مجوز رسمی اداره کل ورزش و جوانان در{" "}
           <strong>{hallAddress}</strong> فعالیت می‌کند. هدف ما پرورش اصولی و
           علمی مهارت‌های فردی و گروهی برای رده‌های سنی پایه، نونهالان، نوجوانان
           و جوانان است؛ به‌طوری‌که هر ورزشکار از آموزش صحیح دریبل، پاس، شوت فرم
