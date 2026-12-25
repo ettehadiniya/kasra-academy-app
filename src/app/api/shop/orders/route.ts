@@ -4,6 +4,8 @@ import { createClient } from "@supabase/supabase-js";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+type DeliveryMethod = "gym_pickup" | "neyshabur_courier" | "post";
+
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -25,30 +27,37 @@ function normalizeDigits(input: string): string {
     .trim();
 }
 
+function normalizeDeliveryMethod(raw: unknown): DeliveryMethod {
+  const v = String(raw ?? "").trim().toLowerCase();
+
+  if (
+    v === "post" ||
+    v === "shipping" ||
+    v === "mail" ||
+    v.includes("پست")
+  ) {
+    return "post";
+  }
+
+  if (
+    v === "gym_pickup" ||
+    v === "hall_pickup" ||
+    v === "pickup" ||
+    v === "in_person" ||
+    v.includes("سالن") ||
+    v.includes("باشگاه") ||
+    v.includes("حضوری")
+  ) {
+    return "gym_pickup";
+  }
+
+  return "neyshabur_courier";
+}
+
 function generateOrderCode(): string {
   const rand = Math.floor(1000 + Math.random() * 9000);
   const stamp = String(Date.now()).slice(-3);
   return `ORD-${stamp}${rand}`;
-}
-
-async function notifyTelegramAdmin(text: string) {
-  const token = process.env.TELEGRAM_BOT_TOKEN || "";
-  const chatId = process.env.TELEGRAM_ADMIN_CHAT_ID || "";
-  if (!token || !chatId) return;
-
-  try {
-    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text,
-        parse_mode: "HTML",
-      }),
-    });
-  } catch {
-    // خطای تلگرام نباید مانع ثبت سفارش در دیتابیس شود
-  }
 }
 
 export async function POST(req: Request) {
@@ -68,9 +77,12 @@ export async function POST(req: Request) {
       String(body.customer_phone || "")
     ).replace(/\s+/g, "");
     const variant = String(body.variant || "").trim();
-    const quantity = Math.max(1, Math.min(20, Math.round(Number(body.quantity || 1))));
-    const deliveryMethod =
-      body.delivery_method === "courier" ? "courier" : "hall_pickup";
+    const quantity = Math.max(
+      1,
+      Math.min(20, Math.round(Number(body.quantity || 1)))
+    );
+    const deliveryMethod = normalizeDeliveryMethod(body.delivery_method);
+    const requiresAddress = deliveryMethod !== "gym_pickup";
     const deliveryAddress = String(body.delivery_address || "").trim();
 
     if (!UUID_REGEX.test(productId)) {
@@ -94,9 +106,14 @@ export async function POST(req: Request) {
       );
     }
 
-    if (deliveryMethod === "courier" && deliveryAddress.length < 5) {
+    if (requiresAddress && deliveryAddress.length < 5) {
       return NextResponse.json(
-        { error: "برای ارسال با پیک، وارد کردن آدرس الزامی است." },
+        {
+          error:
+            deliveryMethod === "post"
+              ? "برای ارسال پستی، وارد کردن آدرس و کد پستی الزامی است."
+              : "برای ارسال با پیک نیشابور، وارد کردن آدرس الزامی است.",
+        },
         { status: 400 }
       );
     }
@@ -145,8 +162,13 @@ export async function POST(req: Request) {
     const unitPrice = Math.max(0, Math.round(Number(product.price || 0)));
     const subtotal = unitPrice * quantity;
     const shippingCost =
-      deliveryMethod === "courier"
+      deliveryMethod === "neyshabur_courier"
         ? Math.max(0, Math.round(Number(settings?.courier_fee || 0)))
+        : deliveryMethod === "post"
+        ? Math.max(
+            0,
+            Math.round(Number(settings?.post_fee ?? settings?.courier_fee ?? 0))
+          )
         : 0;
     const totalAmount = subtotal + shippingCost;
     const orderCode = generateOrderCode();
@@ -169,7 +191,7 @@ export async function POST(req: Request) {
         customer_name: customerName,
         customer_phone: customerPhone,
         delivery_method: deliveryMethod,
-        delivery_address: deliveryMethod === "courier" ? deliveryAddress : null,
+        delivery_address: requiresAddress ? deliveryAddress : null,
         items,
         subtotal,
         shipping_cost: shippingCost,
@@ -194,25 +216,6 @@ export async function POST(req: Request) {
       .from("products")
       .update({ stock_qty: newStock })
       .eq("id", product.id);
-
-    // ۵. ارسال اعلان فوری به تلگرام مدیریت (در صورت تنظیم بودن متغیرها)
-    const telegramText = [
-      `<b>🛍 سفارش جدید در فروشگاه کسری</b>`,
-      `کد پیگیری: <code>${orderCode}</code>`,
-      `محصول: ${product.title}${variant ? ` (${variant})` : ""}`,
-      `تعداد: ${quantity}`,
-      `خریدار: ${customerName}`,
-      `تماس: ${customerPhone}`,
-      `تحویل: ${
-        deliveryMethod === "courier"
-          ? `پیک (${deliveryAddress})`
-          : "حضوری در سالن وکیلی ۹۹"
-      }`,
-      `مبلغ کل: ${totalAmount.toLocaleString("fa-IR")} تومان`,
-      `موجودی باقی‌مانده: ${newStock.toLocaleString("fa-IR")}`,
-    ].join("\n");
-
-    await notifyTelegramAdmin(telegramText);
 
     return NextResponse.json({
       ok: true,
