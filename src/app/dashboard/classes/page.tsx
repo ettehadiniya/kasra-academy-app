@@ -534,33 +534,33 @@ export default function ClassesManagementPage() {
   }
 
   async function handlePaymentStatusChange(enrollmentId: string, status: PaymentStatus) {
-  const target = enrollments.find((e) => e.id === enrollmentId);
-  const netFee = target
-    ? Math.max(0, Number(target.tuition_amount || 0) - Number(target.discount_amount || 0))
-    : 0;
+    const target = enrollments.find((e) => e.id === enrollmentId);
+    const netFee = target
+      ? Math.max(0, Number(target.tuition_amount || 0) - Number(target.discount_amount || 0))
+      : 0;
 
-  const updatePayload: { payment_status: PaymentStatus; paid_amount?: number } = {
-    payment_status: status,
-  };
-  if (status === "paid" && target) {
-    updatePayload.paid_amount = netFee;
-  } else if (status === "pending" || status === "refunded") {
-    updatePayload.paid_amount = 0;
+    const updatePayload: { payment_status: PaymentStatus; paid_amount?: number } = {
+      payment_status: status,
+    };
+    if (status === "paid" && target) {
+      updatePayload.paid_amount = netFee;
+    } else if (status === "pending" || status === "refunded") {
+      updatePayload.paid_amount = 0;
+    }
+
+    const { error } = await supabase
+      .from("enrollments")
+      .update(updatePayload)
+      .eq("id", enrollmentId);
+
+    if (error) {
+      setMessage({ type: "error", text: "خطا در تغییر وضعیت شهریه: " + error.message });
+      return;
+    }
+    setEnrollments((prev) =>
+      prev.map((e) => (e.id === enrollmentId ? { ...e, ...updatePayload } : e))
+    );
   }
-
-  const { error } = await supabase
-    .from("enrollments")
-    .update(updatePayload)
-    .eq("id", enrollmentId);
-
-  if (error) {
-    setMessage({ type: "error", text: "خطا در تغییر وضعیت شهریه: " + error.message });
-    return;
-  }
-  setEnrollments((prev) =>
-    prev.map((e) => (e.id === enrollmentId ? { ...e, ...updatePayload } : e))
-  );
-}
 
   function openNewClassModal() {
     setEditingClassId(null);
@@ -943,7 +943,12 @@ export default function ClassesManagementPage() {
                                     {idx + 1}
                                   </td>
                                   <td className="py-2.5 px-3 font-semibold text-slate-900">
-                                    {ath?.full_name || "نامشخص"}
+                                    <Link
+                                      href={`/dashboard/athletes/${enr.athlete_id}`}
+                                      className="hover:text-rose-700 hover:underline transition"
+                                    >
+                                      {ath?.full_name || "نامشخص"}
+                                    </Link>
                                   </td>
                                   <td className="py-2.5 px-3 text-xs text-slate-600">
                                     سطح {lvl}
@@ -973,6 +978,12 @@ export default function ClassesManagementPage() {
                                   </td>
                                   <td className="py-2.5 px-3">
                                     <div className="flex items-center justify-center gap-1.5">
+                                      <Link
+                                        href={`/dashboard/athletes/${enr.athlete_id}`}
+                                        className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold"
+                                      >
+                                        پرونده یکپارچه
+                                      </Link>
                                       <button
                                         type="button"
                                         onClick={() => openTransferModal([enr])}
