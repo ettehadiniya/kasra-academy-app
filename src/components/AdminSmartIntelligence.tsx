@@ -96,7 +96,7 @@ export default function AdminSmartIntelligence() {
   const [searchQuery, setSearchQuery] = useState("");
   const [copiedClassId, setCopiedClassId] = useState<string | null>(null);
   const [sendingClassId, setSendingClassId] = useState<string | null>(null);
-  const [tgNotice, setTgNotice] = useState<{
+  const [appNotice, setAppNotice] = useState<{
     type: "ok" | "err";
     text: string;
   } | null>(null);
@@ -150,7 +150,6 @@ export default function AdminSmartIntelligence() {
     };
   }, []);
 
-  // گروه‌بندی نقاط ضعف فنی هر کلاس
   const weakSkillsByClass = useMemo(() => {
     const map: Record<string, SkillGapRow[]> = {};
     for (const row of skillGaps) {
@@ -313,10 +312,10 @@ export default function AdminSmartIntelligence() {
     }
   }
 
-  async function handleSendTelegramCoach(cls: ClassIntelRow) {
+  async function handleSendInAppCoach(cls: ClassIntelRow) {
     const actorProfileId = getActorId();
     if (!actorProfileId) {
-      setTgNotice({
+      setAppNotice({
         type: "err",
         text: "اطلاعات ورود یافت نشد. لطفاً مجدداً وارد پنل شوید.",
       });
@@ -324,34 +323,40 @@ export default function AdminSmartIntelligence() {
     }
 
     setSendingClassId(cls.class_id);
-    setTgNotice(null);
+    setAppNotice(null);
     try {
-      const res = await fetch("/api/telegram/send-feedback", {
+      const classLabel = cls.class_title || cls.class_code || "کلاس";
+      const res = await fetch("/api/notifications", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           actorProfileId,
           targetType: "coach",
           classId: cls.class_id,
+          title: `گزارش هوشمند کلاس ${classLabel}`,
           message: buildCoachFeedbackText(cls),
         }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setTgNotice({
+        setAppNotice({
           type: "err",
-          text: json?.error || "خطا در ارسال پیام به تلگرام مربی.",
+          text: json?.error || "خطا در ارسال پیام به صندوق مربی.",
         });
       } else {
-        setTgNotice({
+        const pushInfo =
+          Number(json?.pushDelivered || 0) > 0
+            ? ` و نوتیفیکیشن گوشی (${Number(json.pushDelivered).toLocaleString("fa-IR")} دستگاه)`
+            : "";
+        setAppNotice({
           type: "ok",
-          text: `بازخورد هوشمند کلاس ${cls.class_code || cls.class_title} با موفقیت به تلگرام مربی (${json.recipient || cls.coach_name || ""}) ارسال شد.`,
+          text: `بازخورد هوشمند کلاس ${cls.class_code || classLabel} در صندوق پیام مربی (${json.recipient || cls.coach_name || ""}) ثبت شد${pushInfo}.`,
         });
       }
     } catch {
-      setTgNotice({
+      setAppNotice({
         type: "err",
-        text: "خطای ارتباط با سرور هنگام ارسال تلگرام.",
+        text: "خطای ارتباط با سرور هنگام ارسال پیام در اپ.",
       });
     } finally {
       setSendingClassId(null);
@@ -401,15 +406,15 @@ export default function AdminSmartIntelligence() {
         </Link>
       </div>
 
-      {tgNotice && (
+      {appNotice && (
         <div
           className={`rounded-2xl border p-3.5 text-xs font-bold ${
-            tgNotice.type === "ok"
+            appNotice.type === "ok"
               ? "bg-emerald-50 border-emerald-200 text-emerald-900"
               : "bg-rose-50 border-rose-200 text-rose-900"
           }`}
         >
-          {tgNotice.text}
+          {appNotice.text}
         </div>
       )}
 
@@ -481,7 +486,7 @@ export default function AdminSmartIntelligence() {
         </div>
       </section>
 
-      {/* کارنامه هوشمند کلاس‌ها + نقاط ضعف فنی + ارسال تلگرام */}
+      {/* کارنامه هوشمند کلاس‌ها + نقاط ضعف فنی + ارسال در اپ */}
       <section className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
         <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
           <BookOpen className="h-4 w-4 text-slate-800" />
@@ -576,14 +581,14 @@ export default function AdminSmartIntelligence() {
                         <button
                           type="button"
                           disabled={sendingClassId === cls.class_id}
-                          onClick={() => void handleSendTelegramCoach(cls)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50"
+                          onClick={() => void handleSendInAppCoach(cls)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50"
                         >
                           <Send className="h-3.5 w-3.5" />
                           <span>
                             {sendingClassId === cls.class_id
                               ? "ارسال..."
-                              : "تلگرام"}
+                              : "ارسال در اپ"}
                           </span>
                         </button>
                       </div>
