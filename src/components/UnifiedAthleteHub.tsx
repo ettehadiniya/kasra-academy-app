@@ -27,6 +27,7 @@ import {
   Target,
   Award,
   Dumbbell,
+  Send,
 } from "lucide-react";
 
 interface AthleteIntelRow {
@@ -190,6 +191,11 @@ export default function UnifiedAthleteHub({
     useState<FeedbackAudience>("parent");
   const [feedbackDraft, setFeedbackDraft] = useState("");
   const [copied, setCopied] = useState(false);
+  const [sendingTg, setSendingTg] = useState(false);
+  const [tgNotice, setTgNotice] = useState<{
+    type: "ok" | "err";
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!athleteId) return;
@@ -252,6 +258,7 @@ export default function UnifiedAthleteHub({
   function handleSwitchAudience(aud: FeedbackAudience) {
     setFeedbackAudience(aud);
     setCopied(false);
+    setTgNotice(null);
     if (payload) {
       setFeedbackDraft(payload.synthesis.feedback[aud] || "");
     }
@@ -264,6 +271,52 @@ export default function UnifiedAthleteHub({
       setTimeout(() => setCopied(false), 2000);
     } catch {
       // ignore clipboard error
+    }
+  }
+
+  async function handleSendTelegramFeedback() {
+    if (!actor.id) {
+      setTgNotice({
+        type: "err",
+        text: "اطلاعات ورود یافت نشد. لطفاً مجدداً وارد پنل شوید.",
+      });
+      return;
+    }
+    if (!payload || !feedbackDraft.trim()) return;
+
+    setSendingTg(true);
+    setTgNotice(null);
+    try {
+      const res = await fetch("/api/telegram/send-feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId: actor.id,
+          targetType: feedbackAudience,
+          athleteId: payload.intel.athlete_id,
+          classId: payload.intel.class_id || undefined,
+          message: feedbackDraft,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setTgNotice({
+          type: "err",
+          text: json?.error || "ارسال پیام به تلگرام ناموفق بود.",
+        });
+      } else {
+        setTgNotice({
+          type: "ok",
+          text: `پیام با موفقیت به تلگرام (${json.recipient || "گیرنده"}) ارسال شد.`,
+        });
+      }
+    } catch {
+      setTgNotice({
+        type: "err",
+        text: "خطای ارتباط با سرور هنگام ارسال تلگرام.",
+      });
+    } finally {
+      setSendingTg(false);
     }
   }
 
@@ -408,7 +461,6 @@ export default function UnifiedAthleteHub({
             </div>
           </div>
 
-          {/* نشان شاخص کل عملکرد (۰ تا ۱۰۰) */}
           <div className="rounded-2xl bg-white/10 border border-amber-400/30 px-4 py-2.5 text-center min-w-[140px]">
             <div className="text-[10px] font-bold text-amber-200">
               شاخص کل عملکرد
@@ -562,10 +614,10 @@ export default function UnifiedAthleteHub({
         ))}
       </div>
 
-      {/* محتوای تب ۱: نمای هوشمند، نقاط قوت و ضعف، هشدارها، بازخورد و ارزیابی جلسات */}
+      {/* محتوای تب ۱ */}
       {activeTab === "overview" && (
         <div className="space-y-4">
-          {/* نقاط قوت برتر و اولویت‌های بهبود (از IDP و آزمون‌ها) */}
+          {/* نقاط قوت و اولویت‌های بهبود */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="rounded-2xl bg-white border border-emerald-200 p-4 space-y-2.5 shadow-sm">
               <h2 className="text-sm font-black text-emerald-900 flex items-center gap-1.5">
@@ -681,23 +733,49 @@ export default function UnifiedAthleteHub({
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-rose-400 outline-none p-3 text-xs leading-6 text-slate-800 transition"
               />
 
-              <button
-                type="button"
-                onClick={handleCopyFeedback}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white px-4 py-2 text-xs font-black transition"
-              >
-                {copied ? (
-                  <>
-                    <Check className="h-4 w-4" />
-                    <span>متن کپی شد!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-4 w-4" />
-                    <span>کپی متن برای ارسال در تلگرام / پیامک</span>
-                  </>
-                )}
-              </button>
+              {tgNotice && (
+                <div
+                  className={`rounded-xl border p-2.5 text-[11px] font-bold ${
+                    tgNotice.type === "ok"
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                      : "bg-rose-50 border-rose-200 text-rose-900"
+                  }`}
+                >
+                  {tgNotice.text}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyFeedback}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white px-4 py-2 text-xs font-black transition"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-4 w-4" />
+                      <span>متن کپی شد!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4" />
+                      <span>کپی متن</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={sendingTg || !feedbackDraft.trim()}
+                  onClick={() => void handleSendTelegramFeedback()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white px-4 py-2 text-xs font-black transition disabled:opacity-50"
+                >
+                  <Send className="h-4 w-4" />
+                  <span>
+                    {sendingTg ? "در حال ارسال..." : "ارسال مستقیم به تلگرام"}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
 
