@@ -1115,7 +1115,15 @@ export default function MembersManagementPage() {
                           )}
                         </td>
                         <td className="py-3 px-4">
-                          <div className="flex items-center justify-center gap-2">
+                          <div className="flex flex-wrap items-center justify-center gap-2">
+                            {m.role === "athlete" && (
+                              <Link
+                                href={`/dashboard/athletes/${m.id}`}
+                                className="px-3 py-1.5 rounded-lg bg-indigo-900 hover:bg-indigo-800 text-amber-300 text-xs font-bold transition"
+                              >
+                                پرونده یکپارچه
+                              </Link>
+                            )}
                             <button
                               type="button"
                               onClick={() => openEditModal(m)}
