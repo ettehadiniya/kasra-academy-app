@@ -38,6 +38,7 @@ import {
   Scale,
   BellRing,
   ShoppingBag,
+  Brain,
   X,
   ArrowUpLeft,
 } from "lucide-react";
@@ -241,6 +242,16 @@ export default function AdminCommandCenter({
       icon: <Receipt className="h-5 w-5" />,
       accent: "from-rose-950 to-rose-800 text-white",
       moduleKey: "operations",
+    },
+    {
+      id: "intelligence",
+      title: "هوشمندی کلاس‌ها و پروفایل ۳۶۰",
+      subtitle: "تحلیل ریسک ریزش، بازخورد و پرونده یکپارچه",
+      kpiLabel: "تصمیم‌یار هوشمند",
+      kpiValue: "جدید",
+      icon: <Brain className="h-5 w-5" />,
+      accent: "from-indigo-950 to-rose-950 text-white",
+      href: "/dashboard/intelligence",
     },
     {
       id: "shop",
@@ -635,6 +646,14 @@ export default function AdminCommandCenter({
                   >
                     مشاهده گزارش ۳۶۰ درجه
                   </button>
+                  {selectedAthleteId && (
+                    <Link
+                      href={`/dashboard/athletes/${selectedAthleteId}`}
+                      className="inline-flex items-center justify-center rounded-xl bg-indigo-900 hover:bg-indigo-800 text-amber-300 px-4 py-2 text-xs font-black transition shrink-0"
+                    >
+                      پرونده یکپارچه
+                    </Link>
+                  )}
                 </div>
               )}
             </div>
