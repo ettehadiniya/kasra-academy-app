@@ -21,6 +21,7 @@ import {
   ShoppingBag,
   ShieldAlert,
   CalendarDays,
+  Star,
 } from "lucide-react";
 
 interface AthleteIntelRow {
@@ -54,6 +55,18 @@ interface AthleteIntelRow {
   shop_orders_count: number;
   shop_total_spent: number;
   risk_level: "high" | "medium" | "low" | string;
+}
+
+interface SessionEvalRow {
+  id: string;
+  session_number: number | null;
+  learning_score: number | null;
+  mastery_score: number | null;
+  xp_awarded: number | null;
+  eval_date: string | null;
+  note: string | null;
+  notes: string | null;
+  created_at: string;
 }
 
 interface PaymentRow {
@@ -107,6 +120,19 @@ function fmtToman(n: number | null | undefined): string {
   return `${Math.max(0, Math.round(Number(n || 0))).toLocaleString("fa-IR")} تومان`;
 }
 
+function fmtEvalDate(d?: string | null): string {
+  if (!d) return "—";
+  const s = String(d).trim();
+  if (/^1[34]\d{2}[\/\-]/.test(s)) return s;
+  try {
+    const dt = new Date(s);
+    if (Number.isNaN(dt.getTime())) return s;
+    return dt.toLocaleDateString("fa-IR");
+  } catch {
+    return s;
+  }
+}
+
 export default function UnifiedAthleteHub({
   athleteId,
 }: {
@@ -117,6 +143,7 @@ export default function UnifiedAthleteHub({
     role: "admin",
   });
   const [intel, setIntel] = useState<AthleteIntelRow | null>(null);
+  const [sessionEvals, setSessionEvals] = useState<SessionEvalRow[]>([]);
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [orders, setOrders] = useState<ShopOrderRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -139,12 +166,21 @@ export default function UnifiedAthleteHub({
       setLoading(true);
       setError(null);
       try {
-        const [intelRes, payRes, orderRes] = await Promise.all([
+        const [intelRes, evalRes, payRes, orderRes] = await Promise.all([
           supabase
             .from("admin_athlete_intelligence_view")
             .select("*")
             .eq("athlete_id", athleteId)
             .maybeSingle(),
+          supabase
+            .from("athlete_curriculum_assessments")
+            .select(
+              "id, session_number, learning_score, mastery_score, xp_awarded, eval_date, note, notes, created_at"
+            )
+            .eq("athlete_id", athleteId)
+            .order("session_number", { ascending: false, nullsFirst: false })
+            .order("created_at", { ascending: false })
+            .limit(24),
           supabase
             .from("tuition_payments")
             .select(
@@ -173,6 +209,9 @@ export default function UnifiedAthleteHub({
         }
 
         setIntel(intelRes.data as AthleteIntelRow);
+        if (!evalRes.error && Array.isArray(evalRes.data)) {
+          setSessionEvals(evalRes.data as SessionEvalRow[]);
+        }
         if (!payRes.error && Array.isArray(payRes.data)) {
           setPayments(payRes.data as PaymentRow[]);
         }
@@ -195,6 +234,22 @@ export default function UnifiedAthleteHub({
       mounted = false;
     };
   }, [athleteId]);
+
+  // محاسبه میانگین ارزیابی ۵ نمره‌ای جلسات
+  const evalSummary = useMemo(() => {
+    const scores = sessionEvals
+      .map((e) => Number(e.learning_score ?? e.mastery_score))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    const avg =
+      scores.length > 0
+        ? Number((scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1))
+        : null;
+    const totalXp = sessionEvals.reduce(
+      (acc, e) => acc + Number(e.xp_awarded || 0),
+      0
+    );
+    return { count: scores.length, avg, totalXp };
+  }, [sessionEvals]);
 
   // تولید هشدارهای هوشمند بر اساس روابط میان داده‌ها
   const smartAlerts = useMemo(() => {
@@ -224,6 +279,14 @@ export default function UnifiedAthleteHub({
         level: "medium",
         title: "نظم حضور نیازمند توجه",
         detail: `نرخ حضور ${intel.attendance_rate_pct.toLocaleString("fa-IR")}٪ است. یادآوری نظم جلسات به پیشرفت فنی کمک می‌کند.`,
+      });
+    }
+
+    if (evalSummary.avg !== null && evalSummary.avg < 3) {
+      alerts.push({
+        level: "medium",
+        title: "افت میانگین ارزیابی ۵ نمره‌ای جلسات",
+        detail: `میانگین نمرهٔ یادگیری در ${evalSummary.count.toLocaleString("fa-IR")} جلسهٔ ارزیابی‌شده ${evalSummary.avg} از ۵ است. تخصیص تمرین خانگی هدفمند توصیه می‌شود.`,
       });
     }
 
@@ -268,12 +331,12 @@ export default function UnifiedAthleteHub({
         level: "ok",
         title: "وضعیت پایدار و مطلوب",
         detail:
-          "هیچ هشدار انضباطی، بیمه‌ای یا مالی برای این ورزشکار شناسایی نشد.",
+          "هیچ هشدار انضباطی، فنی، بیمه‌ای یا مالی برای این ورزشکار شناسایی نشد.",
       });
     }
 
     return alerts;
-  }, [intel]);
+  }, [intel, evalSummary]);
 
   // موتور تولید متن بازخورد آماده
   const generatedFeedback = useMemo(() => {
@@ -284,6 +347,10 @@ export default function UnifiedAthleteHub({
       intel.attendance_rate_pct !== null
         ? `${intel.attendance_rate_pct.toLocaleString("fa-IR")}٪ (${intel.present_count.toLocaleString("fa-IR")} حضور از ${intel.total_sessions.toLocaleString("fa-IR")} جلسه)`
         : "در حال تکمیل";
+    const evalText =
+      evalSummary.avg !== null
+        ? `${evalSummary.avg} از ۵ (بر اساس ${evalSummary.count.toLocaleString("fa-IR")} ارزیابی جلسه‌ای)`
+        : "هنوز ثبت نشده";
 
     if (feedbackAudience === "parent") {
       const notes: string[] = [];
@@ -296,6 +363,9 @@ export default function UnifiedAthleteHub({
         );
       } else {
         notes.push("• نظم و پیگیری حضور در تمرینات بسیار خوب بوده است.");
+      }
+      if (evalSummary.avg !== null) {
+        notes.push(`• میانگین ارزیابی ۵ نمره‌ای جلسات: ${evalText}`);
       }
       if (
         ["expired", "none"].includes(
@@ -325,6 +395,7 @@ export default function UnifiedAthleteHub({
       return [
         `گزارش مدیریتی برای مربی درباره ${name} (${cls}):`,
         `• حضور: ${attText} | غیبت: ${intel.absent_count.toLocaleString("fa-IR")} جلسه`,
+        `• میانگین ارزیابی ۵ نمره‌ای جلسات: ${evalText}`,
         `• پست/استعدادیابی: ${intel.playing_position || "در حال ارزیابی"}`,
         `• سطح توجه/ریسک: ${
           intel.risk_level === "high"
@@ -341,12 +412,17 @@ export default function UnifiedAthleteHub({
     return [
       `سلام ${name} قهرمان! 🏀🔥`,
       `در ${cls} تا الان ${intel.present_count.toLocaleString("fa-IR")} جلسه حضور ثبت کردی (نرخ حضور: ${attText}).`,
+      evalSummary.avg !== null
+        ? `میانگین امتیاز ارزیابی جلساتت ${evalSummary.avg} از ۵ هست!`
+        : "",
       intel.attendance_rate_pct !== null && intel.attendance_rate_pct >= 80
         ? `عالی داری پیش میری! همین نظم و تمرین‌های خانگی رو ادامه بده تا امتیازت بالاتر بره.`
         : `تلاش کن جلسات آینده رو منظم‌تر بیای و تمرین‌های خانگی رو انجام بدی تا سریع‌تر پیشرفت کنی.`,
       `موفق باشی — آکادمی بسکتبال کسری`,
-    ].join("\n");
-  }, [intel, feedbackAudience]);
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }, [intel, feedbackAudience, evalSummary]);
 
   async function handleCopyFeedback() {
     try {
@@ -388,10 +464,19 @@ export default function UnifiedAthleteHub({
 
   const riskBadge =
     intel.risk_level === "high"
-      ? { label: "نیازمند پیگیری فوری", cls: "bg-rose-100 text-rose-800 border-rose-300" }
+      ? {
+          label: "نیازمند پیگیری فوری",
+          cls: "bg-rose-100 text-rose-800 border-rose-300",
+        }
       : intel.risk_level === "medium"
-      ? { label: "نیازمند توجه", cls: "bg-amber-100 text-amber-900 border-amber-300" }
-      : { label: "وضعیت پایدار", cls: "bg-emerald-100 text-emerald-800 border-emerald-300" };
+      ? {
+          label: "نیازمند توجه",
+          cls: "bg-amber-100 text-amber-900 border-amber-300",
+        }
+      : {
+          label: "وضعیت پایدار",
+          cls: "bg-emerald-100 text-emerald-800 border-emerald-300",
+        };
 
   return (
     <div dir="rtl" className="mx-auto max-w-6xl p-4 sm:p-6 space-y-5">
@@ -451,8 +536,8 @@ export default function UnifiedAthleteHub({
           </div>
         </div>
 
-        {/* ۴ شاخص کلیدی */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+        {/* ۵ شاخص کلیدی */}
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 pt-2">
           <div className="rounded-2xl bg-white/10 border border-white/10 p-3">
             <div className="text-[11px] text-slate-300 flex items-center gap-1">
               <CalendarDays className="h-3.5 w-3.5 text-amber-300" />
@@ -466,6 +551,19 @@ export default function UnifiedAthleteHub({
             <div className="text-[10px] text-slate-300">
               {intel.present_count.toLocaleString("fa-IR")} حاضر /{" "}
               {intel.absent_count.toLocaleString("fa-IR")} غایب
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-white/10 border border-white/10 p-3">
+            <div className="text-[11px] text-slate-300 flex items-center gap-1">
+              <Star className="h-3.5 w-3.5 text-amber-300" />
+              <span>ارزیابی ۵ نمره‌ای</span>
+            </div>
+            <div className="mt-1 text-lg font-black text-amber-300">
+              {evalSummary.avg !== null ? `${evalSummary.avg} / 5` : "—"}
+            </div>
+            <div className="text-[10px] text-slate-300">
+              {evalSummary.count.toLocaleString("fa-IR")} جلسه ارزیابی‌شده
             </div>
           </div>
 
@@ -503,7 +601,7 @@ export default function UnifiedAthleteHub({
             </div>
           </div>
 
-          <div className="rounded-2xl bg-white/10 border border-white/10 p-3">
+          <div className="rounded-2xl bg-white/10 border border-white/10 p-3 col-span-2 lg:col-span-1">
             <div className="text-[11px] text-slate-300 flex items-center gap-1">
               <ShoppingBag className="h-3.5 w-3.5 text-amber-300" />
               <span>خرید فروشگاه</span>
@@ -522,10 +620,26 @@ export default function UnifiedAthleteHub({
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 print:hidden">
         {(
           [
-            ["overview", "نمای هوشمند و بازخورد", <Sparkles key="i1" className="h-4 w-4" />],
-            ["report360", "گزارش ۳۶۰ درجه و فنی", <FileText key="i2" className="h-4 w-4" />],
-            ["advanced", "پرونده استاندارد و IDP", <Sliders key="i3" className="h-4 w-4" />],
-            ["finance", "مالی و سفارش‌ها", <Wallet key="i4" className="h-4 w-4" />],
+            [
+              "overview",
+              "نمای هوشمند و ارزیابی جلسات",
+              <Sparkles key="i1" className="h-4 w-4" />,
+            ],
+            [
+              "report360",
+              "گزارش ۳۶۰ درجه و فنی",
+              <FileText key="i2" className="h-4 w-4" />,
+            ],
+            [
+              "advanced",
+              "پرونده استاندارد و IDP",
+              <Sliders key="i3" className="h-4 w-4" />,
+            ],
+            [
+              "finance",
+              "مالی و سفارش‌ها",
+              <Wallet key="i4" className="h-4 w-4" />,
+            ],
           ] as const
         ).map(([key, label, icon]) => (
           <button
@@ -544,91 +658,171 @@ export default function UnifiedAthleteHub({
         ))}
       </div>
 
-      {/* محتوای تب ۱: نمای هوشمند و تولید بازخورد */}
+      {/* محتوای تب ۱: نمای هوشمند، ارزیابی ۵ نمره‌ای جلسات و تولید بازخورد */}
       {activeTab === "overview" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-3 shadow-sm">
-            <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
-              <AlertTriangle className="h-4 w-4 text-rose-700" />
-              <span>تحلیل و هشدارهای هوشمند</span>
-            </h2>
-            <div className="space-y-2.5">
-              {smartAlerts.map((al, idx) => (
-                <div
-                  key={idx}
-                  className={`rounded-xl border p-3 text-xs space-y-1 ${
-                    al.level === "high"
-                      ? "bg-rose-50 border-rose-200 text-rose-900"
-                      : al.level === "medium"
-                      ? "bg-amber-50 border-amber-200 text-amber-950"
-                      : "bg-emerald-50 border-emerald-200 text-emerald-900"
-                  }`}
-                >
-                  <div className="font-black">{al.title}</div>
-                  <div className="leading-5 opacity-90">{al.detail}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-3 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-3 shadow-sm">
               <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
-                <Sparkles className="h-4 w-4 text-amber-600" />
-                <span>تولید بازخورد آماده</span>
+                <AlertTriangle className="h-4 w-4 text-rose-700" />
+                <span>تحلیل و هشدارهای هوشمند</span>
               </h2>
-              <div className="flex items-center gap-1">
-                {(
-                  [
-                    ["parent", "والدین"],
-                    ["coach", "مربی"],
-                    ["athlete", "ورزشکار"],
-                  ] as const
-                ).map(([aud, lbl]) => (
-                  <button
-                    key={aud}
-                    type="button"
-                    onClick={() => {
-                      setFeedbackAudience(aud);
-                      setCopied(false);
-                    }}
-                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                      feedbackAudience === aud
-                        ? "bg-slate-900 text-amber-300"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              <div className="space-y-2.5">
+                {smartAlerts.map((al, idx) => (
+                  <div
+                    key={idx}
+                    className={`rounded-xl border p-3 text-xs space-y-1 ${
+                      al.level === "high"
+                        ? "bg-rose-50 border-rose-200 text-rose-900"
+                        : al.level === "medium"
+                        ? "bg-amber-50 border-amber-200 text-amber-950"
+                        : "bg-emerald-50 border-emerald-200 text-emerald-900"
                     }`}
                   >
-                    {lbl}
-                  </button>
+                    <div className="font-black">{al.title}</div>
+                    <div className="leading-5 opacity-90">{al.detail}</div>
+                  </div>
                 ))}
               </div>
             </div>
 
-            <textarea
-              readOnly
-              rows={7}
-              value={generatedFeedback}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-6 text-slate-800"
-            />
+            <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-3 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4 text-amber-600" />
+                  <span>تولید بازخورد آماده</span>
+                </h2>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      ["parent", "والدین"],
+                      ["coach", "مربی"],
+                      ["athlete", "ورزشکار"],
+                    ] as const
+                  ).map(([aud, lbl]) => (
+                    <button
+                      key={aud}
+                      type="button"
+                      onClick={() => {
+                        setFeedbackAudience(aud);
+                        setCopied(false);
+                      }}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                        feedbackAudience === aud
+                          ? "bg-slate-900 text-amber-300"
+                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-            <button
-              type="button"
-              onClick={handleCopyFeedback}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white px-4 py-2 text-xs font-black transition"
-            >
-              {copied ? (
-                <>
-                  <Check className="h-4 w-4" />
-                  <span>متن کپی شد!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-4 w-4" />
-                  <span>کپی متن برای ارسال در تلگرام / پیامک</span>
-                </>
-              )}
-            </button>
+              <textarea
+                readOnly
+                rows={7}
+                value={generatedFeedback}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-6 text-slate-800"
+              />
+
+              <button
+                type="button"
+                onClick={handleCopyFeedback}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white px-4 py-2 text-xs font-black transition"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-4 w-4" />
+                    <span>متن کپی شد!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-4 w-4" />
+                    <span>کپی متن برای ارسال در تلگرام / پیامک</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
+
+          {/* بخش ارزیابی ۵ نمره‌ای هر جلسه */}
+          <section className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-3 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                <Star className="h-4 w-4 text-amber-500" />
+                <span>روند ارزیابی ۵ نمره‌ای جلسات</span>
+              </h2>
+              {evalSummary.totalXp > 0 && (
+                <span className="rounded-full bg-amber-50 border border-amber-200 px-3 py-0.5 text-[11px] font-black text-amber-900">
+                  مجموع XP جلسات:{" "}
+                  {evalSummary.totalXp.toLocaleString("fa-IR")}
+                </span>
+              )}
+            </div>
+
+            {sessionEvals.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                هنوز ارزیابی ۵ نمره‌ای جلسه‌ای برای این ورزشکار ثبت نشده است.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-right text-xs">
+                  <thead className="bg-slate-50 text-slate-600 font-bold">
+                    <tr>
+                      <th className="p-3">جلسه</th>
+                      <th className="p-3">نمره (از ۵)</th>
+                      <th className="p-3">امتیاز XP</th>
+                      <th className="p-3">یادداشت مربی</th>
+                      <th className="p-3">تاریخ</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {sessionEvals.map((ev) => {
+                      const score = ev.learning_score ?? ev.mastery_score;
+                      const scoreNum = Number(score ?? 0);
+                      const scoreBadge =
+                        scoreNum >= 4
+                          ? "bg-emerald-100 text-emerald-800"
+                          : scoreNum >= 3
+                          ? "bg-amber-100 text-amber-900"
+                          : scoreNum > 0
+                          ? "bg-rose-100 text-rose-800"
+                          : "bg-slate-100 text-slate-500";
+
+                      return (
+                        <tr key={ev.id} className="hover:bg-slate-50/70">
+                          <td className="p-3 font-black text-slate-900">
+                            {ev.session_number != null
+                              ? `جلسه ${ev.session_number.toLocaleString("fa-IR")}`
+                              : "ارزیابی فنی"}
+                          </td>
+                          <td className="p-3">
+                            <span
+                              className={`inline-block rounded-lg px-2.5 py-0.5 font-black ${scoreBadge}`}
+                            >
+                              {score != null ? `${score} از ۵` : "—"}
+                            </span>
+                          </td>
+                          <td className="p-3 font-bold text-slate-700">
+                            {ev.xp_awarded != null && ev.xp_awarded > 0
+                              ? `+${ev.xp_awarded.toLocaleString("fa-IR")}`
+                              : "—"}
+                          </td>
+                          <td className="p-3 text-slate-600">
+                            {ev.note || ev.notes || "—"}
+                          </td>
+                          <td className="p-3 text-[11px] text-slate-500">
+                            {fmtEvalDate(ev.eval_date || ev.created_at)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
         </div>
       )}
 
