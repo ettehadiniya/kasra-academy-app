@@ -65,7 +65,7 @@ const DEFAULT_SETTINGS: ShopSettings = {
   card_holder: "مجتبی اتحادی نیا",
   bank_name: "",
   courier_fee: 0,
-  pickup_note: "تحویل حضوری در سالن ورزشی وکیلی ۹۹ نیشابور",
+  pickup_note: "تحویل فوری ",
   support_phone: "09150100935",
 };
 
