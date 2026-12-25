@@ -9,11 +9,11 @@ import {
   AlertTriangle,
   CheckCircle2,
   Award,
-  TrendingUp,
   BookOpen,
   UserX,
   Dumbbell,
   Wallet,
+  Brain,
 } from "lucide-react";
 
 type ClassRow = { id: string; class_code: string; title: string };
@@ -195,7 +195,7 @@ export default function AnalyticsHubPage() {
     <main className="min-h-screen bg-slate-50 pb-16">
       {/* هدر */}
       <header className="bg-gradient-to-l from-slate-950 via-slate-900 to-rose-950 text-white px-4 py-5 shadow-md">
-        <div className="mx-auto max-w-5xl flex items-center justify-between">
+        <div className="mx-auto max-w-5xl flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-lg sm:text-xl font-black flex items-center gap-2">
               <BarChart3 className="h-5 w-5 text-amber-300" />
@@ -205,13 +205,22 @@ export default function AnalyticsHubPage() {
               پوشش سرفصل‌ها، نقاط ضعف کلاس، سرفصل‌های از دست‌رفته، لیست ارتقا و تحلیل مالی
             </p>
           </div>
-          <Link
-            href="/dashboard"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-bold transition"
-          >
-            <ArrowRight className="h-4 w-4" />
-            <span>داشبورد</span>
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/dashboard/intelligence"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-3 py-2 text-xs font-black transition shadow-sm"
+            >
+              <Brain className="h-4 w-4" />
+              <span>هوشمندی کلاس‌ها و پروفایل ۳۶۰</span>
+            </Link>
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-bold transition"
+            >
+              <ArrowRight className="h-4 w-4" />
+              <span>داشبورد</span>
+            </Link>
+          </div>
         </div>
       </header>
 
