@@ -10,36 +10,44 @@ const UUID_REGEX =
 function getAdminClient() {
   const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
   const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
-  if (!url || !serviceKey) return null;
-  return createClient(url, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  if (!url || !serviceKey) {
+    return {
+      client: null,
+      missing: [
+        !url ? "NEXT_PUBLIC_SUPABASE_URL" : "",
+        !serviceKey ? "SUPABASE_SERVICE_ROLE_KEY" : "",
+      ].filter(Boolean),
+    };
+  }
+  return {
+    client: createClient(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    }),
+    missing: [] as string[],
+  };
 }
 
 export async function POST(req: NextRequest) {
   try {
     const botToken = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
-    if (!botToken) {
+    const { client: supabaseAdmin, missing } = getAdminClient();
+
+    if (!botToken || !supabaseAdmin) {
+      const missingVars = [
+        ...missing,
+        !botToken ? "TELEGRAM_BOT_TOKEN" : "",
+      ].filter(Boolean);
       return NextResponse.json(
         {
-          error:
-            "توکن ربات تلگرام (TELEGRAM_BOT_TOKEN) در متغیرهای محیطی لیارا تنظیم نشده است.",
+          error: `متغیرهای محیطی زیر در لیارا تنظیم یا پر نشده‌اند: ${missingVars.join("، ")}`,
         },
-        { status: 500 }
-      );
-    }
-
-    const supabaseAdmin = getAdminClient();
-    if (!supabaseAdmin) {
-      return NextResponse.json(
-        { error: "تنظیمات SUPABASE_SERVICE_ROLE_KEY در سرور ناقص است." },
         { status: 500 }
       );
     }
 
     const body = await req.json().catch(() => ({}));
     const actorProfileId = String(body.actorProfileId || "").trim();
-    const targetType = String(body.targetType || "").trim(); // "coach" | "parent" | "athlete" | "admin"
+    const targetType = String(body.targetType || "").trim();
     const athleteId = String(body.athleteId || "").trim();
     const classId = String(body.classId || "").trim();
     const message = String(body.message || "").trim();
@@ -58,12 +66,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // بررسی مجوز ارسال‌کننده
-    const { data: actor } = await supabaseAdmin
+    const { data: actor, error: actorErr } = await supabaseAdmin
       .from("profiles")
       .select("id, role, is_active")
       .eq("id", actorProfileId)
       .maybeSingle();
+
+    if (actorErr) {
+      return NextResponse.json(
+        { error: `خطا در بررسی حساب ارسال‌کننده: ${actorErr.message}` },
+        { status: 500 }
+      );
+    }
 
     if (
       !actor ||
@@ -89,11 +103,17 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-      const { data: ath } = await supabaseAdmin
+      const { data: ath, error: athErr } = await supabaseAdmin
         .from("profiles")
         .select("full_name, telegram_user_id")
         .eq("id", athleteId)
         .maybeSingle();
+      if (athErr) {
+        return NextResponse.json(
+          { error: `خطا در خواندن پروفایل ورزشکار: ${athErr.message}` },
+          { status: 500 }
+        );
+      }
       chatId = String(ath?.telegram_user_id || "").trim();
       recipientLabel = ath?.full_name || "ورزشکار";
     } else if (targetType === "parent") {
@@ -103,18 +123,29 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-      const { data: ath } = await supabaseAdmin
+      const { data: ath, error: athErr } = await supabaseAdmin
         .from("profiles")
-        .select("parent_id, telegram_user_id")
+        .select("parent_id, full_name")
         .eq("id", athleteId)
         .maybeSingle();
-
+      if (athErr) {
+        return NextResponse.json(
+          { error: `خطا در خواندن اطلاعات والد: ${athErr.message}` },
+          { status: 500 }
+        );
+      }
       if (ath?.parent_id) {
-        const { data: parent } = await supabaseAdmin
+        const { data: parent, error: parentErr } = await supabaseAdmin
           .from("profiles")
           .select("full_name, telegram_user_id")
           .eq("id", ath.parent_id)
           .maybeSingle();
+        if (parentErr) {
+          return NextResponse.json(
+            { error: `خطا در خواندن چت‌آیدی والد: ${parentErr.message}` },
+            { status: 500 }
+          );
+        }
         chatId = String(parent?.telegram_user_id || "").trim();
         recipientLabel = parent?.full_name || "ولی ورزشکار";
       }
@@ -133,18 +164,33 @@ export async function POST(req: NextRequest) {
       }
 
       if (resolvedClassId) {
-        const { data: cls } = await supabaseAdmin
+        const { data: cls, error: clsErr } = await supabaseAdmin
           .from("classes")
           .select("coach_id")
           .eq("id", resolvedClassId)
           .maybeSingle();
 
+        if (clsErr) {
+          return NextResponse.json(
+            { error: `خطا در خواندن کلاس: ${clsErr.message}` },
+            { status: 500 }
+          );
+        }
+
         if (cls?.coach_id) {
-          const { data: coach } = await supabaseAdmin
+          const { data: coach, error: coachErr } = await supabaseAdmin
             .from("profiles")
             .select("full_name, telegram_user_id")
             .eq("id", cls.coach_id)
             .maybeSingle();
+
+          if (coachErr) {
+            return NextResponse.json(
+              { error: `خطا در خواندن پروفایل مربی: ${coachErr.message}` },
+              { status: 500 }
+            );
+          }
+
           chatId = String(coach?.telegram_user_id || "").trim();
           recipientLabel = coach?.full_name || "مربی کلاس";
         }
@@ -159,7 +205,7 @@ export async function POST(req: NextRequest) {
     if (!chatId) {
       return NextResponse.json(
         {
-          error: `چت‌آیدی تلگرام برای «${recipientLabel}» در سیستم ثبت نشده است. ابتدا باید در پروفایل او ستون telegram_user_id ثبت شود.`,
+          error: `چت‌آیدی تلگرام برای «${recipientLabel}» در ستون telegram_user_id ثبت نشده است.`,
         },
         { status: 400 }
       );
@@ -181,9 +227,7 @@ export async function POST(req: NextRequest) {
     if (!tgRes.ok || tgJson?.ok === false) {
       return NextResponse.json(
         {
-          error:
-            "ارسال به تلگرام ناموفق بود. مطمئن شوید گیرنده حداقل یک‌بار ربات باشگاه را Start زده است.",
-          details: tgJson?.description || null,
+          error: `تلگرام پیام را رد کرد: ${tgJson?.description || "مطمئن شوید گیرنده ربات را Start زده است."}`,
         },
         { status: 502 }
       );
@@ -197,7 +241,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error:
-          err instanceof Error ? err.message : "خطای غیرمنتظره در ارسال تلگرام",
+          err instanceof Error
+            ? `خطای سرور در ارسال تلگرام: ${err.message}`
+            : "خطای غیرمنتظره در ارسال تلگرام",
       },
       { status: 500 }
     );
