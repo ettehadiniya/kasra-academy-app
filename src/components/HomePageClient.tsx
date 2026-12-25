@@ -1169,8 +1169,8 @@ export default function HomePageClient({
                 <span>فروشگاه تجهیزات {settings.academy_title}</span>
               </h2>
               <p className="text-[11px] text-slate-500">
-                توپ، پوشاک و لوازم تمرینی استاندارد با امکان تحویل حضوری در سالن
-                وکیلی ۹۹
+                توپ، پوشاک و لوازم تمرینی استاندارد با امکان تحویل حضوری  
+                
               </p>
             </div>
 
