@@ -1423,3 +1423,679 @@ export default function HomePageClient({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            {coaches.map((c) => {
+              const coachAvatar = resolveMediaUrl(c.avatarUrl);
+              return (
+                <div
+                  key={c.name}
+                  className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm flex items-start gap-3.5"
+                >
+                  {coachAvatar ? (
+                    <img
+                      src={coachAvatar}
+                      alt={c.name}
+                      loading="lazy"
+                      decoding="async"
+                      onError={(e) => {
+                        e.currentTarget.style.display = "none";
+                      }}
+                      className="h-12 w-12 rounded-2xl object-cover shrink-0 shadow border border-slate-200"
+                    />
+                  ) : (
+                    <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#262B30] to-[#E12626] text-white flex items-center justify-center text-lg font-black shrink-0 shadow">
+                      {c.initials}
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    <div className="text-xs font-black text-[#262B30]">
+                      {c.name}
+                    </div>
+                    <div className="text-[11px] font-bold text-[#E12626]">
+                      {c.role}
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-5">
+                      {c.specialty}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* معرفی آکادمی و سؤالات متداول (سئوی محلی) */}
+        <AboutAndFaqSection
+          academyTitle={settings.academy_title}
+          hallAddress={settings.hall_address}
+          establishedYear={settings.established_year}
+        />
+      </main>
+
+      <footer className="bg-[#262B30] text-slate-200 border-t-4 border-[#E12626] mt-8">
+        <div className="mx-auto max-w-6xl px-4 py-7 space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveModal("contact")}
+              className="rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 p-3.5 text-right flex items-center gap-3 transition"
+            >
+              <MessageSquare className="h-5 w-5 text-[#E12626] shrink-0" />
+              <div>
+                <div className="text-xs font-black text-white">
+                  ارسال پیام به مدیریت
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  انتقادات، پیشنهادات و هماهنگی
+                  {settings.contact_phone ? (
+                    <>
+                      {" • "}
+                      <span dir="ltr">{settings.contact_phone}</span>
+                    </>
+                  ) : (
+                    ""
+                  )}
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleCtaTrigger("register")}
+              className="rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 p-3.5 text-right flex items-center gap-3 transition"
+            >
+              <Phone className="h-5 w-5 text-emerald-400 shrink-0" />
+              <div>
+                <div className="text-xs font-black text-white">
+                  درخواست مشاوره رایگان
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  راهنمایی انتخاب رده سنی و کلاس
+                </div>
+              </div>
+            </button>
+          </div>
+
+          <div className="pt-4 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
+            <div className="flex items-center gap-1.5">
+              <MapPin className="h-3.5 w-3.5 text-[#E12626]" />
+              <span>
+                {settings.hall_address} • {settings.academy_title}
+              </span>
+            </div>
+            <div>
+              {settings.instagram_url ? (
+                <a
+                  href={settings.instagram_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-white underline-offset-4 hover:underline"
+                >
+                  اینستاگرام: {settings.instagram_handle}
+                </a>
+              ) : (
+                <span>اینستاگرام: {settings.instagram_handle}</span>
+              )}
+              {" • "}
+              {settings.telegram_url ? (
+                <a
+                  href={settings.telegram_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-white underline-offset-4 hover:underline"
+                >
+                  تلگرام: {settings.telegram_bot}
+                </a>
+              ) : (
+                <span>تلگرام: {settings.telegram_bot}</span>
+              )}
+            </div>
+          </div>
+        </div>
+      </footer>
+
+      {/* مودال جزئیات و سفارش سریع محصول */}
+      {selectedProduct && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-black text-[#262B30] truncate pl-2">
+                {selectedProduct.title}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSelectedProduct(null)}
+                className="rounded-xl bg-slate-100 hover:bg-slate-200 p-1.5 text-slate-700 shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {resolveMediaUrl(selectedProduct.image_url) && (
+              <div className="aspect-square max-h-80 w-full rounded-2xl overflow-hidden bg-[#eceeef] border border-slate-200 flex items-center justify-center">
+                <img
+                  src={resolveMediaUrl(selectedProduct.image_url) || ""}
+                  alt={selectedProduct.title}
+                  className="h-full w-full object-contain p-2"
+                />
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="rounded-full bg-red-50 text-[#E12626] px-2.5 py-0.5 text-[11px] font-bold">
+                  {selectedProduct.category}
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    selectedProduct.stock_qty > 0
+                      ? "bg-emerald-50 text-emerald-800"
+                      : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {selectedProduct.stock_qty > 0
+                    ? `موجود (${selectedProduct.stock_qty.toLocaleString("fa-IR")} عدد)`
+                    : "ناموجود"}
+                </span>
+              </div>
+
+              {(selectedProduct.description || selectedProduct.summary) && (
+                <p className="text-xs text-slate-600 leading-6 whitespace-pre-line">
+                  {selectedProduct.description || selectedProduct.summary}
+                </p>
+              )}
+
+              {selectedProduct.variants.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="text-[11px] font-bold text-slate-500">
+                    انتخاب سایز / مدل:
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedProduct.variants.map((variant) => (
+                      <button
+                        key={variant}
+                        type="button"
+                        onClick={() => setSelectedVariant(variant)}
+                        className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                          selectedVariant === variant
+                            ? "bg-[#262B30] text-amber-300 border-[#262B30]"
+                            : "bg-white text-slate-700 border-slate-300 hover:border-[#E12626]"
+                        }`}
+                      >
+                        {variant}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-600">قیمت:</span>
+                <div className="text-left">
+                  {selectedProduct.compare_at_price &&
+                    selectedProduct.compare_at_price > selectedProduct.price && (
+                      <div className="text-[10px] text-slate-400 line-through">
+                        {formatToman(selectedProduct.compare_at_price)}
+                      </div>
+                    )}
+                  <div className="text-sm font-black text-slate-900">
+                    {selectedProduct.price > 0
+                      ? formatToman(selectedProduct.price)
+                      : "تماس بگیرید"}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {selectedProduct.stock_qty > 0 && (
+              <QuickOrderBox
+                productId={selectedProduct.id}
+                variant={selectedVariant}
+                maxStock={selectedProduct.stock_qty}
+                onOrderSuccess={(newStock) => {
+                  setSelectedProduct((prev) =>
+                    prev ? { ...prev, stock_qty: newStock } : null
+                  );
+                  setProducts((prev) =>
+                    prev.map((item) =>
+                      item.id === selectedProduct.id
+                        ? { ...item, stock_qty: newStock }
+                        : item
+                    )
+                  );
+                }}
+              />
+            )}
+
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-[11px] text-amber-950 leading-5">
+              برای ثبت سفارش و هماهنگی، نام محصول
+              {selectedVariant ? ` (${selectedVariant})` : ""} را از یکی از
+              راه‌های زیر ارسال کنید:
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {phoneDigits && (
+                <a
+                  href={`tel:${phoneDigits}`}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#E12626] hover:bg-red-700 text-white py-2.5 text-xs font-black transition"
+                >
+                  <Phone className="h-4 w-4" />
+                  <span>تماس جهت سفارش</span>
+                </a>
+              )}
+              {isSafeHref(settings.telegram_url) ? (
+                <a
+                  href={settings.telegram_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#262B30] hover:bg-slate-800 text-amber-300 py-2.5 text-xs font-black transition"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                  <span>سفارش در تلگرام</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedProduct(null);
+                    setActiveModal("contact");
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#262B30] hover:bg-slate-800 text-amber-300 py-2.5 text-xs font-black transition"
+                >
+                  <MessageSquare className="h-4 w-4" />
+                  <span>اطلاعات پیام به مدیریت</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* مودال‌های دسترسی سریع */}
+      {activeModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-black text-[#262B30]">
+                {activeModal === "register" &&
+                  `ثبت‌نام ${activeTermTitle} و تعیین سطح`}
+                {activeModal === "classes" &&
+                  `برنامه کلاس‌ها و ظرفیت ${activeTermTitle}`}
+                {activeModal === "stars" && "تالار ستارگان و برترین‌های XP"}
+                {activeModal === "podcast" && "پادکست‌ها و منابع آموزشی عمومی"}
+                {activeModal === "verify" && "استعلام اعتبار کارت عضویت دیجیتال"}
+                {activeModal === "contact" && "ارتباط مستقیم با مدیریت آکادمی"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                className="rounded-xl bg-slate-100 hover:bg-slate-200 p-1.5 text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {activeModal === "register" &&
+              (regDone ? (
+                <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-center space-y-2">
+                  <CheckCircle2 className="h-8 w-8 text-emerald-600 mx-auto" />
+                  <div className="text-xs font-black text-emerald-900">
+                    درخواست تعیین سطح شما با موفقیت ثبت شد
+                  </div>
+                  <p className="text-[11px] text-emerald-800">
+                    درخواست شما مستقیماً به داشبورد مدیریت ارسال شد و جهت
+                    هماهنگی جلسه تعیین سطح با شما تماس می‌گیریم.
+                  </p>
+                </div>
+              ) : (
+                <form onSubmit={handleQuickRegister} className="space-y-3">
+                  {regError && (
+                    <div className="rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-xs font-bold text-rose-800">
+                      {regError}
+                    </div>
+                  )}
+                  <input
+                    type="text"
+                    required
+                    placeholder="نام و نام خانوادگی ورزشکار *"
+                    value={regForm.full_name}
+                    onChange={(e) =>
+                      setRegForm((f) => ({ ...f, full_name: e.target.value }))
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs"
+                  />
+                  <input
+                    type="tel"
+                    required
+                    placeholder="شماره تماس والدین یا ورزشکار *"
+                    value={regForm.phone}
+                    onChange={(e) =>
+                      setRegForm((f) => ({ ...f, phone: e.target.value }))
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      placeholder="سال تولد (مثلاً ۱۳۸۹)"
+                      value={regForm.birth_year}
+                      onChange={(e) =>
+                        setRegForm((f) => ({
+                          ...f,
+                          birth_year: e.target.value,
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs"
+                    />
+                    <select
+                      value={regForm.preferred_code}
+                      onChange={(e) =>
+                        setRegForm((f) => ({
+                          ...f,
+                          preferred_code: e.target.value,
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold"
+                    >
+                      {classes.length > 0 ? (
+                        classes.map((cls) => (
+                          <option key={cls.code} value={cls.code}>
+                            کد {cls.code} – {cls.level}
+                          </option>
+                        ))
+                      ) : (
+                        <option value="تعیین سطح">تعیین سطح توسط مربی</option>
+                      )}
+                    </select>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={regSubmitting}
+                    className="w-full rounded-xl bg-[#E12626] hover:bg-red-700 text-white py-2.5 text-xs font-black disabled:opacity-60"
+                  >
+                    {regSubmitting
+                      ? "در حال ثبت..."
+                      : "ثبت درخواست و رزرو تعیین سطح"}
+                  </button>
+                </form>
+              ))}
+
+            {activeModal === "classes" && (
+              <div className="space-y-2 max-h-80 overflow-y-auto">
+                {classesLoading ? (
+                  <p className="text-center text-xs text-slate-500 py-6">
+                    در حال دریافت ظرفیت زنده کلاس‌ها...
+                  </p>
+                ) : classesError ? (
+                  <p className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-center text-xs font-bold text-rose-800">
+                    خطا در دریافت لیست کلاس‌ها. لطفاً ویوی
+                    public_active_classes_view را بررسی کنید.
+                  </p>
+                ) : classes.length === 0 ? (
+                  <p className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-center text-xs text-slate-600">
+                    در حال حاضر کلاسی برای نمایش عمومی در ترم فعال ثبت نشده است.
+                  </p>
+                ) : (
+                  classes.map((cls) => {
+                    const isFull = cls.totalCapacity > 0 && cls.remaining === 0;
+                    return (
+                      <div
+                        key={cls.code}
+                        className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="text-xs font-black text-[#262B30]">
+                            کد {cls.code} • {cls.level}
+                          </div>
+                          <div className="text-[11px] text-slate-600 mt-0.5">
+                            {cls.days}
+                          </div>
+                        </div>
+                        <span
+                          className={`rounded-lg px-2.5 py-1 text-[10px] font-bold shrink-0 ${
+                            isFull
+                              ? "bg-rose-100 text-rose-800"
+                              : "bg-emerald-100 text-emerald-900"
+                          }`}
+                        >
+                          {cls.capacity}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+
+            {activeModal === "stars" && (
+              <div className="space-y-3 text-xs text-slate-700">
+                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 flex items-center gap-2 font-bold text-amber-950">
+                  <Award className="h-5 w-5 text-amber-600 shrink-0" />
+                  <span>
+                    رتبه‌بندی زنده بر اساس حضور منظم و تمرین‌های خانگی تأییدشده
+                  </span>
+                </div>
+
+                {topXp.length === 0 ? (
+                  <p className="text-center text-[11px] text-slate-500 py-4">
+                    با ثبت اولین حضورغیاب و تمرین خانگی، جدول برترین‌های XP
+                    اینجا به‌روز می‌شود.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {topXp.map((ath, index) => {
+                      const xpAvatar = resolveMediaUrl(ath.avatar_url);
+                      return (
+                        <div
+                          key={ath.athlete_id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-black ${
+                                index === 0
+                                  ? "bg-amber-400 text-slate-950"
+                                  : index === 1
+                                  ? "bg-slate-300 text-slate-900"
+                                  : index === 2
+                                  ? "bg-amber-700 text-white"
+                                  : "bg-slate-200 text-slate-700"
+                              }`}
+                            >
+                              {index + 1}
+                            </span>
+                            {xpAvatar ? (
+                              <img
+                                src={xpAvatar}
+                                alt={ath.full_name}
+                                loading="lazy"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = "none";
+                                }}
+                                className="h-8 w-8 rounded-full object-cover border border-slate-200"
+                              />
+                            ) : null}
+                            <span className="font-black text-slate-900">
+                              {ath.full_name}
+                            </span>
+                          </div>
+                          <span className="rounded-lg bg-slate-900 text-amber-300 px-2.5 py-1 text-[11px] font-black">
+                            {Number(ath.total_xp || 0).toLocaleString("fa-IR")}{" "}
+                            XP
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeModal === "podcast" && (
+              <div className="space-y-4 text-xs">
+                <div className="space-y-2.5">
+                  <div className="font-black text-[#262B30] flex items-center gap-1.5">
+                    <Headphones className="h-4 w-4 text-[#D95F26]" />
+                    <span>پادکست‌های آموزشی</span>
+                  </div>
+                  {podcasts.length === 0 ? (
+                    <p className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-500">
+                      هنوز پادکستی منتشر نشده است. به محض انتشار از پنل مدیریت
+                      اینجا قابل پخش خواهد بود.
+                    </p>
+                  ) : (
+                    podcasts.map((pod) => {
+                      const audioSrc =
+                        resolveMediaUrl(pod.audio_url) || pod.audio_url;
+                      return (
+                        <div
+                          key={pod.id}
+                          className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-black text-[#262B30]">
+                              {pod.title}
+                            </span>
+                            <span className="rounded-md bg-slate-900 text-amber-300 px-2 py-0.5 text-[10px] font-bold shrink-0">
+                              {pod.duration_label || pod.category}
+                            </span>
+                          </div>
+                          {pod.description && (
+                            <p className="text-[11px] text-slate-600">
+                              {pod.description}
+                            </p>
+                          )}
+                          {isDirectAudioUrl(pod.audio_url) ? (
+                            <audio
+                              controls
+                              preload="none"
+                              src={audioSrc}
+                              className="w-full h-9"
+                            />
+                          ) : (
+                            <a
+                              href={pod.audio_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#E12626] hover:underline"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                              <span>شنیدن پادکست</span>
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {resources.length > 0 && (
+                  <div className="space-y-2.5 border-t border-slate-100 pt-3">
+                    <div className="font-black text-[#262B30] flex items-center gap-1.5">
+                      <BookOpen className="h-4 w-4 text-[#E12626]" />
+                      <span>منابع و مقالات آموزشی</span>
+                    </div>
+                    {resources.map((res) => (
+                      <div
+                        key={res.id}
+                        className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5"
+                      >
+                        <div className="font-black text-[#262B30]">
+                          {res.title}
+                        </div>
+                        {res.summary && (
+                          <p className="text-[11px] text-slate-600 leading-5">
+                            {res.summary}
+                          </p>
+                        )}
+                        {res.content_url && (
+                          <a
+                            href={res.content_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#E12626] hover:underline"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            <span>مشاهده منبع</span>
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeModal === "verify" && (
+              <form onSubmit={handleVerifyCard} className="space-y-3">
+                <input
+                  type="text"
+                  required
+                  placeholder="کد عضویت روی کارت (مثلاً KSR-1024)"
+                  value={cardCodeInput}
+                  onChange={(e) => setCardCodeInput(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs uppercase"
+                />
+                <button
+                  type="submit"
+                  disabled={verifying}
+                  className="w-full rounded-xl bg-[#262B30] hover:bg-[#E12626] text-white py-2.5 text-xs font-black transition"
+                >
+                  {verifying ? "در حال بررسی..." : "استعلام وضعیت عضویت"}
+                </button>
+                {verifyResult && (
+                  <div
+                    className={`rounded-xl p-3 text-xs font-bold border ${
+                      verifyResult.found && verifyResult.active !== false
+                        ? "bg-emerald-50 text-emerald-900 border-emerald-200"
+                        : verifyResult.found
+                        ? "bg-amber-50 text-amber-900 border-amber-200"
+                        : "bg-rose-50 text-rose-900 border-rose-200"
+                    }`}
+                  >
+                    {verifyResult.found
+                      ? `کارت شناسایی شد • ورزشکار: ${verifyResult.name} (${verifyResult.code}) — وضعیت: ${
+                          verifyResult.active === false ? "غیرفعال" : "عضو فعال"
+                        }`
+                      : "کارت با این شماره عضویت در سیستم یافت نشد."}
+                  </div>
+                )}
+              </form>
+            )}
+
+            {activeModal === "contact" && (
+              <div className="space-y-2 text-xs text-slate-700 leading-6">
+                <p>
+                  برای ارتباط مستقیم با مدیریت آکادمی بسکتبال کسری می‌توانید از
+                  طریق ربات تلگرام{" "}
+                  <strong className="text-[#E12626]">
+                    {settings.telegram_bot}
+                  </strong>{" "}
+                  یا اینستاگرام{" "}
+                  <strong className="text-[#262B30]">
+                    {settings.instagram_handle}
+                  </strong>{" "}
+                  پیام ارسال کنید.
+                </p>
+                {settings.contact_phone && (
+                  <p className="text-xs font-bold text-slate-800">
+                    شماره تماس:{" "}
+                    <a
+                      href={`tel:${phoneDigits}`}
+                      dir="ltr"
+                      className="text-[#E12626] hover:underline inline-block"
+                    >
+                      {settings.contact_phone}
+                    </a>
+                  </p>
+                )}
+                <p className="text-[11px] text-slate-500">
+                  آدرس سالن: {settings.hall_address}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
