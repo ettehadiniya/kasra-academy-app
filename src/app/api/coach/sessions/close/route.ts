@@ -16,6 +16,63 @@ function getServiceClient() {
   });
 }
 
+// خواندن لیست جلسات قفل‌شده یک کلاس
+export async function GET(req: NextRequest) {
+  try {
+    const supabaseAdmin = getServiceClient();
+    if (!supabaseAdmin) {
+      return NextResponse.json(
+        { error: "تنظیمات SUPABASE_SERVICE_ROLE_KEY در سرور ناقص است." },
+        { status: 500 }
+      );
+    }
+
+    const classId = String(
+      req.nextUrl.searchParams.get("classId") ||
+        req.nextUrl.searchParams.get("class_id") ||
+        ""
+    ).trim();
+
+    if (!UUID_REGEX.test(classId)) {
+      return NextResponse.json(
+        { error: "شناسه کلاس نامعتبر است." },
+        { status: 400 }
+      );
+    }
+
+    const { data, error } = await supabaseAdmin
+      .from("class_session_closures")
+      .select(
+        "id, class_id, session_number, is_locked, closed_by, closed_at, reopened_by, reopened_at, summary_note"
+      )
+      .eq("class_id", classId)
+      .eq("is_locked", true)
+      .order("session_number", { ascending: true });
+
+    if (error) {
+      return NextResponse.json(
+        { error: `خطا در خواندن وضعیت قفل جلسات: ${error.message}` },
+        { status: 500 }
+      );
+    }
+
+    const rows = data || [];
+    const lockedSessions = rows
+      .map((r) => Number(r.session_number))
+      .filter((n) => Number.isInteger(n) && n > 0);
+
+    return NextResponse.json(
+      { ok: true, lockedSessions, closures: rows },
+      { status: 200, headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (err: unknown) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "خطای غیرمنتظره در سرور" },
+      { status: 500 }
+    );
+  }
+}
+
 // بستن و قفل کردن پرونده جلسه (مربی یا مدیر)
 export async function POST(req: NextRequest) {
   try {
@@ -45,7 +102,11 @@ export async function POST(req: NextRequest) {
     const sessionNumber = Number(body.sessionNumber);
     const summaryNote = String(body.summaryNote ?? "").trim() || null;
 
-    if (!UUID_REGEX.test(classId) || !Number.isInteger(sessionNumber) || sessionNumber <= 0) {
+    if (
+      !UUID_REGEX.test(classId) ||
+      !Number.isInteger(sessionNumber) ||
+      sessionNumber <= 0
+    ) {
       return NextResponse.json(
         { error: "شناسه کلاس یا شماره جلسه نامعتبر است." },
         { status: 400 }
@@ -136,7 +197,10 @@ export async function PATCH(req: NextRequest) {
     const isLocked = Boolean(body.isLocked);
 
     if (!UUID_REGEX.test(actorProfileId)) {
-      return NextResponse.json({ error: "شناسه مدیر نامعتبر است." }, { status: 403 });
+      return NextResponse.json(
+        { error: "شناسه مدیر نامعتبر است." },
+        { status: 403 }
+      );
     }
 
     const { data: actor } = await supabaseAdmin
@@ -146,14 +210,22 @@ export async function PATCH(req: NextRequest) {
       .maybeSingle();
 
     const role = String(actor?.role || "").toLowerCase();
-    if (!actor || actor.is_active === false || (role !== "admin" && role !== "manager")) {
+    if (
+      !actor ||
+      actor.is_active === false ||
+      (role !== "admin" && role !== "manager")
+    ) {
       return NextResponse.json(
         { error: "فقط مدیر آکادمی مجاز به بازگشایی جلسه است." },
         { status: 403 }
       );
     }
 
-    if (!UUID_REGEX.test(classId) || !Number.isInteger(sessionNumber) || sessionNumber <= 0) {
+    if (
+      !UUID_REGEX.test(classId) ||
+      !Number.isInteger(sessionNumber) ||
+      sessionNumber <= 0
+    ) {
       return NextResponse.json(
         { error: "شناسه کلاس یا شماره جلسه نامعتبر است." },
         { status: 400 }
