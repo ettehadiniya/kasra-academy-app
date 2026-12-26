@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { useAutoSave } from "@/hooks/useAutoSave";
 import AcademyCurriculumExamHub from "@/components/AcademyCurriculumExamHub";
 import {
   ArrowRight,
@@ -21,6 +22,8 @@ import {
   Plus,
   Loader2,
   Award,
+  Lock,
+  Unlock,
 } from "lucide-react";
 
 type ClassRow = {
@@ -117,6 +120,7 @@ export default function CoachPanelPage() {
   const [activeTab, setActiveTab] = useState<"session" | "eval" | "exams">("session");
   const [evalSubTab, setEvalSubTab] = useState<"technical" | "fitness" | "behavior">("technical");
   const [coachId, setCoachId] = useState<string | null>(null);
+  const [userRole, setUserRole] = useState<string>("");
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // داده‌های پایه
@@ -128,13 +132,16 @@ export default function CoachPanelPage() {
   const [curriculumItems, setCurriculumItems] = useState<CurriculumItem[]>([]);
   const [fitnessTests, setFitnessTests] = useState<FitnessTest[]>([]);
 
-  // استیت‌های جلسه
+  // استیت‌های جلسه و قفل
   const [sessionNumber, setSessionNumber] = useState<number>(1);
   const [sessionDate, setSessionDate] = useState<string>("");
   const [sessionLevelFilter, setSessionLevelFilter] = useState<number>(1);
   const [selectedCurriculumIds, setSelectedCurriculumIds] = useState<string[]>([]);
   const [coachNote, setCoachNote] = useState<string>("");
+  const [sessionLogLoaded, setSessionLogLoaded] = useState<boolean>(false);
   const [savingSession, setSavingSession] = useState<boolean>(false);
+  const [lockedSessions, setLockedSessions] = useState<number[]>([]);
+  const [unlockingSession, setUnlockingSession] = useState<boolean>(false);
 
   // تقویم رسمی جلسه از پنل مدیر + طرح‌درس ۲۴ جلسه‌ای مدیر
   const [officialSchedule, setOfficialSchedule] = useState<OfficialSessionSchedule | null>(null);
@@ -154,6 +161,12 @@ export default function CoachPanelPage() {
   const [fitValue, setFitValue] = useState<string>("");
   const [savingFit, setSavingFit] = useState<boolean>(false);
   const [savingBehaviorTag, setSavingBehaviorTag] = useState<string | null>(null);
+
+  const isAdmin = userRole === "admin" || userRole === "manager";
+  const isCurrentLocked = useMemo(
+    () => lockedSessions.includes(sessionNumber),
+    [lockedSessions, sessionNumber]
+  );
 
   const selectedClass = useMemo(
     () => classes.find((c) => c.id === selectedClassId) ?? null,
@@ -198,6 +211,8 @@ export default function CoachPanelPage() {
     setFitValue("");
     setSelectedCurriculumIds([]);
     setCoachNote("");
+    setSessionLogLoaded(false);
+    setLockedSessions([]);
     setOfficialSchedule(null);
     setManagerPlan(null);
     setActiveTab("session");
@@ -223,6 +238,7 @@ export default function CoachPanelPage() {
       if (rawUser) {
         parsedUser = JSON.parse(rawUser);
         if (parsedUser?.id) setCoachId(parsedUser.id);
+        if (parsedUser?.role) setUserRole(String(parsedUser.role).toLowerCase());
       }
     } catch {
       parsedUser = null;
@@ -315,6 +331,33 @@ export default function CoachPanelPage() {
     };
   }, []);
 
+  // بارگذاری وضعیت قفل جلسات کلاس انتخاب‌شده
+  useEffect(() => {
+    if (!selectedClassId) {
+      setLockedSessions([]);
+      return;
+    }
+    let cancelled = false;
+    async function loadLocks() {
+      try {
+        const res = await fetch(
+          `/api/coach/sessions/close?classId=${encodeURIComponent(selectedClassId)}`,
+          { cache: "no-store" }
+        );
+        const data = await res.json().catch(() => null);
+        if (!cancelled && res.ok && Array.isArray(data?.lockedSessions)) {
+          setLockedSessions(data.lockedSessions as number[]);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    void loadLocks();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedClassId]);
+
   // بارگذاری فقط بازیکنان فعال کلاس انتخاب‌شده برای تب ارزیابی
   useEffect(() => {
     if (!selectedClassId) return;
@@ -366,12 +409,16 @@ export default function CoachPanelPage() {
   // بارگذاری یادداشت و سرفصل‌های تدریس‌شده قبلی از طریق API سرور
   useEffect(() => {
     const actorId = coachId;
-    if (!selectedClassId || !sessionNumber || !actorId) return;
+    if (!selectedClassId || !sessionNumber || !actorId) {
+      setSessionLogLoaded(false);
+      return;
+    }
 
     let cancelled = false;
     const controller = new AbortController();
 
     async function loadSessionLog() {
+      setSessionLogLoaded(false);
       setSelectedCurriculumIds([]);
       setCoachNote("");
 
@@ -404,6 +451,7 @@ export default function CoachPanelPage() {
         setSelectedCurriculumIds(
           Array.isArray(log?.curriculum_item_ids) ? log.curriculum_item_ids : []
         );
+        setSessionLogLoaded(true);
       } catch (err: unknown) {
         if (cancelled || controller.signal.aborted) return;
         const msg =
@@ -518,19 +566,15 @@ export default function CoachPanelPage() {
   }, [selectedClassCode, sessionNumber]);
 
   function toggleCurriculumItem(id: string) {
+    if (isCurrentLocked) return;
     setSelectedCurriculumIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
   }
 
-  async function handleSaveSessionLog() {
-    if (!selectedClassId) return;
-    if (!coachId) {
-      return showToast("error", "شناسه مربی یافت نشد. لطفاً یک‌بار خارج شده و دوباره وارد شوید.");
-    }
-
-    setSavingSession(true);
-    try {
+  const persistSessionLog = useCallback(
+    async (payload: { coachNote: string; curriculumIds: string[] }) => {
+      if (!selectedClassId || !coachId) return;
       const res = await fetch("/api/coach/session-records", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -540,16 +584,47 @@ export default function CoachPanelPage() {
           class_id: selectedClassId,
           session_number: sessionNumber,
           session_date: sessionDate || null,
-          coach_note: coachNote.trim() || null,
-          curriculum_item_ids: selectedCurriculumIds,
+          coach_note: payload.coachNote.trim() || null,
+          curriculum_item_ids: payload.curriculumIds,
         }),
       });
-
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data?.error || `خطا در ثبت اطلاعات جلسه (کد ${res.status})`);
       }
+    },
+    [selectedClassId, coachId, sessionNumber, sessionDate]
+  );
 
+  // ذخیره خودکار محتوای جلسه هر ۱ دقیقه (فقط در صورت باز بودن جلسه و بارگذاری کامل)
+  const autoSavePayload = useMemo(
+    () => ({ coachNote, curriculumIds: selectedCurriculumIds }),
+    [coachNote, selectedCurriculumIds]
+  );
+
+  const { status: autoSaveStatus, lastSavedAt } = useAutoSave({
+    data: autoSavePayload,
+    storageKey: `autosave_session_${selectedClassId}_${sessionNumber}`,
+    enabled: Boolean(
+      selectedClassId &&
+        coachId &&
+        sessionLogLoaded &&
+        !isCurrentLocked &&
+        activeTab === "session"
+    ),
+    intervalMs: 60_000,
+    onSave: persistSessionLog,
+  });
+
+  async function handleSaveSessionLog() {
+    if (!selectedClassId || isCurrentLocked) return;
+    if (!coachId) {
+      return showToast("error", "شناسه مربی یافت نشد. لطفاً یک‌بار خارج شده و دوباره وارد شوید.");
+    }
+
+    setSavingSession(true);
+    try {
+      await persistSessionLog({ coachNote, curriculumIds: selectedCurriculumIds });
       showToast(
         "success",
         `محتوای جلسه ${sessionNumber.toLocaleString("fa-IR")} با موفقیت ذخیره شد.`
@@ -559,6 +634,44 @@ export default function CoachPanelPage() {
       showToast("error", msg);
     } finally {
       setSavingSession(false);
+    }
+  }
+
+  async function handleAdminUnlockSession() {
+    if (!isAdmin || !coachId || !selectedClassId || unlockingSession) return;
+    const ok = window.confirm(
+      `آیا قفل جلسه ${sessionNumber.toLocaleString("fa-IR")} برای ویرایش مجدد باز شود؟`
+    );
+    if (!ok) return;
+
+    setUnlockingSession(true);
+    try {
+      const res = await fetch("/api/coach/sessions/close", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId: coachId,
+          classId: selectedClassId,
+          sessionNumber,
+          isLocked: false,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "خطا در بازگشایی قفل جلسه.");
+      }
+      setLockedSessions((prev) => prev.filter((n) => n !== sessionNumber));
+      showToast(
+        "success",
+        `قفل جلسه ${sessionNumber.toLocaleString("fa-IR")} باز شد و اکنون قابل ویرایش است.`
+      );
+    } catch (err: unknown) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "خطا در بازگشایی قفل جلسه."
+      );
+    } finally {
+      setUnlockingSession(false);
     }
   }
 
@@ -798,12 +911,18 @@ export default function CoachPanelPage() {
                       <span className="text-slate-300">• بررسی تاریخ...</span>
                     ) : officialSchedule ? (
                       <span className="text-emerald-300 inline-flex items-center gap-1">
-                        • <CalendarDays className="h-3 w-3" />
+                        <CalendarDays className="h-3 w-3" />
                         {officialSchedule.session_date_jalali}
                       </span>
                     ) : sessionDate ? (
                       <span className="text-emerald-300">• {sessionDate}</span>
                     ) : null}
+                    {isCurrentLocked && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/25 border border-rose-300/40 px-2 py-0.5 text-[10px] text-rose-200">
+                        <Lock className="h-3 w-3" />
+                        قفل‌شده
+                      </span>
+                    )}
                   </div>
                   <h2 className="text-base sm:text-lg font-black truncate mt-0.5">
                     {selectedClass.title}
@@ -840,7 +959,8 @@ export default function CoachPanelPage() {
                 >
                   {Array.from({ length: 24 }, (_, idx) => idx + 1).map((num) => (
                     <option key={num} value={num}>
-                      جلسه {num.toLocaleString("fa-IR")} از ۲۴
+                      جلسه {num.toLocaleString("fa-IR")} از ۲۴{" "}
+                      {lockedSessions.includes(num) ? "🔒" : ""}
                     </option>
                   ))}
                 </select>
@@ -855,6 +975,26 @@ export default function CoachPanelPage() {
                   <Plus className="h-5 w-5" />
                 </button>
               </div>
+
+              {isCurrentLocked && isAdmin && (
+                <button
+                  type="button"
+                  disabled={unlockingSession}
+                  onClick={() => void handleAdminUnlockSession()}
+                  className="min-h-[44px] w-full rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black inline-flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+                >
+                  {unlockingSession ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Unlock className="h-4 w-4" />
+                  )}
+                  <span>
+                    {unlockingSession
+                      ? "در حال بازگشایی قفل..."
+                      : `بازگشایی قفل جلسه ${sessionNumber.toLocaleString("fa-IR")} برای ویرایش (مدیر)`}
+                  </span>
+                </button>
+              )}
             </section>
 
             {/* ۳ تب اصلی (بدون فرم حضورغیاب تکراری) */}
@@ -995,8 +1135,9 @@ export default function CoachPanelPage() {
                     </h3>
                     <select
                       value={sessionLevelFilter}
+                      disabled={isCurrentLocked}
                       onChange={(e) => setSessionLevelFilter(Number(e.target.value))}
-                      className="min-h-[40px] rounded-xl border border-slate-200 px-3 text-xs font-bold bg-slate-50"
+                      className="min-h-[40px] rounded-xl border border-slate-200 px-3 text-xs font-bold bg-slate-50 disabled:opacity-60"
                     >
                       <option value={1}>سطح ۱</option>
                       <option value={2}>سطح ۲</option>
@@ -1018,8 +1159,9 @@ export default function CoachPanelPage() {
                           <button
                             key={item.id}
                             type="button"
+                            disabled={isCurrentLocked}
                             onClick={() => toggleCurriculumItem(item.id)}
-                            className={`min-h-[48px] rounded-xl px-3.5 py-2 text-xs sm:text-sm font-bold border transition active:scale-[0.98] ${
+                            className={`min-h-[48px] rounded-xl px-3.5 py-2 text-xs sm:text-sm font-bold border transition active:scale-[0.98] disabled:opacity-60 ${
                               active
                                 ? "bg-slate-900 text-amber-300 border-slate-900 shadow-sm"
                                 : "bg-slate-50 text-slate-700 border-slate-200 hover:border-rose-300"
@@ -1035,25 +1177,40 @@ export default function CoachPanelPage() {
 
                   <input
                     type="text"
+                    disabled={isCurrentLocked}
                     placeholder="یادداشت کوتاه درباره جلسه امروز (اختیاری)..."
                     value={coachNote}
                     onChange={(e) => setCoachNote(e.target.value)}
-                    className="min-h-[48px] w-full rounded-xl border border-slate-300 px-3.5 text-sm outline-none focus:border-rose-800"
+                    className="min-h-[48px] w-full rounded-xl border border-slate-300 px-3.5 text-sm outline-none focus:border-rose-800 disabled:bg-slate-100 disabled:opacity-70"
                   />
 
                   <button
                     type="button"
-                    disabled={savingSession || !selectedClassId}
+                    disabled={savingSession || !selectedClassId || isCurrentLocked}
                     onClick={handleSaveSessionLog}
                     className="min-h-[54px] w-full rounded-xl bg-rose-900 hover:bg-rose-800 text-sm font-black text-white transition disabled:opacity-60 inline-flex items-center justify-center gap-2"
                   >
                     {savingSession && <Loader2 className="h-4 w-4 animate-spin" />}
                     <span>
-                      {savingSession
+                      {isCurrentLocked
+                        ? `جلسه ${sessionNumber.toLocaleString("fa-IR")} قفل‌شده است`
+                        : savingSession
                         ? "در حال ذخیره..."
                         : `ذخیره محتوای جلسه ${sessionNumber.toLocaleString("fa-IR")}`}
                     </span>
                   </button>
+
+                  {!isCurrentLocked && (
+                    <div className="text-center text-[11px] font-bold text-slate-500">
+                      {autoSaveStatus === "saving"
+                        ? "در حال ذخیره خودکار..."
+                        : autoSaveStatus === "saved" && lastSavedAt
+                        ? `آخرین ذخیره خودکار: ${lastSavedAt}`
+                        : autoSaveStatus === "error"
+                        ? "خطا در ذخیره خودکار (پیش‌نویس در مرورگر حفظ شد)"
+                        : "ذخیره خودکار هر ۱ دقیقه فعال است"}
+                    </div>
+                  )}
                 </section>
               </div>
             )}
