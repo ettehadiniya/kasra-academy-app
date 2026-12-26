@@ -16,7 +16,7 @@ function getServiceClient() {
   });
 }
 
-// خواندن لیست جلسات قفل‌شده یک کلاس
+// خواندن لیست جلسات قفل‌شده (برای یک کلاس خاص در پنل مربی یا همه کلاس‌ها در پنل مدیر)
 export async function GET(req: NextRequest) {
   try {
     const supabaseAdmin = getServiceClient();
@@ -33,21 +33,25 @@ export async function GET(req: NextRequest) {
         ""
     ).trim();
 
-    if (!UUID_REGEX.test(classId)) {
-      return NextResponse.json(
-        { error: "شناسه کلاس نامعتبر است." },
-        { status: 400 }
-      );
-    }
-
-    const { data, error } = await supabaseAdmin
+    let query = supabaseAdmin
       .from("class_session_closures")
       .select(
         "id, class_id, session_number, is_locked, closed_by, closed_at, reopened_by, reopened_at, summary_note"
       )
-      .eq("class_id", classId)
       .eq("is_locked", true)
       .order("session_number", { ascending: true });
+
+    if (classId) {
+      if (!UUID_REGEX.test(classId)) {
+        return NextResponse.json(
+          { error: "شناسه کلاس نامعتبر است." },
+          { status: 400 }
+        );
+      }
+      query = query.eq("class_id", classId);
+    }
+
+    const { data, error } = await query;
 
     if (error) {
       return NextResponse.json(
@@ -61,8 +65,20 @@ export async function GET(req: NextRequest) {
       .map((r) => Number(r.session_number))
       .filter((n) => Number.isInteger(n) && n > 0);
 
+    // گروه‌بندی بر اساس class_id برای نمایش در بخش مدیریت کلاس‌های پنل مدیر
+    const lockedByClass: Record<string, number[]> = {};
+    for (const r of rows) {
+      const cid = String(r.class_id || "");
+      const sNum = Number(r.session_number);
+      if (!cid || !Number.isInteger(sNum) || sNum <= 0) continue;
+      if (!lockedByClass[cid]) lockedByClass[cid] = [];
+      if (!lockedByClass[cid].includes(sNum)) {
+        lockedByClass[cid].push(sNum);
+      }
+    }
+
     return NextResponse.json(
-      { ok: true, lockedSessions, closures: rows },
+      { ok: true, lockedSessions, lockedByClass, closures: rows },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (err: unknown) {
