@@ -2,7 +2,16 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Tag, Plus, CheckCircle2, AlertCircle, Percent, Search } from "lucide-react";
+import AdminEnrollmentTuitionModal from "@/components/AdminEnrollmentTuitionModal";
+import {
+  Tag,
+  Plus,
+  CheckCircle2,
+  AlertCircle,
+  Percent,
+  Search,
+  Calculator,
+} from "lucide-react";
 
 export interface AdminDiscountCodesManagerProps {
   actorProfileId?: string;
@@ -58,6 +67,10 @@ export default function AdminDiscountCodesManager({
   );
   const [directPercent, setDirectPercent] = useState("15");
   const [savingDirect, setSavingDirect] = useState(false);
+
+  // --- مودال ویرایش شهریه میان‌ترم ---
+  const [tuitionModalItem, setTuitionModalItem] =
+    useState<DirectDiscountItem | null>(null);
 
   const [feedback, setFeedback] = useState<{
     type: "ok" | "err";
@@ -181,7 +194,10 @@ export default function AdminDiscountCodesManager({
       return;
     }
     if (!actorId) {
-      setFeedback({ type: "err", text: "شناسه مدیر یافت نشد؛ دوباره وارد شوید." });
+      setFeedback({
+        type: "err",
+        text: "شناسه مدیر یافت نشد؛ دوباره وارد شوید.",
+      });
       return;
     }
 
@@ -237,7 +253,10 @@ export default function AdminDiscountCodesManager({
       return;
     }
     if (!actorId) {
-      setFeedback({ type: "err", text: "شناسه مدیر یافت نشد؛ دوباره وارد شوید." });
+      setFeedback({
+        type: "err",
+        text: "شناسه مدیر یافت نشد؛ دوباره وارد شوید.",
+      });
       return;
     }
 
@@ -294,7 +313,7 @@ export default function AdminDiscountCodesManager({
         <div className="flex items-center gap-2">
           <Tag className="h-4 w-4 text-rose-800" />
           <h3 className="text-sm font-black text-slate-900">
-            مدیریت تخفیف‌ها (مستقیم و کد تخفیف)
+            مدیریت تخفیف‌ها و شهریه میان‌ترم
           </h3>
         </div>
 
@@ -312,7 +331,7 @@ export default function AdminDiscountCodesManager({
             }`}
           >
             <Percent className="h-3.5 w-3.5" />
-            <span>تخفیف درصدی مستقیم</span>
+            <span>تخفیف مستقیم و شهریه</span>
           </button>
           <button
             type="button"
@@ -355,7 +374,7 @@ export default function AdminDiscountCodesManager({
           className="space-y-3 text-xs"
         >
           <p className="text-[11px] text-slate-500">
-            با ثبت درصد تخفیف برای اعضای منتخب، مبلغ قابل پرداخت در پنل والدین به‌صورت خودکار اصلاح شده و عبارت «با احتساب ... درصد تخفیف مدیریت» نمایش داده می‌شود. (برای حذف تخفیف، عدد ۰ وارد کنید.)
+            با ثبت درصد تخفیف برای اعضای منتخب، مبلغ قابل پرداخت در پنل والدین به‌صورت خودکار اصلاح می‌شود (برای حذف تخفیف عدد ۰ وارد کنید). همچنین برای ورزشکارانی که وسط ترم اضافه شده‌اند می‌توانید با دکمه «ویرایش شهریه» مبلغ پایه را اصلاح کنید.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -391,11 +410,13 @@ export default function AdminDiscountCodesManager({
                 {selectedEnrollmentIds.length.toLocaleString("fa-IR")} نفر)
               </span>
               {loadingDirect && (
-                <span className="text-[11px] text-slate-400">در حال بارگذاری...</span>
+                <span className="text-[11px] text-slate-400">
+                  در حال بارگذاری...
+                </span>
               )}
             </div>
 
-            <div className="max-h-56 overflow-y-auto space-y-1.5">
+            <div className="max-h-64 overflow-y-auto space-y-1.5">
               {filteredDirectItems.map((item) => {
                 const checked = selectedEnrollmentIds.includes(
                   item.enrollment_id
@@ -405,15 +426,15 @@ export default function AdminDiscountCodesManager({
                   item.tuition_amount - item.discount_amount - item.paid_amount
                 );
                 return (
-                  <label
+                  <div
                     key={item.enrollment_id}
-                    className={`flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-2 ${
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-2 ${
                       checked
                         ? "bg-rose-50 border-rose-300 text-rose-950 font-bold"
                         : "bg-white border-slate-200 text-slate-700"
                     }`}
                   >
-                    <div className="flex items-center gap-2 min-w-0">
+                    <label className="flex cursor-pointer items-center gap-2 min-w-0 flex-1">
                       <input
                         type="checkbox"
                         checked={checked}
@@ -422,18 +443,33 @@ export default function AdminDiscountCodesManager({
                       <span className="truncate">{item.full_name}</span>
                       {item.admin_discount_percent > 0 && (
                         <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-black shrink-0">
-                          {item.admin_discount_percent.toLocaleString("fa-IR")}٪ تخفیف فعال
+                          {item.admin_discount_percent.toLocaleString("fa-IR")}٪
+                          تخفیف فعال
                         </span>
                       )}
+                    </label>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="text-[11px] text-slate-500">
+                        شهریه: {item.tuition_amount.toLocaleString("fa-IR")} |
+                        مانده:{" "}
+                        <strong className="text-slate-900">
+                          {payable.toLocaleString("fa-IR")}
+                        </strong>{" "}
+                        تومان
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setTuitionModalItem(item)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 px-2.5 py-1 text-[11px] font-black transition shrink-0"
+                        title="تغییر مبلغ شهریه برای ورود میان‌ترم"
+                      >
+                        <Calculator className="h-3.5 w-3.5" />
+                        <span>ویرایش شهریه</span>
+                      </button>
                     </div>
-                    <div className="text-[11px] text-slate-500">
-                      شهریه: {item.tuition_amount.toLocaleString("fa-IR")} | مانده:{" "}
-                      <strong className="text-slate-900">
-                        {payable.toLocaleString("fa-IR")}
-                      </strong>{" "}
-                      تومان
-                    </div>
-                  </label>
+                  </div>
                 );
               })}
               {!loadingDirect && filteredDirectItems.length === 0 && (
@@ -497,7 +533,8 @@ export default function AdminDiscountCodesManager({
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
               <div className="font-bold text-slate-700">
                 انتخاب اعضای مجاز (
-                {selectedAthleteIds.length.toLocaleString("fa-IR")} نفر انتخاب‌شده)
+                {selectedAthleteIds.length.toLocaleString("fa-IR")} نفر
+                انتخاب‌شده)
               </div>
               <div className="max-h-40 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                 {athletes.map((a) => {
@@ -568,6 +605,26 @@ export default function AdminDiscountCodesManager({
             </div>
           )}
         </>
+      )}
+
+      {tuitionModalItem && (
+        <AdminEnrollmentTuitionModal
+          isOpen={true}
+          onClose={() => setTuitionModalItem(null)}
+          actorProfileId={actorId}
+          enrollmentId={tuitionModalItem.enrollment_id}
+          athleteName={tuitionModalItem.full_name}
+          baseTermTuition={tuitionModalItem.tuition_amount}
+          initialTuition={tuitionModalItem.tuition_amount}
+          initialDiscount={tuitionModalItem.discount_amount}
+          onSaved={() => {
+            setFeedback({
+              type: "ok",
+              text: `مبلغ شهریه ${tuitionModalItem.full_name} با موفقیت به‌روزرسانی شد.`,
+            });
+            void loadDirectData();
+          }}
+        />
       )}
     </section>
   );
