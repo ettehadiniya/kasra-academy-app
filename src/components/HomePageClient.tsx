@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { resolveMediaUrl } from "@/lib/media";
+import HallOfStarsBoard from "@/components/HallOfStarsBoard";
 import AboutAndFaqSection from "@/components/AboutAndFaqSection";
 import QuickOrderBox from "@/components/QuickOrderBox";
 import {
@@ -21,7 +22,6 @@ import {
   Sparkles,
   CheckCircle2,
   X,
-  Award,
   Megaphone,
   Lock,
   ExternalLink,
@@ -172,7 +172,6 @@ type ModalType =
   | null
   | "register"
   | "classes"
-  | "stars"
   | "podcast"
   | "contact"
   | "verify";
@@ -298,7 +297,6 @@ export default function HomePageClient({
     initialData.activeTermTitle
   );
   const [coaches, setCoaches] = useState<CoachItem[]>(initialData.coaches);
-  const [topXp, setTopXp] = useState<TopXpAthlete[]>(initialData.topXp);
   const [podcasts, setPodcasts] = useState<PublicPodcast[]>(
     initialData.podcasts
   );
@@ -351,7 +349,6 @@ export default function HomePageClient({
           coRes,
           acadRes,
           siteRes,
-          xpRes,
           podRes,
           resRes,
           prodRes,
@@ -375,10 +372,6 @@ export default function HomePageClient({
             .order("sort_order", { ascending: true }),
           supabase.from("academy_settings").select("*").eq("id", 1).maybeSingle(),
           supabase.from("site_settings").select("*").eq("id", 1).maybeSingle(),
-          supabase
-            .from("top_xp_athletes_view")
-            .select("athlete_id, full_name, avatar_url, total_xp")
-            .limit(10),
           supabase
             .from("educational_podcasts")
             .select(
@@ -528,9 +521,6 @@ export default function HomePageClient({
           }
         }
 
-        if (!xpRes.error && Array.isArray(xpRes.data)) {
-          setTopXp(xpRes.data as TopXpAthlete[]);
-        }
         if (!podRes.error && Array.isArray(podRes.data)) {
           setPodcasts(podRes.data as PublicPodcast[]);
         }
@@ -661,7 +651,18 @@ export default function HomePageClient({
     setSelectedVariant(product.variants[0] || "");
   }
 
+  function scrollToStars() {
+    const el = document.getElementById("stars");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
   function handleCtaTrigger(action: "register" | "classes" | "stars") {
+    if (action === "stars") {
+      scrollToStars();
+      return;
+    }
     if (action === "register") {
       if (!settings.registration_open) {
         setActiveModal("contact");
@@ -1022,7 +1023,7 @@ export default function HomePageClient({
 
             <button
               type="button"
-              onClick={() => setActiveModal("stars")}
+              onClick={scrollToStars}
               className="group rounded-2xl bg-white p-4 text-right border border-slate-200 hover:border-amber-500 shadow-sm hover:shadow transition space-y-2"
             >
               <div className="h-10 w-10 rounded-xl bg-amber-50 text-amber-600 group-hover:bg-amber-500 group-hover:text-white flex items-center justify-center transition">
@@ -1085,6 +1086,11 @@ export default function HomePageClient({
               </div>
             </button>
           </div>
+        </section>
+
+        {/* تالار ستارگان NBA (۱۲ نفر برتر کل + ۳ نفر برتر هر کلاس) */}
+        <section id="stars" className="scroll-mt-20">
+          <HallOfStarsBoard />
         </section>
 
         {/* بنرهای تبلیغاتی ویژه (جایگاه featured) */}
@@ -1720,7 +1726,6 @@ export default function HomePageClient({
                   `ثبت‌نام ${activeTermTitle} و تعیین سطح`}
                 {activeModal === "classes" &&
                   `برنامه کلاس‌ها و ظرفیت ${activeTermTitle}`}
-                {activeModal === "stars" && "تالار ستارگان و برترین‌های XP"}
                 {activeModal === "podcast" && "پادکست‌ها و منابع آموزشی عمومی"}
                 {activeModal === "verify" && "استعلام اعتبار کارت عضویت دیجیتال"}
                 {activeModal === "contact" && "ارتباط مستقیم با مدیریت آکادمی"}
@@ -1862,70 +1867,6 @@ export default function HomePageClient({
                       </div>
                     );
                   })
-                )}
-              </div>
-            )}
-
-            {activeModal === "stars" && (
-              <div className="space-y-3 text-xs text-slate-700">
-                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 flex items-center gap-2 font-bold text-amber-950">
-                  <Award className="h-5 w-5 text-amber-600 shrink-0" />
-                  <span>
-                    رتبه‌بندی زنده بر اساس حضور منظم و تمرین‌های خانگی تأییدشده
-                  </span>
-                </div>
-
-                {topXp.length === 0 ? (
-                  <p className="text-center text-[11px] text-slate-500 py-4">
-                    با ثبت اولین حضورغیاب و تمرین خانگی، جدول برترین‌های XP
-                    اینجا به‌روز می‌شود.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {topXp.map((ath, index) => {
-                      const xpAvatar = resolveMediaUrl(ath.avatar_url);
-                      return (
-                        <div
-                          key={ath.athlete_id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <span
-                              className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-black ${
-                                index === 0
-                                  ? "bg-amber-400 text-slate-950"
-                                  : index === 1
-                                  ? "bg-slate-300 text-slate-900"
-                                  : index === 2
-                                  ? "bg-amber-700 text-white"
-                                  : "bg-slate-200 text-slate-700"
-                              }`}
-                            >
-                              {index + 1}
-                            </span>
-                            {xpAvatar ? (
-                              <img
-                                src={xpAvatar}
-                                alt={ath.full_name}
-                                loading="lazy"
-                                onError={(e) => {
-                                  e.currentTarget.style.display = "none";
-                                }}
-                                className="h-8 w-8 rounded-full object-cover border border-slate-200"
-                              />
-                            ) : null}
-                            <span className="font-black text-slate-900">
-                              {ath.full_name}
-                            </span>
-                          </div>
-                          <span className="rounded-lg bg-slate-900 text-amber-300 px-2.5 py-1 text-[11px] font-black">
-                            {Number(ath.total_xp || 0).toLocaleString("fa-IR")}{" "}
-                            XP
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
                 )}
               </div>
             )}
