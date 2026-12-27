@@ -148,18 +148,27 @@ export async function GET(req: NextRequest) {
 
     const classIds = classes.map((c) => c.id);
     const sessionsByClass = new Map<string, Set<string>>();
+    // کلید: `${class_id}:${coach_id}` -> مجموعه session_key هایی که مربی غایب بوده
+    const absencesByClassCoach = new Map<string, Set<string>>();
 
     if (classIds.length > 0) {
-      const { data: attRows, error: attErr } = await supabaseAdmin
-        .from("attendance")
-        .select("class_id, session_date, session_number")
-        .in("class_id", classIds);
+      const [attRes, coachAbsRes] = await Promise.all([
+        supabaseAdmin
+          .from("attendance")
+          .select("class_id, session_date, session_number")
+          .in("class_id", classIds),
+        supabaseAdmin
+          .from("coach_session_attendance")
+          .select("class_id, coach_id, session_key")
+          .in("class_id", classIds)
+          .eq("status", "absent"),
+      ]);
 
-      if (attErr) {
-        return NextResponse.json({ error: attErr.message }, { status: 500 });
+      if (attRes.error) {
+        return NextResponse.json({ error: attRes.error.message }, { status: 500 });
       }
 
-      for (const row of (attRows ?? []) as {
+      for (const row of (attRes.data ?? []) as {
         class_id: string | null;
         session_date: string | null;
         session_number: number | null;
@@ -174,6 +183,21 @@ export async function GET(req: NextRequest) {
           sessionsByClass.set(row.class_id, new Set());
         }
         sessionsByClass.get(row.class_id)!.add(sessionKey);
+      }
+
+      if (!coachAbsRes.error && Array.isArray(coachAbsRes.data)) {
+        for (const abs of coachAbsRes.data as {
+          class_id: string;
+          coach_id: string;
+          session_key: string;
+        }[]) {
+          if (!abs.class_id || !abs.coach_id || !abs.session_key) continue;
+          const mapKey = `${abs.class_id}:${abs.coach_id}`;
+          if (!absencesByClassCoach.has(mapKey)) {
+            absencesByClassCoach.set(mapKey, new Set());
+          }
+          absencesByClassCoach.get(mapKey)!.add(abs.session_key);
+        }
       }
     }
 
@@ -196,7 +220,9 @@ export async function GET(req: NextRequest) {
     const activeCoachIdsWithClasses = new Set<string>();
     for (const cls of classes) {
       if (cls.coach_id) activeCoachIdsWithClasses.add(cls.coach_id);
-      if (cls.assistant_coach_id) activeCoachIdsWithClasses.add(cls.assistant_coach_id);
+      if (cls.assistant_coach_id) {
+        activeCoachIdsWithClasses.add(cls.assistant_coach_id);
+      }
     }
 
     const rows = ((profilesRes.data ?? []) as {
@@ -224,31 +250,52 @@ export async function GET(req: NextRequest) {
 
         let primarySessions = 0;
         let assistantSessions = 0;
+        let absentSessions = 0;
         const classBreakdown: {
           class_code: string;
           title: string;
           role: "primary" | "assistant";
           sessions: number;
+          absent_sessions: number;
         }[] = [];
 
         for (const cls of classes) {
-          const heldCount = sessionsByClass.get(cls.id)?.size ?? 0;
-          if (cls.coach_id === coach.id) {
-            primarySessions += heldCount;
-            classBreakdown.push({
-              class_code: cls.class_code,
-              title: cls.title,
-              role: "primary",
-              sessions: heldCount,
-            });
-          } else if (cls.assistant_coach_id === coach.id) {
-            assistantSessions += heldCount;
-            classBreakdown.push({
-              class_code: cls.class_code,
-              title: cls.title,
-              role: "assistant",
-              sessions: heldCount,
-            });
+          const heldSet = sessionsByClass.get(cls.id) ?? new Set<string>();
+          const heldCount = heldSet.size;
+
+          if (cls.coach_id === coach.id || cls.assistant_coach_id === coach.id) {
+            const absSet =
+              absencesByClassCoach.get(`${cls.id}:${coach.id}`) ??
+              new Set<string>();
+
+            // فقط غیبت‌هایی که مربوط به جلسات برگزارشده هستند کسر می‌شوند
+            let classAbsentCount = 0;
+            for (const key of absSet) {
+              if (heldSet.has(key)) classAbsentCount++;
+            }
+
+            const payableCount = Math.max(0, heldCount - classAbsentCount);
+            absentSessions += classAbsentCount;
+
+            if (cls.coach_id === coach.id) {
+              primarySessions += payableCount;
+              classBreakdown.push({
+                class_code: cls.class_code,
+                title: cls.title,
+                role: "primary",
+                sessions: payableCount,
+                absent_sessions: classAbsentCount,
+              });
+            } else {
+              assistantSessions += payableCount;
+              classBreakdown.push({
+                class_code: cls.class_code,
+                title: cls.title,
+                role: "assistant",
+                sessions: payableCount,
+                absent_sessions: classAbsentCount,
+              });
+            }
           }
         }
 
@@ -269,6 +316,7 @@ export async function GET(req: NextRequest) {
           monthly_fixed_allowance: fixedAllowance,
           primary_sessions: primarySessions,
           assistant_sessions: assistantSessions,
+          absent_sessions: absentSessions,
           primary_pay: primaryPay,
           assistant_pay: assistantPay,
           total_pay: totalPay,
