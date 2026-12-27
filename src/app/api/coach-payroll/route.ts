@@ -114,7 +114,7 @@ export async function GET(req: NextRequest) {
     );
     const assistantRatio = Math.max(
       0,
-      Math.min(1, Number(sp.get("assistantRatio") ?? 0.5) || 0.5)
+      Math.min(1, Number(sp.get("assistantRatio") ?? 1) || 1)
     );
 
     const [profilesRes, coachProfRes, classesRes] = await Promise.all([
