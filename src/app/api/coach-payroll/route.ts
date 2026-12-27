@@ -19,15 +19,17 @@ function getServiceClient() {
 
 type ServiceClient = NonNullable<ReturnType<typeof getServiceClient>>;
 
-async function authorizeAdmin(
+async function authorizePayrollViewer(
   supabaseAdmin: ServiceClient,
   actorProfileId: string
-): Promise<NextResponse | null> {
+): Promise<{ isAdmin: boolean } | { error: NextResponse }> {
   if (!UUID_REGEX.test(actorProfileId)) {
-    return NextResponse.json(
-      { error: "شناسه مدیر نامعتبر است." },
-      { status: 401 }
-    );
+    return {
+      error: NextResponse.json(
+        { error: "شناسه کاربری نامعتبر است." },
+        { status: 401 }
+      ),
+    };
   }
 
   const { data: profile, error } = await supabaseAdmin
@@ -37,16 +39,42 @@ async function authorizeAdmin(
     .maybeSingle();
 
   if (error || !profile || profile.is_active === false) {
-    return NextResponse.json({ error: "دسترسی غیرمجاز است." }, { status: 403 });
+    return {
+      error: NextResponse.json(
+        { error: "دسترسی غیرمجاز است." },
+        { status: 403 }
+      ),
+    };
   }
 
-  if (profile.role !== "admin" && profile.role !== "manager") {
+  const role = String(profile.role || "").toLowerCase();
+  if (role === "admin" || role === "manager") {
+    return { isAdmin: true };
+  }
+  if (role === "coach" || role === "instructor") {
+    return { isAdmin: false };
+  }
+
+  return {
+    error: NextResponse.json(
+      { error: "مشاهده حق‌الزحمه فقط برای مدیر و مربیان مجاز است." },
+      { status: 403 }
+    ),
+  };
+}
+
+async function authorizeAdmin(
+  supabaseAdmin: ServiceClient,
+  actorProfileId: string
+): Promise<NextResponse | null> {
+  const auth = await authorizePayrollViewer(supabaseAdmin, actorProfileId);
+  if ("error" in auth) return auth.error;
+  if (!auth.isAdmin) {
     return NextResponse.json(
-      { error: "مشاهده و محاسبه حق‌الزحمه فقط برای مدیر مجاز است." },
+      { error: "ویرایش نرخ حق‌الزحمه فقط برای مدیر مجاز است." },
       { status: 403 }
     );
   }
-
   return null;
 }
 
@@ -77,8 +105,8 @@ export async function GET(req: NextRequest) {
 
     const sp = req.nextUrl.searchParams;
     const actorProfileId = String(sp.get("actorProfileId") ?? "").trim();
-    const authErr = await authorizeAdmin(supabaseAdmin, actorProfileId);
-    if (authErr) return authErr;
+    const auth = await authorizePayrollViewer(supabaseAdmin, actorProfileId);
+    if ("error" in auth) return auth.error;
 
     const termId = await resolveTermId(
       supabaseAdmin,
@@ -93,7 +121,7 @@ export async function GET(req: NextRequest) {
       supabaseAdmin
         .from("profiles")
         .select("id, full_name, phone, role, is_active")
-        .in("role", ["coach", "instructor", "admin"])
+        .in("role", ["coach", "instructor", "admin", "manager"])
         .eq("is_active", true)
         .order("full_name", { ascending: true }),
       supabaseAdmin
@@ -177,13 +205,17 @@ export async function GET(req: NextRequest) {
       phone: string;
       role: string;
     }[])
-      .filter(
-        (p) =>
+      .filter((p) => {
+        if (!auth.isAdmin) {
+          return p.id === actorProfileId;
+        }
+        return (
           p.role === "coach" ||
           p.role === "instructor" ||
           coachRateMap.has(p.id) ||
           activeCoachIdsWithClasses.has(p.id)
-      )
+        );
+      })
       .map((coach) => {
         const rates = coachRateMap.get(coach.id) || {
           base_salary_per_session: 0,
