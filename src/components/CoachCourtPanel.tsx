@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { supabase } from "@/lib/supabase";
 import { resolveMediaUrl } from "@/lib/media";
 import {
   ChevronLeft,
@@ -16,6 +17,7 @@ import {
   BookOpen,
   BarChart3,
   UserCheck,
+  UserX,
   User,
   CalendarDays,
   Lock,
@@ -159,11 +161,26 @@ export default function CoachCourtPanel({
   const [closingSession, setClosingSession] = useState(false);
   const [closeWarnings, setCloseWarnings] = useState<string[]>([]);
 
+  // حضور و غیاب کمک‌مربی
+  const [assistantCoach, setAssistantCoach] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [assistantStatus, setAssistantStatus] = useState<"present" | "absent">(
+    "present"
+  );
+  const [savingAssistantAtt, setSavingAssistantAtt] = useState(false);
+
   const contextKeyRef = useRef<string>("");
 
   const isCurrentLocked = useMemo(
     () => lockedSessions.includes(sessionNumber),
     [lockedSessions, sessionNumber]
+  );
+
+  const sessionKey = useMemo(
+    () => (sessionDate ? sessionDate.slice(0, 10) : `num:${sessionNumber}`),
+    [sessionDate, sessionNumber]
   );
 
   useEffect(() => {
@@ -193,6 +210,133 @@ export default function CoachCourtPanel({
       }
     };
   }, [selectedClassId, sessionNumber, recordedBy]);
+
+  // بررسی اینکه آیا کاربر فعلی سرمربی این کلاس است و کلاس کمک‌مربی دارد یا خیر
+  useEffect(() => {
+    if (!selectedClassId || !recordedBy) {
+      setAssistantCoach(null);
+      setAssistantStatus("present");
+      return;
+    }
+
+    let cancelled = false;
+    async function loadClassAssistant() {
+      const { data: cls } = await supabase
+        .from("classes")
+        .select("coach_id, assistant_coach_id")
+        .eq("id", selectedClassId)
+        .maybeSingle();
+
+      if (cancelled) return;
+
+      if (
+        !cls?.assistant_coach_id ||
+        cls.coach_id !== recordedBy ||
+        cls.assistant_coach_id === cls.coach_id
+      ) {
+        setAssistantCoach(null);
+        return;
+      }
+
+      const { data: prof } = await supabase
+        .from("profiles")
+        .select("id, full_name")
+        .eq("id", cls.assistant_coach_id)
+        .maybeSingle();
+
+      if (!cancelled) {
+        setAssistantCoach({
+          id: cls.assistant_coach_id,
+          name: prof?.full_name || "کمک‌مربی کلاس",
+        });
+      }
+    }
+
+    void loadClassAssistant();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedClassId, recordedBy]);
+
+  // بارگذاری وضعیت حضور/غیبت کمک‌مربی برای جلسه و تاریخ فعلی
+  useEffect(() => {
+    if (!selectedClassId || !assistantCoach?.id || !sessionKey) {
+      setAssistantStatus("present");
+      return;
+    }
+
+    let cancelled = false;
+    async function loadAssistantAttendance() {
+      try {
+        const res = await fetch(
+          `/api/coach/coach-attendance?class_id=${encodeURIComponent(
+            selectedClassId
+          )}&session_key=${encodeURIComponent(sessionKey)}`,
+          { cache: "no-store" }
+        );
+        const data = await res.json().catch(() => null);
+        if (!cancelled && res.ok && Array.isArray(data?.records)) {
+          const found = (
+            data.records as { coach_id: string; status: "present" | "absent" }[]
+          ).find((r) => r.coach_id === assistantCoach?.id);
+          setAssistantStatus(found?.status === "absent" ? "absent" : "present");
+        } else if (!cancelled) {
+          setAssistantStatus("present");
+        }
+      } catch {
+        if (!cancelled) setAssistantStatus("present");
+      }
+    }
+
+    void loadAssistantAttendance();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedClassId, assistantCoach?.id, sessionKey]);
+
+  async function handleSetAssistantAttendance(status: "present" | "absent") {
+    if (
+      !selectedClassId ||
+      !recordedBy ||
+      !assistantCoach ||
+      savingAssistantAtt
+    ) {
+      return;
+    }
+
+    setSavingAssistantAtt(true);
+    setErrorMsg(null);
+    setInfoMsg(null);
+    try {
+      const res = await fetch("/api/coach/coach-attendance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId: recordedBy,
+          class_id: selectedClassId,
+          coach_id: assistantCoach.id,
+          session_key: sessionKey,
+          status,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "خطا در ثبت وضعیت حضور کمک‌مربی.");
+      }
+      setAssistantStatus(status);
+      setInfoMsg(
+        status === "absent"
+          ? `غیبت ${assistantCoach.name} برای این جلسه ثبت شد و از حق‌الزحمه کسر می‌گردد.`
+          : `حضور ${assistantCoach.name} در این جلسه ثبت شد.`
+      );
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "خطا در ثبت وضعیت حضور کمک‌مربی."
+      );
+    } finally {
+      setSavingAssistantAtt(false);
+    }
+  }
 
   useEffect(() => {
     const actorId = recordedBy;
@@ -912,6 +1056,58 @@ export default function CoachCourtPanel({
           </button>
         </div>
       </section>
+
+      {/* باکس حضور و غیاب کمک‌مربی (فقط برای سرمربی کلاس نمایش داده می‌شود) */}
+      {assistantCoach && (
+        <section className="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-slate-500">
+              وضعیت حضور کمک‌مربی در این جلسه
+            </div>
+            <div className="text-sm font-black text-slate-900 truncate mt-0.5">
+              {assistantCoach.name}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={savingAssistantAtt || isCurrentLocked}
+              onClick={() => void handleSetAssistantAttendance("present")}
+              className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-3.5 text-xs font-black border transition disabled:opacity-50 ${
+                assistantStatus === "present"
+                  ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                  : "bg-slate-50 text-slate-700 border-slate-200 hover:border-emerald-400"
+              }`}
+            >
+              {savingAssistantAtt && assistantStatus !== "present" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <UserCheck className="h-3.5 w-3.5" />
+              )}
+              <span>حاضر</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={savingAssistantAtt || isCurrentLocked}
+              onClick={() => void handleSetAssistantAttendance("absent")}
+              className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-3.5 text-xs font-black border transition disabled:opacity-50 ${
+                assistantStatus === "absent"
+                  ? "bg-rose-700 text-white border-rose-700 shadow-sm"
+                  : "bg-slate-50 text-slate-700 border-slate-200 hover:border-rose-400"
+              }`}
+            >
+              {savingAssistantAtt && assistantStatus !== "absent" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <UserX className="h-3.5 w-3.5" />
+              )}
+              <span>غایب</span>
+            </button>
+          </div>
+        </section>
+      )}
 
       {closeWarnings.length > 0 && !isCurrentLocked && (
         <div className="rounded-xl bg-amber-50 border border-amber-300 p-3.5 text-xs font-bold text-amber-950 flex flex-wrap items-center justify-between gap-2.5">
