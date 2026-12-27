@@ -41,7 +41,7 @@ function formatToman(n: number): string {
 
 export default function CoachPayrollPanel() {
   const [termId, setTermId] = useState<string>(FALLBACK_TERM_ID);
-  const [assistantRatio, setAssistantRatio] = useState<number>(0.5);
+  const [assistantRatio, setAssistantRatio] = useState<number>(1);
   const [rows, setRows] = useState<PayrollRow[]>([]);
   const [drafts, setDrafts] = useState<Record<string, RateDraft>>({});
   const [loading, setLoading] = useState<boolean>(true);
