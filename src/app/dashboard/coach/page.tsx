@@ -24,6 +24,8 @@ import {
   Award,
   Lock,
   Unlock,
+  UserCheck,
+  UserX,
 } from "lucide-react";
 
 type ClassRow = {
@@ -31,6 +33,8 @@ type ClassRow = {
   class_code: string;
   title: string;
   level_id: number | null;
+  coach_id: string | null;
+  assistant_coach_id: string | null;
   term_title?: string | null;
 };
 
@@ -58,6 +62,8 @@ type RawClassQueryRow = {
   class_code: string;
   title: string;
   level_id: number | null;
+  coach_id: string | null;
+  assistant_coach_id: string | null;
   terms?: { title?: string | null } | { title?: string | null }[] | null;
 };
 
@@ -126,13 +132,14 @@ export default function CoachPanelPage() {
   // داده‌های پایه
   const [loadingClasses, setLoadingClasses] = useState<boolean>(true);
   const [classes, setClasses] = useState<ClassRow[]>([]);
+  const [coachNameMap, setCoachNameMap] = useState<Record<string, string>>({});
   const [selectedClassId, setSelectedClassId] = useState<string>("");
   const [athletes, setAthletes] = useState<AthleteRow[]>([]);
   const [loadingAthletes, setLoadingAthletes] = useState<boolean>(false);
   const [curriculumItems, setCurriculumItems] = useState<CurriculumItem[]>([]);
   const [fitnessTests, setFitnessTests] = useState<FitnessTest[]>([]);
 
-  // استیت‌های جلسه و قفل
+  // استیت‌های جلسه، قفل و حضور/غیبت مربیان
   const [sessionNumber, setSessionNumber] = useState<number>(1);
   const [sessionDate, setSessionDate] = useState<string>("");
   const [sessionLevelFilter, setSessionLevelFilter] = useState<number>(1);
@@ -142,6 +149,11 @@ export default function CoachPanelPage() {
   const [savingSession, setSavingSession] = useState<boolean>(false);
   const [lockedSessions, setLockedSessions] = useState<number[]>([]);
   const [unlockingSession, setUnlockingSession] = useState<boolean>(false);
+
+  const [coachAttendanceMap, setCoachAttendanceMap] = useState<
+    Record<string, "present" | "absent">
+  >({});
+  const [savingCoachAttId, setSavingCoachAttId] = useState<string | null>(null);
 
   // تقویم رسمی جلسه از پنل مدیر + طرح‌درس ۲۴ جلسه‌ای مدیر
   const [officialSchedule, setOfficialSchedule] = useState<OfficialSessionSchedule | null>(null);
@@ -173,6 +185,43 @@ export default function CoachPanelPage() {
     [classes, selectedClassId]
   );
   const selectedClassCode = selectedClass?.class_code ?? "";
+
+  const sessionKey = useMemo(
+    () => (sessionDate ? sessionDate.slice(0, 10) : `num:${sessionNumber}`),
+    [sessionDate, sessionNumber]
+  );
+
+  const isHeadCoachOfSelectedClass = Boolean(
+    selectedClass?.coach_id && coachId && selectedClass.coach_id === coachId
+  );
+
+  // لیست مربیانی که کاربر فعلی مجاز به ثبت حضور/غیبت آن‌ها در این جلسه است
+  const trackableCoaches = useMemo(() => {
+    if (!selectedClass) return [];
+    const list: { id: string; name: string; roleLabel: string }[] = [];
+
+    if (isAdmin && selectedClass.coach_id) {
+      list.push({
+        id: selectedClass.coach_id,
+        name: coachNameMap[selectedClass.coach_id] || "سرمربی کلاس",
+        roleLabel: "سرمربی",
+      });
+    }
+
+    if (
+      (isAdmin || isHeadCoachOfSelectedClass) &&
+      selectedClass.assistant_coach_id &&
+      selectedClass.assistant_coach_id !== selectedClass.coach_id
+    ) {
+      list.push({
+        id: selectedClass.assistant_coach_id,
+        name: coachNameMap[selectedClass.assistant_coach_id] || "کمک‌مربی کلاس",
+        roleLabel: "کمک‌مربی",
+      });
+    }
+
+    return list;
+  }, [selectedClass, isAdmin, isHeadCoachOfSelectedClass, coachNameMap]);
 
   const selectedAthleteIndex = useMemo(
     () => athletes.findIndex((a) => a.id === selectedAthleteId),
@@ -213,6 +262,7 @@ export default function CoachPanelPage() {
     setCoachNote("");
     setSessionLogLoaded(false);
     setLockedSessions([]);
+    setCoachAttendanceMap({});
     setOfficialSchedule(null);
     setManagerPlan(null);
     setActiveTab("session");
@@ -264,7 +314,7 @@ export default function CoachPanelPage() {
       setLoadingClasses(true);
       let clsQuery = supabase
         .from("classes")
-        .select("id, class_code, title, level_id, terms(title)")
+        .select("id, class_code, title, level_id, coach_id, assistant_coach_id, terms(title)")
         .order("class_code");
 
       if (parsedUser?.role === "coach" && parsedUser?.id) {
@@ -296,10 +346,35 @@ export default function CoachPanelPage() {
             class_code: c.class_code,
             title: c.title,
             level_id: c.level_id ?? null,
+            coach_id: c.coach_id ?? null,
+            assistant_coach_id: c.assistant_coach_id ?? null,
             term_title: t?.title ?? null,
           };
         });
         setClasses(normalizedClasses);
+
+        // دریافت نام سرمربی‌ها و کمک‌مربی‌ها برای نمایش در بخش حضورغیاب مربیان
+        const staffIds = Array.from(
+          new Set(
+            normalizedClasses
+              .flatMap((c) => [c.coach_id, c.assistant_coach_id])
+              .filter((id): id is string => Boolean(id))
+          )
+        );
+        if (staffIds.length > 0) {
+          const { data: staffRows } = await supabase
+            .from("profiles")
+            .select("id, full_name")
+            .in("id", staffIds);
+
+          if (!cancelled && Array.isArray(staffRows)) {
+            const map: Record<string, string> = {};
+            for (const s of staffRows as { id: string; full_name: string | null }[]) {
+              if (s.id) map[s.id] = s.full_name || "مربی";
+            }
+            setCoachNameMap(map);
+          }
+        }
 
         const matchedFromUrl = urlClassId
           ? normalizedClasses.find((c) => c.id === urlClassId)
@@ -357,6 +432,83 @@ export default function CoachPanelPage() {
       cancelled = true;
     };
   }, [selectedClassId]);
+
+  // بارگذاری وضعیت حضور/غیبت مربیان برای این کلاس و جلسه
+  useEffect(() => {
+    if (!selectedClassId || !sessionKey || trackableCoaches.length === 0) {
+      setCoachAttendanceMap({});
+      return;
+    }
+
+    let cancelled = false;
+    async function loadCoachAttendance() {
+      try {
+        const res = await fetch(
+          `/api/coach/coach-attendance?class_id=${encodeURIComponent(
+            selectedClassId
+          )}&session_key=${encodeURIComponent(sessionKey)}`,
+          { cache: "no-store" }
+        );
+        const data = await res.json().catch(() => null);
+        if (!cancelled && res.ok && Array.isArray(data?.records)) {
+          const nextMap: Record<string, "present" | "absent"> = {};
+          for (const rec of data.records as {
+            coach_id: string;
+            status: "present" | "absent";
+          }[]) {
+            if (rec.coach_id) nextMap[rec.coach_id] = rec.status;
+          }
+          setCoachAttendanceMap(nextMap);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    void loadCoachAttendance();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedClassId, sessionKey, trackableCoaches.length]);
+
+  async function handleSetCoachAttendance(
+    targetCoachId: string,
+    status: "present" | "absent"
+  ) {
+    if (!coachId || !selectedClassId || savingCoachAttId) return;
+    setSavingCoachAttId(targetCoachId);
+    try {
+      const res = await fetch("/api/coach/coach-attendance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId: coachId,
+          class_id: selectedClassId,
+          coach_id: targetCoachId,
+          session_key: sessionKey,
+          status,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "خطا در ثبت وضعیت حضور مربی.");
+      }
+      setCoachAttendanceMap((prev) => ({ ...prev, [targetCoachId]: status }));
+      showToast(
+        "success",
+        status === "absent"
+          ? "غیبت مربی ثبت شد و از حق‌الزحمه کسر می‌گردد."
+          : "حضور مربی در این جلسه ثبت شد."
+      );
+    } catch (err: unknown) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "خطا در ثبت وضعیت حضور مربی."
+      );
+    } finally {
+      setSavingCoachAttId(null);
+    }
+  }
 
   // بارگذاری فقط بازیکنان فعال کلاس انتخاب‌شده برای تب ارزیابی
   useEffect(() => {
@@ -1047,6 +1199,85 @@ export default function CoachPanelPage() {
             {/* ================= تب ۱: طرح‌درس مدیر و ثبت محتوای جلسه ================= */}
             {activeTab === "session" && (
               <div className="space-y-3.5">
+                {/* باکس حضور/غیبت مربیان در این جلسه (برای کسر خودکار غیبت از حق‌الزحمه) */}
+                {trackableCoaches.length > 0 && (
+                  <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs sm:text-sm font-black text-slate-900 flex items-center gap-1.5">
+                        <UserCheck className="h-4 w-4 text-rose-800 shrink-0" />
+                        <span>وضعیت حضور مربیان در این جلسه</span>
+                      </h3>
+                      <span className="text-[10px] font-bold text-slate-500">
+                        پیش‌فرض: حاضر
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {trackableCoaches.map((staff) => {
+                        const status = coachAttendanceMap[staff.id] ?? "present";
+                        const isBusy = savingCoachAttId === staff.id;
+                        return (
+                          <div
+                            key={staff.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs sm:text-sm font-black text-slate-900 truncate">
+                                {staff.name}
+                              </div>
+                              <div className="text-[10px] font-bold text-slate-500">
+                                {staff.roleLabel}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void handleSetCoachAttendance(staff.id, "present")
+                                }
+                                className={`min-h-[38px] inline-flex items-center gap-1 rounded-xl px-3 text-xs font-black border transition disabled:opacity-50 ${
+                                  status === "present"
+                                    ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                                    : "bg-white text-slate-600 border-slate-200 hover:border-emerald-400"
+                                }`}
+                              >
+                                {isBusy && status !== "present" ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <UserCheck className="h-3.5 w-3.5" />
+                                )}
+                                <span>حاضر</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void handleSetCoachAttendance(staff.id, "absent")
+                                }
+                                className={`min-h-[38px] inline-flex items-center gap-1 rounded-xl px-3 text-xs font-black border transition disabled:opacity-50 ${
+                                  status === "absent"
+                                    ? "bg-rose-700 text-white border-rose-700 shadow-sm"
+                                    : "bg-white text-slate-600 border-slate-200 hover:border-rose-400"
+                                }`}
+                              >
+                                {isBusy && status !== "absent" ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <UserX className="h-3.5 w-3.5" />
+                                )}
+                                <span>غایب</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
                 {officialSchedule?.topic_hint && (
                   <div className="rounded-2xl bg-sky-50 border border-sky-200 px-4 py-3 text-xs text-sky-950 flex items-center gap-2">
                     <CalendarDays className="h-4 w-4 text-sky-700 shrink-0" />
