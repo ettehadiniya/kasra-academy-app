@@ -51,16 +51,24 @@ export default function CoachPayrollPanel() {
     type: "ok" | "err";
   } | null>(null);
 
-  const actorProfileId = useMemo(() => {
-    if (typeof window === "undefined") return "";
+  const { actorProfileId, isAdmin } = useMemo(() => {
+    if (typeof window === "undefined") {
+      return { actorProfileId: "", isAdmin: false };
+    }
     try {
       const raw = localStorage.getItem("kasra_user");
       const parsed = raw ? JSON.parse(raw) : null;
-      return typeof parsed?.id === "string" && UUID_REGEX.test(parsed.id)
-        ? parsed.id
-        : "";
+      const id =
+        typeof parsed?.id === "string" && UUID_REGEX.test(parsed.id)
+          ? parsed.id
+          : "";
+      const role = String(parsed?.role || "").toLowerCase();
+      return {
+        actorProfileId: id,
+        isAdmin: role === "admin" || role === "manager",
+      };
     } catch {
-      return "";
+      return { actorProfileId: "", isAdmin: false };
     }
   }, []);
 
@@ -68,13 +76,14 @@ export default function CoachPayrollPanel() {
     if (!actorProfileId) {
       setLoading(false);
       setFeedback({
-        text: "شناسه مدیر یافت نشد. لطفاً مجدداً وارد شوید.",
+        text: "شناسه کاربری یافت نشد. لطفاً مجدداً وارد شوید.",
         type: "err",
       });
       return;
     }
 
     setLoading(true);
+    setFeedback(null);
     try {
       const qs = new URLSearchParams({
         actorProfileId,
@@ -117,7 +126,7 @@ export default function CoachPayrollPanel() {
   }, [loadPayroll]);
 
   async function saveRates(coachId: string) {
-    if (!actorProfileId) return;
+    if (!actorProfileId || !isAdmin) return;
     const d = drafts[coachId];
     if (!d) return;
 
@@ -152,8 +161,12 @@ export default function CoachPayrollPanel() {
   const computedRows = useMemo(() => {
     return rows.map((r) => {
       const d = drafts[r.coach_id];
-      const baseRate = d ? Math.max(0, Number(d.base) || 0) : r.base_salary_per_session;
-      const fixed = d ? Math.max(0, Number(d.fixed) || 0) : r.monthly_fixed_allowance;
+      const baseRate = d
+        ? Math.max(0, Number(d.base) || 0)
+        : r.base_salary_per_session;
+      const fixed = d
+        ? Math.max(0, Number(d.fixed) || 0)
+        : r.monthly_fixed_allowance;
       const bonus = d ? Number(d.bonus) || 0 : 0;
 
       const primaryPay = r.primary_sessions * baseRate;
@@ -189,29 +202,31 @@ export default function CoachPayrollPanel() {
           <Calculator className="h-5 w-5 text-rose-800" />
           <div>
             <h2 className="text-base font-black text-slate-900">
-              محاسبه دقیق حق‌الزحمه مربیان
+              {isAdmin ? "محاسبه دقیق حق‌الزحمه مربیان" : "گزارش جلسات و حق‌الزحمه من"}
             </h2>
             <p className="text-[11px] text-slate-500">
-              بر اساس جلسات یکتای ثبت‌شده در حضورغیاب (سرمربی + کمک‌مربی + ثابت + پاداش/کسورات)
+              بر اساس جلسات یکتای ثبت‌شده در حضورغیاب (سرمربی + کمک‌مربی + ثابت)
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 print:hidden">
-          <label className="flex items-center gap-1.5 rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700">
-            <span>ضریب کمک‌مربی:</span>
-            <select
-              value={assistantRatio}
-              onChange={(e) => setAssistantRatio(Number(e.target.value))}
-              className="bg-transparent font-black text-rose-900 focus:outline-none"
-            >
-              <option value={0.4}>۴۰٪</option>
-              <option value={0.5}>۵۰٪</option>
-              <option value={0.6}>۶۰٪</option>
-              <option value={0.75}>۷۵٪</option>
-              <option value={1}>۱۰۰٪</option>
-            </select>
-          </label>
+          {isAdmin && (
+            <label className="flex items-center gap-1.5 rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700">
+              <span>ضریب کمک‌مربی:</span>
+              <select
+                value={assistantRatio}
+                onChange={(e) => setAssistantRatio(Number(e.target.value))}
+                className="bg-transparent font-black text-rose-900 focus:outline-none"
+              >
+                <option value={0.4}>۴۰٪</option>
+                <option value={0.5}>۵۰٪</option>
+                <option value={0.6}>۶۰٪</option>
+                <option value={0.75}>۷۵٪</option>
+                <option value={1}>۱۰۰٪</option>
+              </select>
+            </label>
+          )}
 
           <button
             type="button"
@@ -239,11 +254,11 @@ export default function CoachPayrollPanel() {
       {loading ? (
         <div className="flex items-center justify-center gap-2 py-8 text-xs font-bold text-slate-500">
           <Loader2 className="h-4 w-4 animate-spin" />
-          <span>در حال محاسبه جلسات و حق‌الزحمه مربیان...</span>
+          <span>در حال محاسبه جلسات و حق‌الزحمه...</span>
         </div>
       ) : computedRows.length === 0 ? (
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs font-bold text-amber-900">
-          مربی فعالی با کلاس یا نرخ تعریف‌شده یافت نشد.
+          اطلاعات جلسات یا نرخ حق‌الزحمه‌ای برای نمایش یافت نشد.
         </div>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-slate-200">
@@ -253,20 +268,26 @@ export default function CoachPayrollPanel() {
                 <th className="p-3">مربی و کلاس‌ها</th>
                 <th className="p-3">جلسات سرمربی</th>
                 <th className="p-3">جلسات کمک‌مربی</th>
-                <th className="p-3">نرخ هر جلسه (تومان)</th>
+                <th className="p-3">نرخ هر جلسه</th>
                 <th className="p-3">کمک‌هزینه ثابت</th>
-                <th className="p-3">پاداش / کسورات</th>
+                {isAdmin && <th className="p-3">پاداش / کسورات</th>}
                 <th className="p-3">جمع قابل پرداخت</th>
-                <th className="p-3 print:hidden">ذخیره نرخ</th>
+                {isAdmin && <th className="p-3 print:hidden">ذخیره نرخ</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {computedRows.map((r) => {
-                const d = drafts[r.coach_id] || { base: "0", fixed: "0", bonus: "0" };
+                const d = drafts[r.coach_id] || {
+                  base: "0",
+                  fixed: "0",
+                  bonus: "0",
+                };
                 return (
                   <tr key={r.coach_id} className="hover:bg-slate-50/70">
                     <td className="p-3">
-                      <div className="font-black text-slate-900">{r.full_name}</div>
+                      <div className="font-black text-slate-900">
+                        {r.full_name}
+                      </div>
                       {r.class_breakdown.length > 0 && (
                         <div className="mt-1 flex flex-wrap gap-1">
                           {r.class_breakdown.map((cb, idx) => (
@@ -304,86 +325,107 @@ export default function CoachPayrollPanel() {
                     </td>
 
                     <td className="p-3">
-                      <input
-                        type="number"
-                        min={0}
-                        step={10000}
-                        value={d.base}
-                        onChange={(e) =>
-                          setDrafts((prev) => ({
-                            ...prev,
-                            [r.coach_id]: { ...d, base: e.target.value },
-                          }))
-                        }
-                        className="w-28 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
-                      />
+                      {isAdmin ? (
+                        <input
+                          type="number"
+                          min={0}
+                          step={10000}
+                          value={d.base}
+                          onChange={(e) =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [r.coach_id]: { ...d, base: e.target.value },
+                            }))
+                          }
+                          className="w-28 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
+                        />
+                      ) : (
+                        <span className="font-bold text-slate-800">
+                          {formatToman(r.liveBaseRate)}
+                        </span>
+                      )}
                     </td>
 
                     <td className="p-3">
-                      <input
-                        type="number"
-                        min={0}
-                        step={50000}
-                        value={d.fixed}
-                        onChange={(e) =>
-                          setDrafts((prev) => ({
-                            ...prev,
-                            [r.coach_id]: { ...d, fixed: e.target.value },
-                          }))
-                        }
-                        className="w-28 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
-                      />
+                      {isAdmin ? (
+                        <input
+                          type="number"
+                          min={0}
+                          step={50000}
+                          value={d.fixed}
+                          onChange={(e) =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [r.coach_id]: { ...d, fixed: e.target.value },
+                            }))
+                          }
+                          className="w-28 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
+                        />
+                      ) : (
+                        <span className="font-bold text-slate-800">
+                          {formatToman(r.liveFixed)}
+                        </span>
+                      )}
                     </td>
 
-                    <td className="p-3">
-                      <input
-                        type="number"
-                        step={50000}
-                        value={d.bonus}
-                        onChange={(e) =>
-                          setDrafts((prev) => ({
-                            ...prev,
-                            [r.coach_id]: { ...d, bonus: e.target.value },
-                          }))
-                        }
-                        className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
-                        title="عدد منفی برای کسورات"
-                      />
-                    </td>
+                    {isAdmin && (
+                      <td className="p-3">
+                        <input
+                          type="number"
+                          step={50000}
+                          value={d.bonus}
+                          onChange={(e) =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [r.coach_id]: { ...d, bonus: e.target.value },
+                            }))
+                          }
+                          className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
+                          title="عدد منفی برای کسورات"
+                        />
+                      </td>
+                    )}
 
                     <td className="p-3 font-black text-emerald-800 whitespace-nowrap">
                       {formatToman(r.liveNetTotal)}
                     </td>
 
-                    <td className="p-3 print:hidden">
-                      <button
-                        type="button"
-                        disabled={savingId === r.coach_id}
-                        onClick={() => saveRates(r.coach_id)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-rose-900 hover:bg-rose-800 text-white px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50"
-                      >
-                        {savingId === r.coach_id ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Save className="h-3.5 w-3.5" />
-                        )}
-                        <span>ذخیره</span>
-                      </button>
-                    </td>
+                    {isAdmin && (
+                      <td className="p-3 print:hidden">
+                        <button
+                          type="button"
+                          disabled={savingId === r.coach_id}
+                          onClick={() => saveRates(r.coach_id)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-rose-900 hover:bg-rose-800 text-white px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50"
+                        >
+                          {savingId === r.coach_id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Save className="h-3.5 w-3.5" />
+                          )}
+                          <span>ذخیره</span>
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
             </tbody>
-            <tfoot className="bg-slate-900 text-white">
-              <tr>
-                <td colSpan={6} className="p-3 font-black text-left">
-                  جمع کل حق‌الزحمه مربیان در این ترم:
-                </td>
-                <td colSpan={2} className="p-3 font-black text-amber-300 text-sm">
-                  {formatToman(grandTotal)}
-                </td>
-              </tr>
-            </tfoot>
+            {isAdmin && (
+              <tfoot className="bg-slate-900 text-white">
+                <tr>
+                  <td colSpan={6} className="p-3 font-black text-left">
+                    جمع کل حق‌الزحمه مربیان در این ترم:
+                  </td>
+                  <td
+                    colSpan={2}
+                    className="p-3 font-black text-amber-300 text-sm"
+                  >
+                    {formatToman(grandTotal)}
+                  </td>
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       )}
