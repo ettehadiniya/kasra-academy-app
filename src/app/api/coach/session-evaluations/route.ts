@@ -7,13 +7,8 @@ export const dynamic = "force-dynamic";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const XP_BY_SCORE: Record<number, number> = {
-  1: 10,
-  2: 20,
-  3: 35,
-  4: 50,
-  5: 75,
-};
+// ضریب XP به ازای هر امتیاز یادگیری (مثلاً نمره ۵ = ۲۵ XP)
+const XP_PER_SCORE_POINT = 5;
 
 function getServiceClient() {
   const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
@@ -26,140 +21,112 @@ function getServiceClient() {
 
 type ServiceClient = NonNullable<ReturnType<typeof getServiceClient>>;
 
-async function verifyStaffForClass(
-  supabaseAdmin: ServiceClient,
+function getTehranTodayIso(): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Tehran",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+async function assertCanAccessClass(
+  supabase: ServiceClient,
   actorProfileId: string,
   classId: string
-): Promise<{ error: NextResponse | null }> {
-  if (!UUID_REGEX.test(actorProfileId)) {
-    return {
-      error: NextResponse.json(
-        { error: "شناسه کاربر نامعتبر است." },
-        { status: 401 }
-      ),
-    };
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  if (!UUID_REGEX.test(actorProfileId) || !UUID_REGEX.test(classId)) {
+    return { ok: false, status: 400, error: "شناسه کاربر یا کلاس نامعتبر است." };
   }
 
-  if (!UUID_REGEX.test(classId)) {
-    return {
-      error: NextResponse.json(
-        { error: "شناسه کلاس نامعتبر است." },
-        { status: 400 }
-      ),
-    };
-  }
+  const [actorRes, classRes] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("id, role, is_active")
+      .eq("id", actorProfileId)
+      .maybeSingle(),
+    supabase
+      .from("classes")
+      .select("id, coach_id, assistant_coach_id")
+      .eq("id", classId)
+      .maybeSingle(),
+  ]);
 
-  const { data: actor, error: actorErr } = await supabaseAdmin
-    .from("profiles")
-    .select("id, role, is_active")
-    .eq("id", actorProfileId)
-    .maybeSingle();
-
-  if (actorErr || !actor || actor.is_active === false) {
-    return {
-      error: NextResponse.json({ error: "دسترسی غیرمجاز است." }, { status: 403 }),
-    };
+  const actor = actorRes.data;
+  if (!actor || actor.is_active === false) {
+    return { ok: false, status: 403, error: "دسترسی غیرمجاز است." };
   }
 
   const role = String(actor.role || "").toLowerCase();
   if (role === "admin" || role === "manager") {
-    return { error: null };
+    return { ok: true };
   }
 
   if (role === "coach" || role === "instructor") {
-    const { data: cls, error: clsErr } = await supabaseAdmin
-      .from("classes")
-      .select("id, coach_id, assistant_coach_id")
-      .eq("id", classId)
-      .maybeSingle();
-
-    if (clsErr || !cls) {
-      return {
-        error: NextResponse.json(
-          { error: "کلاس مورد نظر یافت نشد." },
-          { status: 404 }
-        ),
-      };
-    }
-
+    const cls = classRes.data;
     if (
-      cls.coach_id === actorProfileId ||
-      cls.assistant_coach_id === actorProfileId
+      cls &&
+      (cls.coach_id === actorProfileId ||
+        cls.assistant_coach_id === actorProfileId)
     ) {
-      return { error: null };
+      return { ok: true };
     }
+    return { ok: false, status: 403, error: "شما مربی این کلاس نیستید." };
   }
 
-  return {
-    error: NextResponse.json(
-      { error: "شما مجاز به مدیریت ارزیابی این کلاس نیستید." },
-      { status: 403 }
-    ),
-  };
+  return { ok: false, status: 403, error: "دسترسی فقط برای مربی یا مدیر مجاز است." };
 }
 
 export async function GET(req: NextRequest) {
   try {
-    const supabaseAdmin = getServiceClient();
-    if (!supabaseAdmin) {
+    const supabase = getServiceClient();
+    if (!supabase) {
       return NextResponse.json(
-        { error: "تنظیمات SUPABASE_SERVICE_ROLE_KEY در سرور ناقص است." },
+        { error: "تنظیمات SUPABASE_SERVICE_ROLE_KEY در سرور کامل نیست." },
         { status: 500 }
       );
     }
 
-    const actorProfileId = String(
-      req.nextUrl.searchParams.get("actorProfileId") ?? ""
-    ).trim();
-    const classId = String(
-      req.nextUrl.searchParams.get("classId") ??
-        req.nextUrl.searchParams.get("class_id") ??
-        ""
-    ).trim();
-    const sessionNumber = Number(
-      req.nextUrl.searchParams.get("sessionNumber") ??
-        req.nextUrl.searchParams.get("session_number") ??
-        ""
-    );
+    const sp = req.nextUrl.searchParams;
+    const actorProfileId = String(sp.get("actorProfileId") ?? "").trim();
+    const classId = String(sp.get("classId") ?? "").trim();
+    const sessionNumber = Number(sp.get("sessionNumber"));
 
-    const auth = await verifyStaffForClass(
-      supabaseAdmin,
-      actorProfileId,
-      classId
-    );
-    if (auth.error) return auth.error;
-
-    if (
-      !Number.isInteger(sessionNumber) ||
-      sessionNumber < 1 ||
-      sessionNumber > 60
-    ) {
+    if (!Number.isInteger(sessionNumber) || sessionNumber < 1 || sessionNumber > 24) {
       return NextResponse.json(
-        { error: "شماره جلسه نامعتبر است." },
+        { error: "شماره جلسه باید بین ۱ تا ۲۴ باشد." },
         { status: 400 }
       );
     }
 
-    const { data, error } = await supabaseAdmin
-      .from("athlete_curriculum_assessments")
-      .select("athlete_id, learning_score, xp_awarded, notes, eval_date")
+    const auth = await assertCanAccessClass(supabase, actorProfileId, classId);
+    if (!auth.ok) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+
+    const { data, error } = await supabase
+      .from("session_evaluations")
+      .select(
+        "id, athlete_id, class_id, session_number, eval_date, learning_score, xp_awarded, note, feedback_preset_id, updated_at"
+      )
       .eq("class_id", classId)
       .eq("session_number", sessionNumber);
 
     if (error) {
-      return NextResponse.json(
-        { error: `خطا در دریافت ارزیابی‌های جلسه: ${error.message}` },
-        { status: 500 }
-      );
+      return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
     return NextResponse.json(
       { ok: true, evaluations: data ?? [] },
-      { status: 200, headers: { "Cache-Control": "no-store" } }
+      { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err: unknown) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "خطای غیرمنتظره در سرور" },
+      { error: err instanceof Error ? err.message : "خطای سرور" },
       { status: 500 }
     );
   }
@@ -167,10 +134,10 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const supabaseAdmin = getServiceClient();
-    if (!supabaseAdmin) {
+    const supabase = getServiceClient();
+    if (!supabase) {
       return NextResponse.json(
-        { error: "تنظیمات SUPABASE_SERVICE_ROLE_KEY در سرور ناقص است." },
+        { error: "تنظیمات SUPABASE_SERVICE_ROLE_KEY در سرور کامل نیست." },
         { status: 500 }
       );
     }
@@ -187,14 +154,9 @@ export async function POST(req: NextRequest) {
     }
 
     const actorProfileId = String(body.actorProfileId ?? "").trim();
-    const classId = String(body.classId ?? body.class_id ?? "").trim();
-    const athleteId = String(body.athleteId ?? body.athlete_id ?? "").trim();
-    const sessionNumber = Number(body.sessionNumber ?? body.session_number);
-    const evalDate =
-      String(body.evalDate ?? body.eval_date ?? "").trim() ||
-      new Date().toISOString().slice(0, 10);
-    const score = Number(body.score);
-    const note = String(body.note ?? "").trim() || null;
+    const classId = String(body.classId ?? "").trim();
+    const athleteId = String(body.athleteId ?? "").trim();
+    const sessionNumber = Number(body.sessionNumber);
 
     if (!UUID_REGEX.test(athleteId)) {
       return NextResponse.json(
@@ -202,134 +164,166 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+    if (!Number.isInteger(sessionNumber) || sessionNumber < 1 || sessionNumber > 24) {
+      return NextResponse.json(
+        { error: "شماره جلسه باید بین ۱ تا ۲۴ باشد." },
+        { status: 400 }
+      );
+    }
 
-    const auth = await verifyStaffForClass(
-      supabaseAdmin,
-      actorProfileId,
-      classId
+    const auth = await assertCanAccessClass(supabase, actorProfileId, classId);
+    if (!auth.ok) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+
+    const hasScore = Object.prototype.hasOwnProperty.call(body, "score");
+    const hasNote = Object.prototype.hasOwnProperty.call(body, "note");
+    const hasPreset = Object.prototype.hasOwnProperty.call(
+      body,
+      "feedbackPresetId"
     );
-    if (auth.error) return auth.error;
 
-    if (
-      !Number.isInteger(sessionNumber) ||
-      sessionNumber < 1 ||
-      sessionNumber > 60
-    ) {
+    if (!hasScore && !hasNote && !hasPreset) {
       return NextResponse.json(
-        { error: "شماره جلسه نامعتبر است." },
+        { error: "حداقل یکی از موارد نمره یا بازخورد باید ارسال شود." },
         { status: 400 }
       );
     }
 
-    if (!Number.isInteger(score) || score < 1 || score > 5) {
-      return NextResponse.json(
-        { error: "نمره یادگیری باید عدد صحیح بین ۱ تا ۵ باشد." },
-        { status: 400 }
-      );
+    let parsedScore: number | null = null;
+    if (hasScore && body.score !== null && body.score !== undefined && body.score !== "") {
+      const s = Number(body.score);
+      if (!Number.isInteger(s) || s < 1 || s > 5) {
+        return NextResponse.json(
+          { error: "نمره یادگیری باید عدد صحیح بین ۱ تا ۵ باشد." },
+          { status: 400 }
+        );
+      }
+      parsedScore = s;
     }
 
-    // جلوگیری از تغییر ارزیابی پس از قفل شدن پرونده جلسه
-    const { data: closure } = await supabaseAdmin
-      .from("class_session_closures")
-      .select("is_locked")
-      .eq("class_id", classId)
-      .eq("session_number", sessionNumber)
-      .maybeSingle();
-
-    if (closure?.is_locked) {
-      return NextResponse.json(
-        {
-          error:
-            "پرونده این جلسه قفل شده است؛ برای ویرایش نیاز به بازگشایی مدیر است.",
-        },
-        { status: 409 }
-      );
+    let validPresetId: string | null = null;
+    if (hasPreset && body.feedbackPresetId) {
+      const candidate = String(body.feedbackPresetId).trim();
+      if (UUID_REGEX.test(candidate)) {
+        const { data: presetRow } = await supabase
+          .from("athlete_engagement_contents")
+          .select("id")
+          .eq("id", candidate)
+          .eq("content_type", "coach_feedback_preset")
+          .maybeSingle();
+        validPresetId = presetRow?.id ?? null;
+      }
     }
 
-    const xpAwarded = XP_BY_SCORE[score] ?? 20;
+    const rawDate = String(body.evalDate ?? "").trim().slice(0, 10);
+    const validDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+      ? rawDate
+      : getTehranTodayIso();
 
-    // بررسی رکورد قبلی برای جلوگیری از دوباره‌شماری XP و عدم نیاز به ON CONFLICT روی ایندکس شرطی
-    const { data: prevEval } = await supabaseAdmin
-      .from("athlete_curriculum_assessments")
-      .select("id, xp_awarded")
+    const { data: existing } = await supabase
+      .from("session_evaluations")
+      .select(
+        "id, learning_score, xp_awarded, note, feedback_preset_id, eval_date"
+      )
       .eq("class_id", classId)
       .eq("athlete_id", athleteId)
       .eq("session_number", sessionNumber)
       .maybeSingle();
 
-    const previousXp = Number(prevEval?.xp_awarded ?? 0);
-    const deltaXp = xpAwarded - previousXp;
-    const nowIso = new Date().toISOString();
+    const nextScore = hasScore
+      ? parsedScore
+      : existing?.learning_score ?? null;
+    const nextXp = hasScore
+      ? parsedScore !== null
+        ? parsedScore * XP_PER_SCORE_POINT
+        : 0
+      : Number(existing?.xp_awarded ?? 0);
+    const nextNote = hasNote
+      ? body.note
+        ? String(body.note).trim() || null
+        : null
+      : existing?.note ?? null;
+    const nextPresetId = hasPreset
+      ? validPresetId
+      : existing?.feedback_preset_id ?? null;
 
-    const payload = {
-      class_id: classId,
-      athlete_id: athleteId,
-      coach_id: actorProfileId,
-      evaluated_by: actorProfileId,
-      session_number: sessionNumber,
-      eval_period: "midterm",
-      eval_date: evalDate,
-      learning_score: score,
-      xp_awarded: xpAwarded,
-      notes: note,
-      updated_at: nowIso,
-    };
+    const { data: saved, error: saveErr } = await supabase
+      .from("session_evaluations")
+      .upsert(
+        {
+          class_id: classId,
+          athlete_id: athleteId,
+          session_number: sessionNumber,
+          eval_date: validDate || existing?.eval_date || getTehranTodayIso(),
+          learning_score: nextScore,
+          xp_awarded: nextXp,
+          note: nextNote,
+          feedback_preset_id: nextPresetId,
+          recorded_by: actorProfileId,
+        },
+        { onConflict: "class_id,athlete_id,session_number" }
+      )
+      .select(
+        "id, athlete_id, class_id, session_number, eval_date, learning_score, xp_awarded, note, feedback_preset_id, updated_at"
+      )
+      .single();
 
-    const { data: savedEval, error: evalErr } = prevEval?.id
-      ? await supabaseAdmin
-          .from("athlete_curriculum_assessments")
-          .update(payload)
-          .eq("id", prevEval.id)
-          .select("id, athlete_id, session_number, learning_score, xp_awarded")
-          .single()
-      : await supabaseAdmin
-          .from("athlete_curriculum_assessments")
-          .insert(payload)
-          .select("id, athlete_id, session_number, learning_score, xp_awarded")
-          .single();
-
-    if (evalErr) {
+    if (saveErr || !saved) {
       return NextResponse.json(
-        { error: `خطا در ثبت ارزیابی جلسه: ${evalErr.message}` },
+        { error: saveErr?.message || "خطا در ذخیره ارزیابی جلسه." },
         { status: 500 }
       );
     }
 
-    // اعمال اختلاف XP به athlete_profiles در صورت وجود ستون xp_points
-    if (deltaXp !== 0) {
-      const { data: athProf } = await supabaseAdmin
-        .from("athlete_profiles")
-        .select("athlete_id, xp_points")
+    // همگام‌سازی XP جلسه در xp_ledger بدون ثبت ردیف تکراری
+    let xpLedgerWarning: string | null = null;
+    if (hasScore) {
+      const { data: existingLedger } = await supabase
+        .from("xp_ledger")
+        .select("id")
         .eq("athlete_id", athleteId)
+        .eq("source_type", "session_evaluation")
+        .eq("reference_id", saved.id)
         .maybeSingle();
 
-      if (
-        athProf &&
-        typeof (athProf as { xp_points?: unknown }).xp_points === "number"
-      ) {
-        const nextXp = Math.max(
-          0,
-          Number((athProf as { xp_points: number }).xp_points) + deltaXp
-        );
-        await supabaseAdmin
-          .from("athlete_profiles")
-          .update({ xp_points: nextXp })
-          .eq("athlete_id", athleteId);
+      if (nextXp > 0) {
+        const desc = `امتیاز یادگیری جلسه ${sessionNumber} (${nextScore} از ۵)`;
+        if (existingLedger?.id) {
+          const { error: ledErr } = await supabase
+            .from("xp_ledger")
+            .update({ points: nextXp, description: desc })
+            .eq("id", existingLedger.id);
+          if (ledErr) xpLedgerWarning = ledErr.message;
+        } else {
+          const { error: ledErr } = await supabase.from("xp_ledger").insert({
+            athlete_id: athleteId,
+            points: nextXp,
+            source_type: "session_evaluation",
+            reference_id: saved.id,
+            description: desc,
+          });
+          if (ledErr) {
+            xpLedgerWarning =
+              ledErr.code === "23514"
+                ? "نمره ذخیره شد، اما محدودیت CHECK روی source_type در xp_ledger مانع ثبت XP شد."
+                : ledErr.message;
+          }
+        }
+      } else if (existingLedger?.id) {
+        await supabase.from("xp_ledger").delete().eq("id", existingLedger.id);
       }
     }
 
-    return NextResponse.json(
-      {
-        ok: true,
-        evaluation: savedEval,
-        xpAwarded,
-        deltaXp,
-      },
-      { status: 200, headers: { "Cache-Control": "no-store" } }
-    );
+    return NextResponse.json({
+      ok: true,
+      evaluation: saved,
+      xpAwarded: saved.xp_awarded,
+      xpLedgerWarning,
+    });
   } catch (err: unknown) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "خطای غیرمنتظره در سرور" },
+      { error: err instanceof Error ? err.message : "خطای سرور" },
       { status: 500 }
     );
   }
