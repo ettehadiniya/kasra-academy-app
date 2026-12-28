@@ -1,6 +1,5 @@
 "use client";
 
-import AthleteEngagementHub from "@/components/AthleteEngagementHub";
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -12,6 +11,7 @@ import CoachHomeDrillQuickBar from "@/components/CoachHomeDrillQuickBar";
 import TargetedDrillAssigner from "@/components/TargetedDrillAssigner";
 import CoachPayrollPanel from "@/components/CoachPayrollPanel";
 import WeeklyHomeDrillsBox from "@/components/WeeklyHomeDrillsBox";
+import AthleteEngagementHub from "@/components/AthleteEngagementHub";
 import AthleteInsuranceCard from "@/components/AthleteInsuranceCard";
 import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
 import AthleteCurriculumView from "@/components/AthleteCurriculumView";
@@ -21,6 +21,7 @@ import AthleteReport360 from "@/components/AthleteReport360";
 import ParentTuitionPaymentBox from "@/components/ParentTuitionPaymentBox";
 import UserNotificationsBox from "@/components/UserNotificationsBox";
 import PushNotificationToggle from "@/components/PushNotificationToggle";
+import UserSurveyBox from "@/components/UserSurveyBox";
 import {
   LogOut,
   Users,
@@ -206,6 +207,7 @@ export default function DashboardPage() {
   const [showPayroll, setShowPayroll] = useState(false);
   const [showWeeklyDrills, setShowWeeklyDrills] = useState(false);
   const [showCurriculum, setShowCurriculum] = useState(false);
+  const [showChangePassword, setShowChangePassword] = useState(false);
 
   useEffect(() => {
     try {
@@ -715,6 +717,8 @@ export default function DashboardPage() {
         {/* نمای والدین */}
         {user.role === "parent" && (
           <section className="space-y-4">
+            {!user.is_demo && <UserSurveyBox actorProfileId={user.id} />}
+
             <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900 px-1">
               <Users className="h-4 w-4 text-rose-800" />
               وضعیت فرزندان شما در آکادمی ({parentChildren.length} نفر)
@@ -925,6 +929,13 @@ export default function DashboardPage() {
                 viewerRole="athlete"
                 topSlot={
                   <div className="space-y-4">
+                    {!user.is_demo && (
+                      <>
+                        <AthleteEngagementHub athleteId={user.id} />
+                        <UserSurveyBox actorProfileId={user.id} />
+                      </>
+                    )}
+
                     <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
                       <button
                         type="button"
@@ -969,14 +980,12 @@ export default function DashboardPage() {
                       )}
                     </section>
 
-                    <AthleteInsuranceCard athleteId={user.id} />
-
-                    <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+                    <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
                       <button
                         type="button"
                         onClick={() => setShowCurriculum((prev) => !prev)}
                         aria-expanded={showCurriculum}
-                        className="w-full flex items-center justify-between gap-3 text-right"
+                        className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div className="h-9 w-9 rounded-xl bg-rose-950/10 text-rose-900 flex items-center justify-center shrink-0">
@@ -992,24 +1001,21 @@ export default function DashboardPage() {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">
-                            {showCurriculum ? "بستن" : "باز کردن"}
-                          </span>
-                          <ChevronDown
-                            className={`h-4 w-4 text-slate-500 transition-transform duration-200 ${
-                              showCurriculum ? "rotate-180" : ""
-                            }`}
-                          />
-                        </div>
+                        <ChevronDown
+                          className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
+                            showCurriculum ? "rotate-180" : ""
+                          }`}
+                        />
                       </button>
 
                       {showCurriculum && (
-                        <div className="border-t border-slate-100 pt-3">
+                        <div className="border-t border-slate-100 p-3 sm:p-4">
                           <AthleteCurriculumView athleteId={user.id} />
                         </div>
                       )}
                     </section>
+
+                    <AthleteInsuranceCard athleteId={user.id} />
                   </div>
                 }
               />
@@ -1018,8 +1024,38 @@ export default function DashboardPage() {
         )}
 
         {!user.is_demo && (
-          <section className="pt-2">
-            <ChangePasswordCard profileId={user.id} />
+          <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden print:hidden">
+            <button
+              type="button"
+              onClick={() => setShowChangePassword((prev) => !prev)}
+              aria-expanded={showChangePassword}
+              className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-9 w-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                  <Lock className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-extrabold text-slate-900 truncate">
+                    تغییر رمز عبور
+                  </h2>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    برای تغییر رمز عبور حساب کاربری، باز کنید
+                  </p>
+                </div>
+              </div>
+              <ChevronDown
+                className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
+                  showChangePassword ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {showChangePassword && (
+              <div className="border-t border-slate-100 p-3 sm:p-4">
+                <ChangePasswordCard profileId={user.id} />
+              </div>
+            )}
           </section>
         )}
       </div>
