@@ -10,6 +10,9 @@ const UUID_REGEX =
 // ضریب XP به ازای هر امتیاز یادگیری (مثلاً نمره ۵ = ۲۵ XP)
 const XP_PER_SCORE_POINT = 5;
 
+// مطابق با قید xp_ledger_source_type_check (در صورت تمایل قابل تغییر به "coach_bonus")
+const XP_SOURCE_TYPE = "assessment";
+
 function getServiceClient() {
   const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
   const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
@@ -56,9 +59,25 @@ async function assertCanAccessClass(
       .maybeSingle(),
   ]);
 
+  if (actorRes.error || classRes.error) {
+    return {
+      ok: false,
+      status: 500,
+      error:
+        actorRes.error?.message ||
+        classRes.error?.message ||
+        "خطا در بررسی دسترسی.",
+    };
+  }
+
   const actor = actorRes.data;
   if (!actor || actor.is_active === false) {
     return { ok: false, status: 403, error: "دسترسی غیرمجاز است." };
+  }
+
+  const cls = classRes.data;
+  if (!cls) {
+    return { ok: false, status: 404, error: "کلاس مورد نظر یافت نشد." };
   }
 
   const role = String(actor.role || "").toLowerCase();
@@ -67,18 +86,20 @@ async function assertCanAccessClass(
   }
 
   if (role === "coach" || role === "instructor") {
-    const cls = classRes.data;
     if (
-      cls &&
-      (cls.coach_id === actorProfileId ||
-        cls.assistant_coach_id === actorProfileId)
+      cls.coach_id === actorProfileId ||
+      cls.assistant_coach_id === actorProfileId
     ) {
       return { ok: true };
     }
     return { ok: false, status: 403, error: "شما مربی این کلاس نیستید." };
   }
 
-  return { ok: false, status: 403, error: "دسترسی فقط برای مربی یا مدیر مجاز است." };
+  return {
+    ok: false,
+    status: 403,
+    error: "دسترسی فقط برای مربی یا مدیر مجاز است.",
+  };
 }
 
 export async function GET(req: NextRequest) {
@@ -96,7 +117,11 @@ export async function GET(req: NextRequest) {
     const classId = String(sp.get("classId") ?? "").trim();
     const sessionNumber = Number(sp.get("sessionNumber"));
 
-    if (!Number.isInteger(sessionNumber) || sessionNumber < 1 || sessionNumber > 24) {
+    if (
+      !Number.isInteger(sessionNumber) ||
+      sessionNumber < 1 ||
+      sessionNumber > 24
+    ) {
       return NextResponse.json(
         { error: "شماره جلسه باید بین ۱ تا ۲۴ باشد." },
         { status: 400 }
@@ -164,7 +189,11 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    if (!Number.isInteger(sessionNumber) || sessionNumber < 1 || sessionNumber > 24) {
+    if (
+      !Number.isInteger(sessionNumber) ||
+      sessionNumber < 1 ||
+      sessionNumber > 24
+    ) {
       return NextResponse.json(
         { error: "شماره جلسه باید بین ۱ تا ۲۴ باشد." },
         { status: 400 }
@@ -191,7 +220,12 @@ export async function POST(req: NextRequest) {
     }
 
     let parsedScore: number | null = null;
-    if (hasScore && body.score !== null && body.score !== undefined && body.score !== "") {
+    if (
+      hasScore &&
+      body.score !== null &&
+      body.score !== undefined &&
+      body.score !== ""
+    ) {
       const s = Number(body.score);
       if (!Number.isInteger(s) || s < 1 || s > 5) {
         return NextResponse.json(
@@ -216,12 +250,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const rawDate = String(body.evalDate ?? "").trim().slice(0, 10);
-    const validDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
-      ? rawDate
-      : getTehranTodayIso();
-
-    const { data: existing } = await supabase
+    const { data: existing, error: existingErr } = await supabase
       .from("session_evaluations")
       .select(
         "id, learning_score, xp_awarded, note, feedback_preset_id, eval_date"
@@ -230,6 +259,21 @@ export async function POST(req: NextRequest) {
       .eq("athlete_id", athleteId)
       .eq("session_number", sessionNumber)
       .maybeSingle();
+
+    if (existingErr) {
+      return NextResponse.json(
+        { error: existingErr.message },
+        { status: 500 }
+      );
+    }
+
+    const rawDate = String(body.evalDate ?? "").trim().slice(0, 10);
+    const hasValidBodyDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate);
+    const nextEvalDate = hasValidBodyDate
+      ? rawDate
+      : existing?.eval_date
+      ? String(existing.eval_date).slice(0, 10)
+      : getTehranTodayIso();
 
     const nextScore = hasScore
       ? parsedScore
@@ -240,12 +284,14 @@ export async function POST(req: NextRequest) {
         : 0
       : Number(existing?.xp_awarded ?? 0);
     const nextNote = hasNote
-      ? body.note
+      ? body.note !== null && body.note !== undefined
         ? String(body.note).trim() || null
         : null
       : existing?.note ?? null;
     const nextPresetId = hasPreset
       ? validPresetId
+      : hasNote && nextNote === null
+      ? null
       : existing?.feedback_preset_id ?? null;
 
     const { data: saved, error: saveErr } = await supabase
@@ -255,7 +301,7 @@ export async function POST(req: NextRequest) {
           class_id: classId,
           athlete_id: athleteId,
           session_number: sessionNumber,
-          eval_date: validDate || existing?.eval_date || getTehranTodayIso(),
+          eval_date: nextEvalDate,
           learning_score: nextScore,
           xp_awarded: nextXp,
           note: nextNote,
@@ -279,15 +325,17 @@ export async function POST(req: NextRequest) {
     // همگام‌سازی XP جلسه در xp_ledger بدون ثبت ردیف تکراری
     let xpLedgerWarning: string | null = null;
     if (hasScore) {
-      const { data: existingLedger } = await supabase
+      const { data: existingLedger, error: ledFindErr } = await supabase
         .from("xp_ledger")
         .select("id")
         .eq("athlete_id", athleteId)
-        .eq("source_type", "session_evaluation")
+        .eq("source_type", XP_SOURCE_TYPE)
         .eq("reference_id", saved.id)
         .maybeSingle();
 
-      if (nextXp > 0) {
+      if (ledFindErr) {
+        xpLedgerWarning = ledFindErr.message;
+      } else if (nextXp > 0) {
         const desc = `امتیاز یادگیری جلسه ${sessionNumber} (${nextScore} از ۵)`;
         if (existingLedger?.id) {
           const { error: ledErr } = await supabase
@@ -299,7 +347,7 @@ export async function POST(req: NextRequest) {
           const { error: ledErr } = await supabase.from("xp_ledger").insert({
             athlete_id: athleteId,
             points: nextXp,
-            source_type: "session_evaluation",
+            source_type: XP_SOURCE_TYPE,
             reference_id: saved.id,
             description: desc,
           });
@@ -311,7 +359,11 @@ export async function POST(req: NextRequest) {
           }
         }
       } else if (existingLedger?.id) {
-        await supabase.from("xp_ledger").delete().eq("id", existingLedger.id);
+        const { error: delErr } = await supabase
+          .from("xp_ledger")
+          .delete()
+          .eq("id", existingLedger.id);
+        if (delErr) xpLedgerWarning = delErr.message;
       }
     }
 
