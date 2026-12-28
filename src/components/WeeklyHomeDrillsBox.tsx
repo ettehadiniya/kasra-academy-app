@@ -55,7 +55,6 @@ function getIranWeekRangeLabel(dateStr: string): string {
   try {
     const d = new Date(`${dateStr}T12:00:00Z`);
     if (Number.isNaN(d.getTime())) return "برنامه هفتگی";
-    // شنبه شروع هفته در تقویم ایران است
     const satOffset = (d.getUTCDay() + 1) % 7;
     const start = new Date(d.getTime() - satOffset * 86400000);
     const end = new Date(start.getTime() + 6 * 86400000);
@@ -125,7 +124,10 @@ export default function WeeklyHomeDrillsBox({
       setItems((prev) =>
         prev.map((item) =>
           item.drill_id === drillId
-            ? { ...item, submission_status: data.status || "completed_by_athlete" }
+            ? {
+                ...item,
+                submission_status: data.status || "completed_by_athlete",
+              }
             : item
         )
       );
@@ -149,7 +151,9 @@ export default function WeeklyHomeDrillsBox({
     [items]
   );
 
-  // فقط تمرین‌های تأییدنشده در لیست نمایش داده می‌شوند
+  const progressPct =
+    items.length > 0 ? Math.round((approvedCount / items.length) * 100) : 0;
+
   const visibleItems = useMemo(
     () => items.filter((i) => i.submission_status !== "approved_by_coach"),
     [items]
@@ -170,37 +174,53 @@ export default function WeeklyHomeDrillsBox({
   return (
     <section
       dir="rtl"
-      className="rounded-3xl overflow-hidden border border-amber-200/80 bg-white shadow-md"
+      className="rounded-2xl overflow-hidden border border-amber-200/80 bg-white shadow-sm"
     >
-      <div className="bg-gradient-to-l from-slate-950 via-rose-950 to-slate-900 px-5 py-4 text-white flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-2xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center text-amber-300 shrink-0">
-            <Dumbbell className="h-5 w-5" />
+      <div className="bg-gradient-to-l from-slate-950 via-rose-950 to-slate-900 px-4 sm:px-5 py-3.5 text-white space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="h-9 w-9 rounded-xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center text-amber-300 shrink-0">
+              <Dumbbell className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-xs sm:text-sm font-black">
+                برنامه هفتگی تکالیف و تمرین در خانه
+              </h3>
+              <p className="text-[11px] text-slate-300 mt-0.5">
+                {canSubmit
+                  ? "پس از انجام هر تمرین، دکمه «انجام دادم» را بزنید تا مربی تأیید و XP ثبت کند."
+                  : "گزارش وضعیت انجام و تأیید تمرینات خانگی فرزندتان در این هفته (نمایش مخصوص والدین)"}
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="text-sm sm:text-base font-black">
-              برنامه هفتگی تکالیف و تمرین در خانه
-            </h3>
-            <p className="text-[11px] text-slate-300 mt-0.5">
-              پس از انجام هر تمرین، دکمه «انجام دادم» را بزنید تا مربی تأیید و XP ثبت کند.
-            </p>
+
+          <div className="flex items-center gap-2 text-[11px] font-bold">
+            <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 px-2.5 py-1">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>
+                تأییدشده مربی: {approvedCount.toLocaleString("fa-IR")} از{" "}
+                {items.length.toLocaleString("fa-IR")}
+              </span>
+            </span>
+            {completedCount > 0 && (
+              <span className="rounded-xl bg-amber-400/20 border border-amber-300/40 text-amber-200 px-2.5 py-1">
+                در انتظار بررسی: {completedCount.toLocaleString("fa-IR")}
+              </span>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] font-bold">
-          <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 px-2.5 py-1">
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            <span>تأییدشده مربی: {approvedCount.toLocaleString("fa-IR")}</span>
-          </span>
-          {completedCount > 0 && (
-            <span className="rounded-xl bg-amber-400/20 border border-amber-300/40 text-amber-200 px-2.5 py-1">
-              در انتظار بررسی: {completedCount.toLocaleString("fa-IR")}
-            </span>
-          )}
-        </div>
+        {items.length > 0 && (
+          <div className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-emerald-400 transition-all duration-500"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        )}
       </div>
 
-      <div className="p-4 sm:p-5 space-y-4">
+      <div className="p-4 space-y-4">
         {errorMsg && (
           <div className="rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-xs font-bold text-rose-800">
             {errorMsg}
@@ -217,7 +237,9 @@ export default function WeeklyHomeDrillsBox({
             <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-5 text-center text-xs font-bold text-emerald-800 flex flex-col items-center gap-1.5">
               <CheckCircle2 className="h-6 w-6 text-emerald-600" />
               <span>
-                آفرین! تمام تمرین‌های خانگی این هفته انجام و توسط مربی تأیید شده‌اند ({approvedCount.toLocaleString("fa-IR")} تمرین).
+                {canSubmit
+                  ? `آفرین! تمام تمرین‌های خانگی این هفته انجام و توسط مربی تأیید شده‌اند (${approvedCount.toLocaleString("fa-IR")} تمرین).`
+                  : `عالی! تمام تمرین‌های خانگی این هفته (${approvedCount.toLocaleString("fa-IR")} تمرین) انجام و توسط مربی تأیید شده‌اند.`}
               </span>
             </div>
           ) : (
@@ -269,7 +291,8 @@ export default function WeeklyHomeDrillsBox({
                           )}
                           {item.target_reps && (
                             <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5">
-                              تکرار هدف: {item.target_reps.toLocaleString("fa-IR")}
+                              تکرار هدف:{" "}
+                              {item.target_reps.toLocaleString("fa-IR")}
                             </span>
                           )}
                         </div>
@@ -299,7 +322,7 @@ export default function WeeklyHomeDrillsBox({
                         {isWaiting ? (
                           <span className="inline-flex items-center gap-1 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 px-3 py-1.5 text-[11px] font-black">
                             <Clock className="h-3.5 w-3.5" />
-                            <span>در انتظار تأیید</span>
+                            <span>در انتظار تأیید مربی</span>
                           </span>
                         ) : canSubmit ? (
                           <button
@@ -314,8 +337,8 @@ export default function WeeklyHomeDrillsBox({
                             <span>انجام دادم</span>
                           </button>
                         ) : (
-                          <span className="text-[11px] font-bold text-slate-400">
-                            انجام نشده
+                          <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-500">
+                            هنوز انجام نشده
                           </span>
                         )}
                       </div>
