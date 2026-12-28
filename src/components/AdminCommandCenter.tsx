@@ -14,6 +14,7 @@ import AdminTermsManager from "@/components/AdminTermsManager";
 import AdminSiteAssetsManager from "@/components/AdminSiteAssetsManager";
 import AdminProfileModulesControl from "@/components/AdminProfileModulesControl";
 import AdminInsuranceAlert from "@/components/AdminInsuranceAlert";
+import AdminSurveyManager from "@/components/AdminSurveyManager";
 import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
 import AthleteReport360 from "@/components/AthleteReport360";
 import PushNotificationToggle from "@/components/PushNotificationToggle";
@@ -39,6 +40,7 @@ import {
   BellRing,
   ShoppingBag,
   Brain,
+  ClipboardList,
   X,
   ArrowUpLeft,
 } from "lucide-react";
@@ -55,6 +57,7 @@ type ActiveModuleKey =
   | "assets"
   | "modules"
   | "insurance"
+  | "surveys"
   | "push"
   | null;
 
@@ -73,6 +76,7 @@ interface CommandStats {
   activeDrills: number;
   activeCoaches: number;
   activeTerms: number;
+  activeSurveys: number;
 }
 
 const INITIAL_STATS: CommandStats = {
@@ -85,6 +89,7 @@ const INITIAL_STATS: CommandStats = {
   activeDrills: 0,
   activeCoaches: 0,
   activeTerms: 0,
+  activeSurveys: 0,
 };
 
 export default function AdminCommandCenter({
@@ -123,6 +128,7 @@ export default function AdminCommandCenter({
           coachRes,
           termRes,
           athListRes,
+          surveyRes,
         ] = await Promise.all([
           supabase
             .from("profiles")
@@ -166,9 +172,29 @@ export default function AdminCommandCenter({
             .select("id, full_name")
             .eq("role", "athlete")
             .order("full_name", { ascending: true }),
+          actorProfileId
+            ? fetch(
+                `/api/surveys?actorProfileId=${encodeURIComponent(
+                  actorProfileId
+                )}`,
+                { cache: "no-store" }
+              )
+                .then((r) =>
+                  r.ok
+                    ? (r.json() as Promise<{
+                        surveys?: { is_active?: boolean }[];
+                      }>)
+                    : null
+                )
+                .catch(() => null)
+            : Promise.resolve(null),
         ]);
 
         if (!mounted) return;
+
+        const activeSurveysCount = Array.isArray(surveyRes?.surveys)
+          ? surveyRes.surveys.filter((s) => Boolean(s.is_active)).length
+          : 0;
 
         setStats({
           activeAthletes: athRes.count ?? 0,
@@ -180,6 +206,7 @@ export default function AdminCommandCenter({
           activeDrills: drillRes.count ?? 0,
           activeCoaches: coachRes.count ?? 0,
           activeTerms: termRes.count ?? 0,
+          activeSurveys: activeSurveysCount,
         });
 
         if (!athListRes.error && athListRes.data) {
@@ -203,7 +230,7 @@ export default function AdminCommandCenter({
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [actorProfileId]);
 
   useEffect(() => {
     if (activeModule && workspaceRef.current) {
@@ -363,6 +390,16 @@ export default function AdminCommandCenter({
       icon: <BarChart3 className="h-5 w-5" />,
       accent: "from-amber-700 to-slate-900 text-white",
       href: "/dashboard/analytics",
+    },
+    {
+      id: "surveys",
+      title: "نظرسنجی و ارزیابی",
+      subtitle: "عملکرد مربیان، آموزش و خروجی اکسل",
+      kpiLabel: "نظرسنجی فعال",
+      kpiValue: fmt(stats.activeSurveys),
+      icon: <ClipboardList className="h-5 w-5" />,
+      accent: "from-teal-950 to-slate-900 text-white",
+      moduleKey: "surveys",
     },
     {
       id: "terms",
@@ -590,6 +627,10 @@ export default function AdminCommandCenter({
               actorProfileId={actorProfileId}
               role={actorRole}
             />
+          )}
+
+          {activeModule === "surveys" && (
+            <AdminSurveyManager actorProfileId={actorProfileId} />
           )}
 
           {activeModule === "terms" && <AdminTermsManager />}
