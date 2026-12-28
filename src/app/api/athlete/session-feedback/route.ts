@@ -63,7 +63,7 @@ export async function GET(req: NextRequest) {
         .select("session_number, eval_date, learning_score, xp_awarded, note")
         .eq("athlete_id", athleteId)
         .order("session_number", { ascending: false })
-        .limit(10),
+        .limit(24),
       supabase
         .from("athlete_behavior_logs")
         .select("log_type, tag, created_at")
@@ -149,7 +149,7 @@ export async function GET(req: NextRequest) {
     ) as {
       session_number: number;
       eval_date: string | null;
-      learning_score: number;
+      learning_score: number | null
       xp_awarded: number | null;
       note?: string | null;
     }[];
