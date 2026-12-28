@@ -23,6 +23,8 @@ import {
   Lock,
   Unlock,
   Sparkles,
+  MessageSquareHeart,
+  Send,
 } from "lucide-react";
 
 export interface CoachClassItem {
@@ -39,6 +41,14 @@ export interface CoachBriefingRow {
   current_overall_rating: number;
   readiness_status: string;
   recent_absences_14d: number;
+}
+
+interface FeedbackPresetItem {
+  id: string;
+  title: string;
+  body: string;
+  tone: string;
+  target_level_id: number | null;
 }
 
 type AttendanceStatus = "present" | "late" | "absent";
@@ -99,6 +109,27 @@ function toJalaliNumeric(isoDate: string): string {
   }
 }
 
+function getPresetToneClass(tone: string, active: boolean): string {
+  if (tone === "positive") {
+    return active
+      ? "bg-emerald-600 text-white border-emerald-700"
+      : "bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100";
+  }
+  if (tone === "attention") {
+    return active
+      ? "bg-amber-500 text-slate-950 border-amber-600"
+      : "bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100";
+  }
+  if (tone === "health") {
+    return active
+      ? "bg-sky-600 text-white border-sky-700"
+      : "bg-sky-50 text-sky-900 border-sky-200 hover:bg-sky-100";
+  }
+  return active
+    ? "bg-slate-900 text-amber-300 border-slate-900"
+    : "bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200";
+}
+
 function PlayerAvatar({
   name,
   avatarUrl,
@@ -149,6 +180,28 @@ export default function CoachCourtPanel({
   const [savingScoreMap, setSavingScoreMap] = useState<Record<string, boolean>>(
     {}
   );
+
+  // بازخورد کوتاه و پریست‌های تک‌لمسی برای هر ورزشکار
+  const [classLevelId, setClassLevelId] = useState<number | null>(null);
+  const [classMetaLoaded, setClassMetaLoaded] = useState(false);
+  const [feedbackPresets, setFeedbackPresets] = useState<FeedbackPresetItem[]>(
+    []
+  );
+  const [noteMap, setNoteMap] = useState<Record<string, string>>({});
+  const [presetIdMap, setPresetIdMap] = useState<Record<string, string | null>>(
+    {}
+  );
+  const [draftNoteMap, setDraftNoteMap] = useState<Record<string, string>>({});
+  const [draftPresetIdMap, setDraftPresetIdMap] = useState<
+    Record<string, string | null>
+  >({});
+  const [openFeedbackAthleteId, setOpenFeedbackAthleteId] = useState<
+    string | null
+  >(null);
+  const [savingNoteMap, setSavingNoteMap] = useState<Record<string, boolean>>(
+    {}
+  );
+
   const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [savingMap, setSavingMap] = useState<Record<string, boolean>>({});
   const [bulkSaving, setBulkSaving] = useState(false);
@@ -211,23 +264,32 @@ export default function CoachCourtPanel({
     };
   }, [selectedClassId, sessionNumber, recordedBy]);
 
-  // بررسی اینکه آیا کاربر فعلی سرمربی این کلاس است و کلاس کمک‌مربی دارد یا خیر
+  // دریافت سطح کلاس و بررسی سرمربی/کمک‌مربی
   useEffect(() => {
     if (!selectedClassId || !recordedBy) {
       setAssistantCoach(null);
       setAssistantStatus("present");
+      setClassLevelId(null);
+      setClassMetaLoaded(false);
       return;
     }
 
     let cancelled = false;
-    async function loadClassAssistant() {
+    setClassMetaLoaded(false);
+
+    async function loadClassMeta() {
       const { data: cls } = await supabase
         .from("classes")
-        .select("coach_id, assistant_coach_id")
+        .select("coach_id, assistant_coach_id, level_id")
         .eq("id", selectedClassId)
         .maybeSingle();
 
       if (cancelled) return;
+
+      setClassLevelId(
+        typeof cls?.level_id === "number" ? cls.level_id : null
+      );
+      setClassMetaLoaded(true);
 
       if (
         !cls?.assistant_coach_id ||
@@ -252,11 +314,47 @@ export default function CoachCourtPanel({
       }
     }
 
-    void loadClassAssistant();
+    void loadClassMeta();
     return () => {
       cancelled = true;
     };
   }, [selectedClassId, recordedBy]);
+
+  // دریافت پیام‌های آماده بازخورد متناسب با سطح کلاس
+  useEffect(() => {
+    if (!selectedClassId || !recordedBy || !classMetaLoaded) {
+      setFeedbackPresets([]);
+      return;
+    }
+
+    let cancelled = false;
+    async function loadPresets() {
+      try {
+        const qs = new URLSearchParams({
+          mode: "presets",
+          actorProfileId: recordedBy!,
+        });
+        if (classLevelId !== null) {
+          qs.set("level_id", String(classLevelId));
+        }
+        const res = await fetch(
+          `/api/athlete/engagement-content?${qs.toString()}`,
+          { cache: "no-store" }
+        );
+        const data = await res.json().catch(() => null);
+        if (!cancelled && res.ok && Array.isArray(data?.presets)) {
+          setFeedbackPresets(data.presets as FeedbackPresetItem[]);
+        }
+      } catch {
+        if (!cancelled) setFeedbackPresets([]);
+      }
+    }
+
+    void loadPresets();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedClassId, recordedBy, classLevelId, classMetaLoaded]);
 
   // بارگذاری وضعیت حضور/غیبت کمک‌مربی برای جلسه و تاریخ فعلی
   useEffect(() => {
@@ -344,6 +442,12 @@ export default function CoachCourtPanel({
       setAttendanceMap({});
       setScoreMap({});
       setXpMap({});
+      setNoteMap({});
+      setPresetIdMap({});
+      setDraftNoteMap({});
+      setDraftPresetIdMap({});
+      setOpenFeedbackAthleteId(null);
+      setSavingNoteMap({});
       setSavingScoreMap({});
       setSavingMap({});
       setBulkSaving(false);
@@ -364,6 +468,12 @@ export default function CoachCourtPanel({
       setAttendanceMap({});
       setScoreMap({});
       setXpMap({});
+      setNoteMap({});
+      setPresetIdMap({});
+      setDraftNoteMap({});
+      setDraftPresetIdMap({});
+      setOpenFeedbackAthleteId(null);
+      setSavingNoteMap({});
       setSavingScoreMap({});
       setSavingMap({});
       setBulkSaving(false);
@@ -429,6 +539,8 @@ export default function CoachCourtPanel({
 
         const nextScores: Record<string, number> = {};
         const nextXp: Record<string, number> = {};
+        const nextNotes: Record<string, string> = {};
+        const nextPresets: Record<string, string | null> = {};
         const evalRows = Array.isArray(evalData?.evaluations)
           ? evalData.evaluations
           : [];
@@ -436,9 +548,11 @@ export default function CoachCourtPanel({
           athlete_id?: string;
           learning_score?: number | null;
           xp_awarded?: number | null;
+          note?: string | null;
+          feedback_preset_id?: string | null;
         }[]) {
+          if (!ev.athlete_id) continue;
           if (
-            ev.athlete_id &&
             typeof ev.learning_score === "number" &&
             ev.learning_score >= 1 &&
             ev.learning_score <= 5
@@ -448,9 +562,19 @@ export default function CoachCourtPanel({
               nextXp[ev.athlete_id] = ev.xp_awarded;
             }
           }
+          if (typeof ev.note === "string" && ev.note.trim()) {
+            nextNotes[ev.athlete_id] = ev.note.trim();
+          }
+          if (ev.feedback_preset_id) {
+            nextPresets[ev.athlete_id] = ev.feedback_preset_id;
+          }
         }
         setScoreMap(nextScores);
         setXpMap(nextXp);
+        setNoteMap(nextNotes);
+        setPresetIdMap(nextPresets);
+        setDraftNoteMap(nextNotes);
+        setDraftPresetIdMap(nextPresets);
 
         const nextMap: Record<string, AttendanceStatus> = {};
         let existingDate: string | null = null;
@@ -666,9 +790,13 @@ export default function CoachCourtPanel({
 
       const xpAwarded = Number(data?.xpAwarded || 0);
       setXpMap((prev) => ({ ...prev, [row.athlete_id]: xpAwarded }));
-      setInfoMsg(
-        `نمره یادگیری ${score.toLocaleString("fa-IR")} از ۵ و ${xpAwarded.toLocaleString("fa-IR")} XP برای ${row.full_name} ثبت شد.`
-      );
+      if (data?.xpLedgerWarning) {
+        setErrorMsg(String(data.xpLedgerWarning));
+      } else {
+        setInfoMsg(
+          `نمره یادگیری ${score.toLocaleString("fa-IR")} از ۵ و ${xpAwarded.toLocaleString("fa-IR")} XP برای ${row.full_name} ثبت شد.`
+        );
+      }
     } catch (err: unknown) {
       if (contextKeyRef.current === requestKey) {
         setScoreMap((prev) => {
@@ -690,6 +818,111 @@ export default function CoachCourtPanel({
     } finally {
       if (contextKeyRef.current === requestKey) {
         setSavingScoreMap((prev) => {
+          const next = { ...prev };
+          delete next[row.athlete_id];
+          return next;
+        });
+      }
+    }
+  }
+
+  async function handleSaveFeedback(
+    row: CoachBriefingRow,
+    overrideNote?: string,
+    overridePresetId?: string | null
+  ) {
+    if (
+      !selectedClassId ||
+      isCurrentLocked ||
+      savingNoteMap[row.athlete_id]
+    ) {
+      return;
+    }
+
+    const actorId = recordedBy;
+    if (!actorId) {
+      setErrorMsg(
+        "شناسه مربی یافت نشد یا در حالت دمو هستید. لطفاً با حساب واقعی مربی وارد شوید."
+      );
+      return;
+    }
+
+    const rawNote =
+      overrideNote !== undefined
+        ? overrideNote
+        : draftNoteMap[row.athlete_id] ?? "";
+    const cleanNote = rawNote.trim();
+    const chosenPresetId =
+      overridePresetId !== undefined
+        ? overridePresetId
+        : cleanNote
+        ? draftPresetIdMap[row.athlete_id] ?? null
+        : null;
+
+    const requestKey = `${selectedClassId}::${sessionNumber}::${actorId}`;
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setSavingNoteMap((prev) => ({ ...prev, [row.athlete_id]: true }));
+
+    try {
+      const res = await fetch("/api/coach/session-evaluations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actorProfileId: actorId,
+          classId: selectedClassId,
+          athleteId: row.athlete_id,
+          sessionNumber,
+          evalDate: sessionDate || getTodayIso(),
+          note: cleanNote || null,
+          feedbackPresetId: chosenPresetId,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+          data?.error || `خطا در ذخیره بازخورد ${row.full_name}`
+        );
+      }
+
+      if (contextKeyRef.current !== requestKey) return;
+
+      setNoteMap((prev) => {
+        const next = { ...prev };
+        if (cleanNote) next[row.athlete_id] = cleanNote;
+        else delete next[row.athlete_id];
+        return next;
+      });
+      setPresetIdMap((prev) => ({
+        ...prev,
+        [row.athlete_id]: chosenPresetId,
+      }));
+      setDraftNoteMap((prev) => {
+        const next = { ...prev };
+        if (cleanNote) next[row.athlete_id] = cleanNote;
+        else delete next[row.athlete_id];
+        return next;
+      });
+      setDraftPresetIdMap((prev) => ({
+        ...prev,
+        [row.athlete_id]: chosenPresetId,
+      }));
+      setOpenFeedbackAthleteId(null);
+      setInfoMsg(
+        cleanNote
+          ? `بازخورد جلسه ${sessionNumber.toLocaleString("fa-IR")} برای ${row.full_name} ذخیره شد.`
+          : `بازخورد جلسه ${sessionNumber.toLocaleString("fa-IR")} برای ${row.full_name} پاک شد.`
+      );
+    } catch (err: unknown) {
+      if (contextKeyRef.current === requestKey) {
+        setErrorMsg(
+          err instanceof Error ? err.message : "خطا در ذخیره بازخورد."
+        );
+      }
+    } finally {
+      if (contextKeyRef.current === requestKey) {
+        setSavingNoteMap((prev) => {
           const next = { ...prev };
           delete next[row.athlete_id];
           return next;
@@ -1250,6 +1483,11 @@ export default function CoachCourtPanel({
             const currentScore = scoreMap[row.athlete_id];
             const currentXp = xpMap[row.athlete_id];
             const isSavingScore = Boolean(savingScoreMap[row.athlete_id]);
+            const savedNote = noteMap[row.athlete_id] || "";
+            const draftNote = draftNoteMap[row.athlete_id] ?? "";
+            const draftPresetId = draftPresetIdMap[row.athlete_id] ?? null;
+            const isSavingNote = Boolean(savingNoteMap[row.athlete_id]);
+            const isFeedbackOpen = openFeedbackAthleteId === row.athlete_id;
 
             return (
               <div
@@ -1293,7 +1531,7 @@ export default function CoachCourtPanel({
                   </button>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {(isSaving || isSavingScore) && (
+                    {(isSaving || isSavingScore || isSavingNote) && (
                       <Loader2 className="h-4 w-4 animate-spin text-slate-400 shrink-0" />
                     )}
                     <button
@@ -1390,6 +1628,141 @@ export default function CoachCourtPanel({
                       );
                     })}
                   </div>
+                </div>
+
+                {/* بازخورد کوتاه و دکمه‌های آماده تک‌لمسی برای نمایش در پنل ورزشکار */}
+                <div className="space-y-2 pt-1.5 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isFeedbackOpen) {
+                        setOpenFeedbackAthleteId(null);
+                      } else {
+                        setDraftNoteMap((prev) => ({
+                          ...prev,
+                          [row.athlete_id]: noteMap[row.athlete_id] || "",
+                        }));
+                        setDraftPresetIdMap((prev) => ({
+                          ...prev,
+                          [row.athlete_id]:
+                            presetIdMap[row.athlete_id] ?? null,
+                        }));
+                        setOpenFeedbackAthleteId(row.athlete_id);
+                      }
+                    }}
+                    className="w-full flex items-center justify-between gap-2 text-right rounded-xl bg-slate-50 hover:bg-rose-50/70 px-3 py-2 text-[11px] font-bold text-slate-700 transition"
+                  >
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <MessageSquareHeart className="h-3.5 w-3.5 text-rose-800 shrink-0" />
+                      <span className="truncate">
+                        {savedNote
+                          ? `بازخورد ثبت‌شده: ${savedNote}`
+                          : "ثبت بازخورد کوتاه برای بازیکن"}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[10px] font-black text-rose-800">
+                      {isFeedbackOpen
+                        ? "بستن"
+                        : savedNote
+                        ? "ویرایش"
+                        : "باز کردن"}
+                    </span>
+                  </button>
+
+                  {isFeedbackOpen && (
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
+                      {feedbackPresets.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-bold text-slate-500">
+                            پیام‌های آماده (با یک لمس انتخاب کنید):
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {feedbackPresets.map((preset) => {
+                              const active = draftPresetId === preset.id;
+                              return (
+                                <button
+                                  key={preset.id}
+                                  type="button"
+                                  disabled={isCurrentLocked || isSavingNote}
+                                  onClick={() => {
+                                    setDraftNoteMap((prev) => ({
+                                      ...prev,
+                                      [row.athlete_id]: preset.body,
+                                    }));
+                                    setDraftPresetIdMap((prev) => ({
+                                      ...prev,
+                                      [row.athlete_id]: preset.id,
+                                    }));
+                                  }}
+                                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-50 ${getPresetToneClass(
+                                    preset.tone,
+                                    active
+                                  )}`}
+                                >
+                                  {preset.title}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      <textarea
+                        rows={2}
+                        disabled={isCurrentLocked || isSavingNote || !recordedBy}
+                        placeholder="بازخورد کوتاه برای نمایش در کارنامه بازیکن..."
+                        value={draftNote}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDraftNoteMap((prev) => ({
+                            ...prev,
+                            [row.athlete_id]: val,
+                          }));
+                          if (!val.trim()) {
+                            setDraftPresetIdMap((prev) => ({
+                              ...prev,
+                              [row.athlete_id]: null,
+                            }));
+                          }
+                        }}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-rose-800 disabled:opacity-60"
+                      />
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={
+                            isCurrentLocked || isSavingNote || !recordedBy
+                          }
+                          onClick={() => void handleSaveFeedback(row)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-rose-900 hover:bg-rose-800 text-white px-3.5 py-2 text-xs font-black transition disabled:opacity-50"
+                        >
+                          {isSavingNote ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Send className="h-3.5 w-3.5" />
+                          )}
+                          <span>ذخیره بازخورد</span>
+                        </button>
+
+                        {(savedNote || draftNote.trim()) && (
+                          <button
+                            type="button"
+                            disabled={
+                              isCurrentLocked || isSavingNote || !recordedBy
+                            }
+                            onClick={() =>
+                              void handleSaveFeedback(row, "", null)
+                            }
+                            className="inline-flex items-center gap-1 rounded-xl bg-white hover:bg-rose-50 border border-slate-300 text-rose-700 px-3 py-2 text-xs font-bold transition disabled:opacity-50"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            <span>پاک کردن</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             );
