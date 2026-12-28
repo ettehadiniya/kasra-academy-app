@@ -15,6 +15,7 @@ import AdminSiteAssetsManager from "@/components/AdminSiteAssetsManager";
 import AdminProfileModulesControl from "@/components/AdminProfileModulesControl";
 import AdminInsuranceAlert from "@/components/AdminInsuranceAlert";
 import AdminSurveyManager from "@/components/AdminSurveyManager";
+import AdminEngagementContentManager from "@/components/AdminEngagementContentManager";
 import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
 import AthleteReport360 from "@/components/AthleteReport360";
 import PushNotificationToggle from "@/components/PushNotificationToggle";
@@ -41,6 +42,7 @@ import {
   ShoppingBag,
   Brain,
   ClipboardList,
+  Lightbulb,
   X,
   ArrowUpLeft,
 } from "lucide-react";
@@ -58,6 +60,7 @@ type ActiveModuleKey =
   | "modules"
   | "insurance"
   | "surveys"
+  | "engagement"
   | "push"
   | null;
 
@@ -77,6 +80,7 @@ interface CommandStats {
   activeCoaches: number;
   activeTerms: number;
   activeSurveys: number;
+  engagementItems: number;
 }
 
 const INITIAL_STATS: CommandStats = {
@@ -90,6 +94,7 @@ const INITIAL_STATS: CommandStats = {
   activeCoaches: 0,
   activeTerms: 0,
   activeSurveys: 0,
+  engagementItems: 0,
 };
 
 export default function AdminCommandCenter({
@@ -101,7 +106,6 @@ export default function AdminCommandCenter({
   const [activeModule, setActiveModule] = useState<ActiveModuleKey>(null);
   const workspaceRef = useRef<HTMLElement | null>(null);
 
-  // برای ماژول گزارش ۳۶۰ درجه
   const [athletes, setAthletes] = useState<{ id: string; full_name: string }[]>(
     []
   );
@@ -129,6 +133,7 @@ export default function AdminCommandCenter({
           termRes,
           athListRes,
           surveyRes,
+          engagementRes,
         ] = await Promise.all([
           supabase
             .from("profiles")
@@ -188,12 +193,31 @@ export default function AdminCommandCenter({
                 )
                 .catch(() => null)
             : Promise.resolve(null),
+          actorProfileId
+            ? fetch(
+                `/api/athlete/engagement-content?mode=admin&actorProfileId=${encodeURIComponent(
+                  actorProfileId
+                )}`,
+                { cache: "no-store" }
+              )
+                .then((r) =>
+                  r.ok
+                    ? (r.json() as Promise<{
+                        contents?: { is_active?: boolean }[];
+                      }>)
+                    : null
+                )
+                .catch(() => null)
+            : Promise.resolve(null),
         ]);
 
         if (!mounted) return;
 
         const activeSurveysCount = Array.isArray(surveyRes?.surveys)
           ? surveyRes.surveys.filter((s) => Boolean(s.is_active)).length
+          : 0;
+        const activeEngagementCount = Array.isArray(engagementRes?.contents)
+          ? engagementRes.contents.filter((c) => Boolean(c.is_active)).length
           : 0;
 
         setStats({
@@ -207,6 +231,7 @@ export default function AdminCommandCenter({
           activeCoaches: coachRes.count ?? 0,
           activeTerms: termRes.count ?? 0,
           activeSurveys: activeSurveysCount,
+          engagementItems: activeEngagementCount,
         });
 
         if (!athListRes.error && athListRes.data) {
@@ -402,6 +427,16 @@ export default function AdminCommandCenter({
       moduleKey: "surveys",
     },
     {
+      id: "engagement",
+      title: "محتوای انگیزشی و بازخورد",
+      subtitle: "پیام مربی، اصطلاحات، تغذیه و مدال‌ها",
+      kpiLabel: "محتوای فعال",
+      kpiValue: fmt(stats.engagementItems),
+      icon: <Lightbulb className="h-5 w-5" />,
+      accent: "from-amber-700 to-slate-900 text-white",
+      moduleKey: "engagement",
+    },
+    {
       id: "terms",
       title: "مدیریت ترم‌ها",
       subtitle: "فعال‌سازی و زمان‌بندی ترم",
@@ -475,7 +510,6 @@ export default function AdminCommandCenter({
 
   return (
     <div dir="rtl" className="space-y-5">
-      {/* هدر وضعیت سریع مرکز فرماندهی */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white border border-slate-200 px-4 py-3 shadow-sm">
         <div>
           <h2 className="text-sm sm:text-base font-black text-slate-900">
@@ -499,7 +533,6 @@ export default function AdminCommandCenter({
         )}
       </div>
 
-      {/* گرید مربعی ریسپانسیو دکمه‌های فرماندهی */}
       <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
         {tiles.map((tile) => {
           const isSelected = Boolean(
@@ -576,7 +609,6 @@ export default function AdminCommandCenter({
         })}
       </section>
 
-      {/* میز کار فعال (نمایش ماژول انتخاب‌شده زیر گرید) */}
       {activeModule && (
         <section
           ref={workspaceRef}
@@ -631,6 +663,10 @@ export default function AdminCommandCenter({
 
           {activeModule === "surveys" && (
             <AdminSurveyManager actorProfileId={actorProfileId} />
+          )}
+
+          {activeModule === "engagement" && (
+            <AdminEngagementContentManager actorProfileId={actorProfileId} />
           )}
 
           {activeModule === "terms" && <AdminTermsManager />}
@@ -702,7 +738,6 @@ export default function AdminCommandCenter({
         </section>
       )}
 
-      {/* مودال گزارش ۳۶۰ درجه */}
       {reportAthlete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm print:static print:bg-white print:p-0 print:block">
           <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-slate-50 p-4 sm:p-6 shadow-2xl border border-slate-200 space-y-4 print:max-h-none print:overflow-visible print:border-0 print:shadow-none print:bg-white print:p-0">
