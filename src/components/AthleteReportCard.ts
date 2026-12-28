@@ -53,6 +53,11 @@ interface SessionEvalRow {
   eval_date?: string | null;
 }
 
+interface SessionFeedbackApiResponse {
+  ok?: boolean;
+  evaluations?: SessionEvalRow[];
+}
+
 interface ProfileInfo {
   birth_date: string | null;
   height_cm: number | null;
@@ -112,9 +117,14 @@ function toJalali(dateInput?: string | null): string {
     return trimmed;
   }
   try {
-    const d = new Date(trimmed);
+    const normalized =
+      trimmed.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+        ? `${trimmed}T12:00:00Z`
+        : trimmed;
+    const d = new Date(normalized);
     if (Number.isNaN(d.getTime())) return trimmed;
     return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+      timeZone: "Asia/Tehran",
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
@@ -268,10 +278,16 @@ export default function AthleteReportCard({
           )
           .eq("athlete_id", athleteId)
           .order("session_number", { ascending: true }),
-        supabase
-          .from("session_evaluations")
-          .select("session_number, learning_score, xp_awarded, note, eval_date")
-          .eq("athlete_id", athleteId),
+        fetch(
+          `/api/athlete/session-feedback?athleteId=${encodeURIComponent(
+            athleteId
+          )}`,
+          { cache: "no-store" }
+        )
+          .then((r) =>
+            r.ok ? (r.json() as Promise<SessionFeedbackApiResponse>) : null
+          )
+          .catch(() => null),
         supabase
           .from("xp_ledger")
           .select("points")
@@ -353,8 +369,8 @@ export default function AthleteReportCard({
         setAttendance([]);
       }
 
-      if (!evalRes.error && evalRes.data) {
-        setSessionEvals(evalRes.data as SessionEvalRow[]);
+      if (evalRes && Array.isArray(evalRes.evaluations)) {
+        setSessionEvals(evalRes.evaluations);
       } else {
         setSessionEvals([]);
       }
@@ -698,6 +714,10 @@ export default function AthleteReportCard({
                 const ev = evalBySession[sessionNum];
                 const st = rec ? normalizeAttendanceStatus(rec.status) : null;
                 const isSelected = selectedSessionNum === sessionNum;
+                const hasScore =
+                  typeof ev?.learning_score === "number" &&
+                  ev.learning_score > 0;
+                const hasNote = Boolean(ev?.note?.trim());
 
                 const colorCls =
                   st === "present"
@@ -706,6 +726,8 @@ export default function AthleteReportCard({
                     ? "bg-amber-400 text-slate-950 border-amber-500"
                     : st === "absent"
                     ? "bg-rose-600 text-white border-rose-700"
+                    : hasScore || hasNote
+                    ? "bg-slate-800 text-amber-300 border-slate-900"
                     : "bg-slate-100 text-slate-400 border-slate-200";
 
                 const dateLabel = rec
@@ -726,9 +748,13 @@ export default function AthleteReportCard({
                     }`}
                   >
                     <span>{sessionNum}</span>
-                    {ev?.learning_score ? (
+                    {hasScore ? (
                       <span className="inline-flex items-center gap-0.5 text-[9px] font-black mt-0.5 bg-black/20 rounded px-1">
-                        ★{ev.learning_score}
+                        ★{ev!.learning_score}
+                      </span>
+                    ) : hasNote ? (
+                      <span className="text-[9px] font-black mt-0.5 bg-black/20 rounded px-1">
+                        نکته
                       </span>
                     ) : shortDate ? (
                       <span className="text-[9px] font-normal opacity-90 mt-0.5">
@@ -748,20 +774,24 @@ export default function AthleteReportCard({
                     جزئیات جلسه {selectedSessionNum.toLocaleString("fa-IR")}
                   </span>
                   <div className="flex items-center gap-1.5">
-                    {activeSessionEval?.learning_score && (
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 text-amber-950 px-2 py-0.5 text-[11px] font-black">
-                        <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
-                        نمره یادگیری:{" "}
-                        {activeSessionEval.learning_score.toLocaleString("fa-IR")}{" "}
-                        از ۵
-                      </span>
-                    )}
-                    {typeof activeSessionEval?.xp_awarded === "number" && (
-                      <span className="rounded-lg bg-slate-900 text-amber-300 px-2 py-0.5 text-[11px] font-black">
-                        +{activeSessionEval.xp_awarded.toLocaleString("fa-IR")}{" "}
-                        XP
-                      </span>
-                    )}
+                    {typeof activeSessionEval?.learning_score === "number" &&
+                      activeSessionEval.learning_score > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 text-amber-950 px-2 py-0.5 text-[11px] font-black">
+                          <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
+                          نمره یادگیری:{" "}
+                          {activeSessionEval.learning_score.toLocaleString(
+                            "fa-IR"
+                          )}{" "}
+                          از ۵
+                        </span>
+                      )}
+                    {typeof activeSessionEval?.xp_awarded === "number" &&
+                      activeSessionEval.xp_awarded > 0 && (
+                        <span className="rounded-lg bg-slate-900 text-amber-300 px-2 py-0.5 text-[11px] font-black">
+                          +{activeSessionEval.xp_awarded.toLocaleString("fa-IR")}{" "}
+                          XP
+                        </span>
+                      )}
                   </div>
                 </div>
 
@@ -771,7 +801,7 @@ export default function AthleteReportCard({
                   </p>
                 ) : (
                   <div className="text-[11px] text-slate-700 space-y-1">
-                    {activeSessionAtt && (
+                    {activeSessionAtt ? (
                       <div>
                         وضعیت حضور:{" "}
                         <strong>
@@ -792,7 +822,13 @@ export default function AthleteReportCard({
                               activeSessionAtt.created_at
                           )}
                       </div>
-                    )}
+                    ) : activeSessionEval?.eval_date ? (
+                      <div>
+                        تاریخ ثبت ارزیابی:{" "}
+                        <strong>{toJalali(activeSessionEval.eval_date)}</strong>
+                      </div>
+                    ) : null}
+
                     {(activeSessionEval?.note || activeSessionAtt?.note) && (
                       <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5 text-slate-800">
                         یادداشت مربی:{" "}
