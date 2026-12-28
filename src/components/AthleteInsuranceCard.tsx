@@ -17,6 +17,7 @@ import {
 interface AthleteInsuranceCardProps {
   athleteId: string;
   title?: string;
+  defaultCollapsed?: boolean;
 }
 
 const INSURANCE_PORTAL_URL = "https://athlete.ifsm.ir/login";
@@ -133,6 +134,7 @@ function daysUntilJalali(targetStr: string): number | null {
 export default function AthleteInsuranceCard({
   athleteId,
   title = "کارت بیمه ورزشی",
+  defaultCollapsed = false,
 }: AthleteInsuranceCardProps) {
   const [status, setStatus] = useState<string>("unknown");
   const [expiryJalali, setExpiryJalali] = useState<string>("");
@@ -184,7 +186,12 @@ export default function AthleteInsuranceCard({
   const isActiveStatus = status === "active" || status === "valid";
   const isCompletedAndValid =
     !loading && isActiveStatus && daysLeft !== null && daysLeft > 30;
-  const isOpen = manualOpen !== null ? manualOpen : !isCompletedAndValid;
+  const isOpen =
+    manualOpen !== null
+      ? manualOpen
+      : defaultCollapsed
+      ? false
+      : !isCompletedAndValid;
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -303,13 +310,22 @@ export default function AthleteInsuranceCard({
         onClick={() => setManualOpen(!isOpen)}
         className="w-full flex flex-wrap items-center justify-between gap-2 text-right"
       >
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <ShieldCheck
             className={`h-4 w-4 shrink-0 ${
               isCompletedAndValid ? "text-emerald-600" : "text-rose-800"
             }`}
           />
-          <h3 className="text-sm font-extrabold text-slate-900">{title}</h3>
+          <div className="min-w-0">
+            <h3 className="text-sm font-extrabold text-slate-900 truncate">
+              {title}
+            </h3>
+            {!isOpen && (
+              <p className="text-[10px] text-slate-500">
+                برای ثبت یا تمدید بیمه ورزشی، باز کنید
+              </p>
+            )}
+          </div>
         </div>
 
         {!loading && (
