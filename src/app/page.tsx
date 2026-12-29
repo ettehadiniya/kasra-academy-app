@@ -12,6 +12,11 @@ import HomePageClient, {
   type SiteSettings,
   type TopXpAthlete,
 } from "@/components/HomePageClient";
+import HomeShowcaseExtras, {
+  type HomePartnerItem,
+  type HomeReelItem,
+  type HomeSponsorItem,
+} from "@/components/HomeShowcaseExtras";
 
 export const dynamic = "force-dynamic";
 
@@ -118,6 +123,28 @@ interface PublicActiveClassRow {
   remaining_capacity: number | null;
 }
 
+interface RawBannerRow {
+  id: string;
+  title: string;
+  subtitle?: string | null;
+  image_url?: string | null;
+  link_url?: string | null;
+  placement?: string | null;
+  badge_text?: string | null;
+  cta_text?: string | null;
+  alt_text?: string | null;
+  sponsor_name?: string | null;
+  starts_at?: string | null;
+  ends_at?: string | null;
+}
+
+interface LoadedHomeBundle {
+  initialData: HomeInitialData;
+  reels: HomeReelItem[];
+  sponsors: HomeSponsorItem[];
+  partners: HomePartnerItem[];
+}
+
 function safeInitial(value?: string | null, fallback = "ک"): string {
   const trimmed = (value ?? "").trim();
   return trimmed.length > 0 ? trimmed.charAt(0) : fallback;
@@ -154,55 +181,105 @@ function parseVariants(raw: unknown): string[] {
     .filter((v) => v.length > 0);
 }
 
-async function fetchPromoBanners(
+async function fetchCategorizedBanners(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: any
-): Promise<PromoBannerCard[]> {
+): Promise<{
+  promoCards: PromoBannerCard[];
+  sponsors: HomeSponsorItem[];
+  partners: HomePartnerItem[];
+}> {
   const fullRes = await supabase
     .from("banners")
     .select(
-      "id, title, subtitle, image_url, link_url, placement, badge, cta_text, alt_text, sponsor_name, starts_at, ends_at"
+      "id, title, subtitle, image_url, link_url, placement, badge_text, cta_text, alt_text, sponsor_name, starts_at, ends_at"
     )
     .eq("is_active", true)
     .order("sort_order", { ascending: true })
     .order("created_at", { ascending: false })
-    .limit(10);
+    .limit(40);
 
   if (!fullRes.error && Array.isArray(fullRes.data)) {
-    return (fullRes.data as PromoBannerCard[]).filter((row) =>
+    const activeRows = (fullRes.data as RawBannerRow[]).filter((row) =>
       isWithinSchedule(row.starts_at, row.ends_at)
     );
+
+    const sponsors: HomeSponsorItem[] = [];
+    const partners: HomePartnerItem[] = [];
+    const promoCards: PromoBannerCard[] = [];
+
+    for (const row of activeRows) {
+      const place = String(row.placement || "").trim().toLowerCase();
+      if (place === "partner_exchange") {
+        partners.push({
+          id: row.id,
+          title: row.title,
+          subtitle: row.subtitle ?? null,
+          image_url: row.image_url ?? null,
+          link_url: row.link_url ?? null,
+        });
+      } else if (
+        place === "sponsor_mid" ||
+        place === "sponsor_top" ||
+        Boolean(row.sponsor_name?.trim())
+      ) {
+        sponsors.push({
+          id: row.id,
+          title: row.title,
+          subtitle: row.subtitle ?? null,
+          sponsor_name: row.sponsor_name ?? null,
+          badge_text: row.badge_text ?? null,
+          cta_text: row.cta_text ?? null,
+          image_url: row.image_url ?? null,
+          link_url: row.link_url ?? null,
+        });
+      } else {
+        promoCards.push({
+          id: row.id,
+          title: row.title,
+          subtitle: row.subtitle ?? null,
+          image_url: row.image_url || "",
+          link_url: row.link_url ?? null,
+          placement: row.placement ?? null,
+          badge: row.badge_text ?? null,
+          cta_text: row.cta_text ?? null,
+          alt_text: row.alt_text ?? null,
+          sponsor_name: row.sponsor_name ?? null,
+          starts_at: row.starts_at ?? null,
+          ends_at: row.ends_at ?? null,
+        } as PromoBannerCard);
+      }
+    }
+
+    return {
+      promoCards: promoCards.slice(0, 10),
+      sponsors: sponsors.slice(0, 12),
+      partners: partners.slice(0, 20),
+    };
   }
 
-  const legacyRes = await supabase
-    .from("banners")
-    .select("id, title, subtitle, image_url, link_url")
-    .eq("is_active", true)
-    .order("sort_order", { ascending: true })
-    .order("created_at", { ascending: false })
-    .limit(6);
-
-  if (!legacyRes.error && Array.isArray(legacyRes.data)) {
-    return legacyRes.data as PromoBannerCard[];
-  }
-
-  return [];
+  return { promoCards: [], sponsors: [], partners: [] };
 }
 
-async function loadInitialHomeData(): Promise<HomeInitialData> {
-  const fallback: HomeInitialData = {
-    hydratedFromServer: false,
-    banners: DEFAULT_BANNERS,
-    promoCards: [],
-    classes: [],
-    classesError: false,
-    activeTermTitle: "ترم جاری",
-    coaches: DEFAULT_COACHES,
-    topXp: [],
-    podcasts: [],
-    resources: [],
-    products: [],
-    settings: DEFAULT_SETTINGS,
+async function loadInitialHomeData(): Promise<LoadedHomeBundle> {
+  const fallback: LoadedHomeBundle = {
+    initialData: {
+      hydratedFromServer: false,
+      banners: DEFAULT_BANNERS,
+      promoCards: [],
+      classes: [],
+      classesError: false,
+      activeTermTitle: "ترم جاری",
+      coaches: DEFAULT_COACHES,
+      topXp: [],
+      podcasts: [],
+      resources: [],
+      products: [],
+      settings: DEFAULT_SETTINGS,
+    },
+    reels: [],
+    sponsors: [],
+    partners: [],
   };
 
   const url =
@@ -231,7 +308,8 @@ async function loadInitialHomeData(): Promise<HomeInitialData> {
       podRes,
       resRes,
       prodRes,
-      promoCards,
+      reelRes,
+      bannerBundle,
     ] = await Promise.all([
       supabase
         .from("home_banners")
@@ -278,7 +356,15 @@ async function loadInitialHomeData(): Promise<HomeInitialData> {
         .order("sort_order", { ascending: true })
         .order("created_at", { ascending: false })
         .limit(12),
-      fetchPromoBanners(supabase),
+      supabase
+        .from("media_library")
+        .select("id, title, description, media_url, cover_url")
+        .eq("is_active", true)
+        .eq("media_type", "video")
+        .eq("category", "home_reel")
+        .order("created_at", { ascending: false })
+        .limit(12),
+      fetchCategorizedBanners(supabase),
     ]);
 
     const banners: BannerSlide[] =
@@ -395,6 +481,11 @@ async function loadInitialHomeData(): Promise<HomeInitialData> {
           }))
         : [];
 
+    const reels: HomeReelItem[] =
+      !reelRes.error && Array.isArray(reelRes.data)
+        ? (reelRes.data as HomeReelItem[]).filter((r) => Boolean(r.media_url))
+        : [];
+
     const acad = !acadRes.error ? acadRes.data : null;
     const site = !siteRes.error ? siteRes.data : null;
 
@@ -442,18 +533,23 @@ async function loadInitialHomeData(): Promise<HomeInitialData> {
     };
 
     return {
-      hydratedFromServer: true,
-      banners,
-      promoCards,
-      classes,
-      classesError,
-      activeTermTitle,
-      coaches: coaches.length > 0 ? coaches : DEFAULT_COACHES,
-      topXp,
-      podcasts,
-      resources,
-      products,
-      settings,
+      initialData: {
+        hydratedFromServer: true,
+        banners,
+        promoCards: bannerBundle.promoCards,
+        classes,
+        classesError,
+        activeTermTitle,
+        coaches: coaches.length > 0 ? coaches : DEFAULT_COACHES,
+        topXp,
+        podcasts,
+        resources,
+        products,
+        settings,
+      },
+      reels,
+      sponsors: bannerBundle.sponsors,
+      partners: bannerBundle.partners,
     };
   } catch {
     return fallback;
@@ -461,7 +557,8 @@ async function loadInitialHomeData(): Promise<HomeInitialData> {
 }
 
 export default async function HomePage() {
-  const initialData = await loadInitialHomeData();
+  const { initialData, reels, sponsors, partners } =
+    await loadInitialHomeData();
 
   const productsJsonLd =
     initialData.products.length > 0
@@ -560,6 +657,11 @@ export default async function HomePage() {
         }}
       />
       <HomePageClient initialData={initialData} />
+      <HomeShowcaseExtras
+        reels={reels}
+        sponsors={sponsors}
+        partners={partners}
+      />
     </>
   );
 }
