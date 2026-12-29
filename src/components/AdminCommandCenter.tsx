@@ -458,8 +458,8 @@ export default function AdminCommandCenter({
     },
     {
       id: "content",
-      title: "بنرها، اعلان و مسابقات",
-      subtitle: "مدیریت رویداد و پیام‌ها",
+      title: "بنر، آلبوم، ویدیو و چیدمان",
+      subtitle: "اسپانسرها، همکاران، اعلان و مسابقات",
       kpiLabel: "محتوای سایت",
       kpiValue: "مدیریت",
       icon: <Sparkles className="h-5 w-5" />,
