@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import AdminHomeLayoutManager from "@/components/AdminHomeLayoutManager";
 import {
   ChevronRight,
   Image as ImageIcon,
@@ -23,6 +24,7 @@ import {
   Film,
   Handshake,
   Power,
+  LayoutList,
 } from "lucide-react";
 
 type TabKey =
@@ -31,6 +33,7 @@ type TabKey =
   | "reels"
   | "gallery"
   | "partners"
+  | "layout"
   | "notifications"
   | "events"
   | "resources";
@@ -739,7 +742,7 @@ export default function ContentManagementPage() {
             </Link>
             <div>
               <h1 className="text-sm font-black">
-                مرکز مدیریت بنرها، آلبوم، اسپانسرها، ویدیوها و همکاران
+                مرکز مدیریت بنرها، آلبوم، اسپانسرها، ویدیوها و چیدمان صفحه اول
               </h1>
               <p className="text-[11px] text-slate-300">
                 کنترل کامل محتوای صفحه اصلی و اطلاع‌رسانی
@@ -836,6 +839,18 @@ export default function ContentManagementPage() {
           >
             <Handshake className="h-4 w-4" />
             سایت‌های همکار ({partnerBanners.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("layout")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black ${
+              tab === "layout"
+                ? "bg-rose-900 text-amber-300"
+                : "text-slate-700 hover:bg-slate-100"
+            }`}
+          >
+            <LayoutList className="h-4 w-4" />
+            چیدمان صفحه اول
           </button>
           <button
             type="button"
@@ -1510,7 +1525,14 @@ export default function ContentManagementPage() {
           </section>
         )}
 
-        {/* ۶. تب اعلان‌ها */}
+        {/* ۶. تب چیدمان صفحه اول */}
+        {tab === "layout" && (
+          <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm">
+            <AdminHomeLayoutManager />
+          </section>
+        )}
+
+        {/* ۷. تب اعلان‌ها */}
         {tab === "notifications" && (
           <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1667,7 +1689,7 @@ export default function ContentManagementPage() {
           </section>
         )}
 
-        {/* ۷. تب مسابقات و رویدادها */}
+        {/* ۸. تب مسابقات و رویدادها */}
         {tab === "events" && (
           <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
             <form
@@ -1761,7 +1783,7 @@ export default function ContentManagementPage() {
           </section>
         )}
 
-        {/* ۸. تب منابع آموزشی */}
+        {/* ۹. تب منابع آموزشی */}
         {tab === "resources" && (
           <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
             <form
