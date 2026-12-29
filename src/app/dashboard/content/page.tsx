@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import {
   ChevronRight,
   Image as ImageIcon,
+  Images,
   Bell,
   Trophy,
   BookOpen,
@@ -28,6 +29,7 @@ type TabKey =
   | "banners"
   | "sponsors"
   | "reels"
+  | "gallery"
   | "partners"
   | "notifications"
   | "events"
@@ -143,13 +145,21 @@ export default function ContentManagementPage() {
   const [spEndsAt, setSpEndsAt] = useState("");
   const [savingSponsor, setSavingSponsor] = useState(false);
 
-  // فرم ویدیوهای صفحه اول (معرفی بازیکنان و صحنه‌های جذاب)
+  // فرم ویدیوهای صفحه اول (آپلود مستقیم MP4 یا لینک)
   const [reelTitle, setReelTitle] = useState("");
   const [reelDesc, setReelDesc] = useState("");
   const [reelMediaUrl, setReelMediaUrl] = useState("");
+  const [reelVideoFile, setReelVideoFile] = useState<File | null>(null);
   const [reelCoverUrl, setReelCoverUrl] = useState("");
   const [reelCoverFile, setReelCoverFile] = useState<File | null>(null);
   const [savingReel, setSavingReel] = useState(false);
+
+  // فرم آلبوم تصاویر صفحه اول
+  const [galleryTitle, setGalleryTitle] = useState("");
+  const [gallerySubtitle, setGallerySubtitle] = useState("");
+  const [galleryImageUrl, setGalleryImageUrl] = useState("");
+  const [galleryFile, setGalleryFile] = useState<File | null>(null);
+  const [savingGallery, setSavingGallery] = useState(false);
 
   // فرم سایت‌های همکار (تبادل لینک)
   const [partnerTitle, setPartnerTitle] = useState("");
@@ -263,6 +273,7 @@ export default function ContentManagementPage() {
     () =>
       banners.filter(
         (b) =>
+          b.placement !== "home_gallery" &&
           b.placement !== "partner_exchange" &&
           b.placement !== "sponsor_mid" &&
           b.placement !== "sponsor_top" &&
@@ -279,6 +290,11 @@ export default function ContentManagementPage() {
           b.placement === "sponsor_top" ||
           Boolean(b.sponsor_name)
       ),
+    [banners]
+  );
+
+  const galleryBanners = useMemo(
+    () => banners.filter((b) => b.placement === "home_gallery"),
     [banners]
   );
 
@@ -374,13 +390,44 @@ export default function ContentManagementPage() {
     }
   }
 
-  // --- ذخیره ویدیو معرفی بازیکن / صحنه جذاب ---
+  // --- ذخیره ویدیو معرفی بازیکن / صحنه جذاب (آپلود مستقیم MP4 یا لینک) ---
   async function handleSaveReel(e: React.FormEvent) {
     e.preventDefault();
-    if (!reelTitle.trim() || !reelMediaUrl.trim()) return;
+    if (!reelTitle.trim()) return;
     setSavingReel(true);
     setStatusMsg(null);
+
     try {
+      let finalMediaUrl = reelMediaUrl.trim();
+
+      if (reelVideoFile) {
+        const maxMb = 45;
+        if (reelVideoFile.size > maxMb * 1024 * 1024) {
+          throw new Error(`حجم فایل ویدیو نباید بیشتر از ${maxMb} مگابایت باشد.`);
+        }
+        const ext =
+          reelVideoFile.name.split(".").pop()?.toLowerCase() || "mp4";
+        const filePath = `reel_${Date.now()}.${ext}`;
+        const { error: upErr } = await supabase.storage
+          .from("reels")
+          .upload(filePath, reelVideoFile, {
+            upsert: true,
+            contentType: reelVideoFile.type || "video/mp4",
+          });
+        if (upErr) throw new Error(upErr.message);
+
+        const { data: pub } = supabase.storage
+          .from("reels")
+          .getPublicUrl(filePath);
+        finalMediaUrl = pub.publicUrl;
+      }
+
+      if (!finalMediaUrl) {
+        throw new Error(
+          "لطفاً یک فایل ویدیویی MP4 آپلود کنید یا لینک ویدیو را وارد نمایید."
+        );
+      }
+
       let finalCover = reelCoverUrl.trim();
       if (reelCoverFile) {
         finalCover = await uploadToBannersBucket(reelCoverFile, "reel_cover");
@@ -391,7 +438,7 @@ export default function ContentManagementPage() {
         description: reelDesc.trim() || null,
         media_type: "video",
         category: "home_reel",
-        media_url: reelMediaUrl.trim(),
+        media_url: finalMediaUrl,
         cover_url: finalCover || null,
         is_active: true,
       });
@@ -400,6 +447,7 @@ export default function ContentManagementPage() {
       setReelTitle("");
       setReelDesc("");
       setReelMediaUrl("");
+      setReelVideoFile(null);
       setReelCoverUrl("");
       setReelCoverFile(null);
       showNotice("success", "ویدیو با موفقیت در ویترین صفحه اصلی منتشر شد.");
@@ -411,6 +459,48 @@ export default function ContentManagementPage() {
       );
     } finally {
       setSavingReel(false);
+    }
+  }
+
+  // --- ذخیره تصویر آلبوم صفحه اول ---
+  async function handleSaveGallery(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingGallery(true);
+    setStatusMsg(null);
+    try {
+      let finalUrl = galleryImageUrl.trim();
+      if (galleryFile) {
+        finalUrl = await uploadToBannersBucket(galleryFile, "gallery");
+      }
+      if (!finalUrl) {
+        throw new Error(
+          "لطفاً تصویر را آپلود کنید یا لینک مستقیم تصویر را وارد نمایید."
+        );
+      }
+
+      const { error } = await supabase.from("banners").insert({
+        title: galleryTitle.trim() || "تصویر آکادمی کسری",
+        subtitle: gallerySubtitle.trim() || null,
+        image_url: finalUrl,
+        placement: "home_gallery",
+        is_active: true,
+      });
+      if (error) throw new Error(error.message);
+
+      setGalleryTitle("");
+      setGallerySubtitle("");
+      setGalleryImageUrl("");
+      setGalleryFile(null);
+      showNotice("success", "تصویر با موفقیت به آلبوم صفحه اصلی اضافه شد.");
+      await loadAll();
+    } catch (err) {
+      showNotice(
+        "error",
+        "خطا در ثبت تصویر آلبوم: " +
+          (err instanceof Error ? err.message : "نامشخص")
+      );
+    } finally {
+      setSavingGallery(false);
     }
   }
 
@@ -649,7 +739,7 @@ export default function ContentManagementPage() {
             </Link>
             <div>
               <h1 className="text-sm font-black">
-                مرکز مدیریت بنرها، اسپانسرها، ویدیوها، همکاران و اعلان‌ها
+                مرکز مدیریت بنرها، آلبوم، اسپانسرها، ویدیوها و همکاران
               </h1>
               <p className="text-[11px] text-slate-300">
                 کنترل کامل محتوای صفحه اصلی و اطلاع‌رسانی
@@ -701,15 +791,15 @@ export default function ContentManagementPage() {
           </button>
           <button
             type="button"
-            onClick={() => setTab("sponsors")}
+            onClick={() => setTab("gallery")}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black ${
-              tab === "sponsors"
+              tab === "gallery"
                 ? "bg-slate-900 text-amber-300"
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
-            <Sparkles className="h-4 w-4" />
-            اسپانسرها ({sponsorBanners.length})
+            <Images className="h-4 w-4" />
+            آلبوم تصاویر ({galleryBanners.length})
           </button>
           <button
             type="button"
@@ -722,6 +812,18 @@ export default function ContentManagementPage() {
           >
             <Film className="h-4 w-4" />
             ویدیوهای صفحه اول ({reels.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("sponsors")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black ${
+              tab === "sponsors"
+                ? "bg-slate-900 text-amber-300"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            <Sparkles className="h-4 w-4" />
+            اسپانسرها ({sponsorBanners.length})
           </button>
           <button
             type="button"
@@ -887,7 +989,121 @@ export default function ContentManagementPage() {
           </section>
         )}
 
-        {/* ۲. تب اسپانسرها */}
+        {/* ۲. تب آلبوم تصاویر */}
+        {tab === "gallery" && (
+          <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
+            <form
+              onSubmit={handleSaveGallery}
+              className="space-y-3 rounded-xl bg-slate-50 p-3.5 border border-slate-200"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  required
+                  placeholder="عنوان یا توضیح تصویر (مثلاً تمرین تیم نونهالان)"
+                  value={galleryTitle}
+                  onChange={(e) => setGalleryTitle(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="زیرعنوان یا تاریخ (مثلاً زمستان ۱۴۰۵ — اختیاری)"
+                  value={gallerySubtitle}
+                  onChange={(e) => setGallerySubtitle(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <label className="cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-rose-400 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-rose-50/40 transition">
+                  <Upload className="h-4 w-4 text-rose-800 shrink-0" />
+                  <span className="truncate">
+                    {galleryFile
+                      ? galleryFile.name
+                      : "آپلود مستقیم عکس برای آلبوم"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) =>
+                      setGalleryFile(e.target.files?.[0] || null)
+                    }
+                    className="hidden"
+                  />
+                </label>
+                <input
+                  type="url"
+                  placeholder="یا لینک مستقیم تصویر (اختیاری)"
+                  value={galleryImageUrl}
+                  onChange={(e) => setGalleryImageUrl(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingGallery}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-900 hover:bg-rose-800 text-white px-4 py-2 text-xs font-bold disabled:opacity-60"
+              >
+                <Plus className="h-4 w-4" />
+                {savingGallery
+                  ? "در حال آپلود..."
+                  : "افزودن به آلبوم صفحه اول"}
+              </button>
+            </form>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {galleryBanners.map((g) => (
+                <div
+                  key={g.id}
+                  className={`rounded-xl border overflow-hidden bg-slate-50 ${
+                    g.is_active ? "border-slate-200" : "border-slate-200 opacity-60"
+                  }`}
+                >
+                  {g.image_url && (
+                    <img
+                      src={g.image_url}
+                      alt={g.title}
+                      className="h-28 w-full object-cover"
+                    />
+                  )}
+                  <div className="p-2.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-slate-900 truncate">
+                        {g.title}
+                      </div>
+                      {g.subtitle && (
+                        <div className="text-[10px] text-slate-500 truncate">
+                          {g.subtitle}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleToggleActive("banners", g.id, g.is_active)
+                        }
+                        className={`rounded-lg p-1.5 ${
+                          g.is_active
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-slate-200 text-slate-600"
+                        }`}
+                      >
+                        <Power className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete("banners", g.id)}
+                        className="rounded-lg bg-rose-100 p-1.5 text-rose-800"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ۳. تب اسپانسرها */}
         {tab === "sponsors" && (
           <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
             <form
@@ -1029,7 +1245,7 @@ export default function ContentManagementPage() {
           </section>
         )}
 
-        {/* ۳. تب ویدیوهای صفحه اول */}
+        {/* ۴. تب ویدیوهای صفحه اول (آپلود مستقیم MP4 یا لینک) */}
         {tab === "reels" && (
           <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
             <form
@@ -1046,33 +1262,47 @@ export default function ContentManagementPage() {
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                 />
                 <input
-                  type="url"
-                  required
-                  placeholder="لینک ویدیو (آپارات، یوتیوب یا لینک مستقیم MP4)"
-                  value={reelMediaUrl}
-                  onChange={(e) => setReelMediaUrl(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
-                />
-                <input
                   type="text"
                   placeholder="توضیح کوتاه زیر ویدیو (اختیاری)"
                   value={reelDesc}
                   onChange={(e) => setReelDesc(e.target.value)}
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                 />
+
+                <label className="cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-rose-400 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-rose-50/40 transition">
+                  <Upload className="h-4 w-4 text-rose-800 shrink-0" />
+                  <span className="truncate">
+                    {reelVideoFile
+                      ? `${reelVideoFile.name} (${(
+                          reelVideoFile.size /
+                          (1024 * 1024)
+                        ).toFixed(1)} MB)`
+                      : "آپلود مستقیم فایل ویدیو (MP4 / WebM)"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime"
+                    onChange={(e) =>
+                      setReelVideoFile(e.target.files?.[0] || null)
+                    }
+                    className="hidden"
+                  />
+                </label>
+
                 <input
                   type="url"
-                  placeholder="لینک تصویر کاور ویدیو (اختیاری)"
-                  value={reelCoverUrl}
-                  onChange={(e) => setReelCoverUrl(e.target.value)}
+                  placeholder="یا لینک ویدیو (آپارات، یوتیوب یا MP4 — اختیاری)"
+                  value={reelMediaUrl}
+                  onChange={(e) => setReelMediaUrl(e.target.value)}
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                 />
-                <label className="sm:col-span-2 cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-400 bg-white px-3 py-2.5 text-xs font-bold text-slate-700">
-                  <Upload className="h-4 w-4 text-rose-800" />
+
+                <label className="cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-400 bg-white px-3 py-2.5 text-xs font-bold text-slate-700">
+                  <Upload className="h-4 w-4 text-slate-700 shrink-0" />
                   <span className="truncate">
                     {reelCoverFile
                       ? reelCoverFile.name
-                      : "آپلود مستقیم تصویر کاور ویدیو"}
+                      : "آپلود تصویر کاور ویدیو (پیشنهادی)"}
                   </span>
                   <input
                     type="file"
@@ -1083,14 +1313,29 @@ export default function ContentManagementPage() {
                     className="hidden"
                   />
                 </label>
+
+                <input
+                  type="url"
+                  placeholder="یا لینک تصویر کاور ویدیو (اختیاری)"
+                  value={reelCoverUrl}
+                  onChange={(e) => setReelCoverUrl(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
               </div>
+
+              <p className="text-[10px] text-slate-500">
+                برای سرعت بارگذاری بالا در موبایل، پیشنهاد می‌شود حجم ویدیوهای MP4 زیر ۱۵ تا ۲۰ مگابایت باشد.
+              </p>
+
               <button
                 type="submit"
                 disabled={savingReel}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-rose-900 hover:bg-rose-800 text-white px-4 py-2 text-xs font-bold disabled:opacity-60"
               >
                 <Plus className="h-4 w-4" />
-                {savingReel ? "در حال ثبت..." : "انتشار ویدیو در صفحه اول"}
+                {savingReel
+                  ? "در حال آپلود و ثبت ویدیو..."
+                  : "انتشار ویدیو در صفحه اول"}
               </button>
             </form>
 
@@ -1149,7 +1394,7 @@ export default function ContentManagementPage() {
           </section>
         )}
 
-        {/* ۴. تب سایت‌های همکار (تبادل لینک) */}
+        {/* ۵. تب سایت‌های همکار (تبادل لینک) */}
         {tab === "partners" && (
           <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
             <form
@@ -1265,7 +1510,7 @@ export default function ContentManagementPage() {
           </section>
         )}
 
-        {/* ۵. تب اعلان‌ها */}
+        {/* ۶. تب اعلان‌ها */}
         {tab === "notifications" && (
           <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1422,7 +1667,7 @@ export default function ContentManagementPage() {
           </section>
         )}
 
-        {/* ۶. تب مسابقات و رویدادها */}
+        {/* ۷. تب مسابقات و رویدادها */}
         {tab === "events" && (
           <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
             <form
@@ -1516,7 +1761,7 @@ export default function ContentManagementPage() {
           </section>
         )}
 
-        {/* ۷. تب منابع آموزشی */}
+        {/* ۸. تب منابع آموزشی */}
         {tab === "resources" && (
           <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
             <form
