@@ -12,12 +12,13 @@ import HomePageClient, {
   type SiteSettings,
   type TopXpAthlete,
 } from "@/components/HomePageClient";
-import HomeShowcaseExtras, {
-  type HomeGalleryItem,
-  type HomePartnerItem,
-  type HomeReelItem,
-  type HomeSponsorItem,
+import type {
+  HomeGalleryItem,
+  HomePartnerItem,
+  HomeReelItem,
+  HomeSponsorItem,
 } from "@/components/HomeShowcaseExtras";
+import { normalizeHomeLayout } from "@/components/AdminHomeLayoutManager";
 
 export const dynamic = "force-dynamic";
 
@@ -137,14 +138,6 @@ interface RawBannerRow {
   sponsor_name?: string | null;
   starts_at?: string | null;
   ends_at?: string | null;
-}
-
-interface LoadedHomeBundle {
-  initialData: HomeInitialData;
-  reels: HomeReelItem[];
-  gallery: HomeGalleryItem[];
-  sponsors: HomeSponsorItem[];
-  partners: HomePartnerItem[];
 }
 
 function safeInitial(value?: string | null, fallback = "ک"): string {
@@ -275,26 +268,25 @@ async function fetchCategorizedBanners(
   return { promoCards: [], gallery: [], sponsors: [], partners: [] };
 }
 
-async function loadInitialHomeData(): Promise<LoadedHomeBundle> {
-  const fallback: LoadedHomeBundle = {
-    initialData: {
-      hydratedFromServer: false,
-      banners: DEFAULT_BANNERS,
-      promoCards: [],
-      classes: [],
-      classesError: false,
-      activeTermTitle: "ترم جاری",
-      coaches: DEFAULT_COACHES,
-      topXp: [],
-      podcasts: [],
-      resources: [],
-      products: [],
-      settings: DEFAULT_SETTINGS,
-    },
+async function loadInitialHomeData(): Promise<HomeInitialData> {
+  const fallback: HomeInitialData = {
+    hydratedFromServer: false,
+    banners: DEFAULT_BANNERS,
+    promoCards: [],
+    classes: [],
+    classesError: false,
+    activeTermTitle: "ترم جاری",
+    coaches: DEFAULT_COACHES,
+    topXp: [],
+    podcasts: [],
+    resources: [],
+    products: [],
+    settings: DEFAULT_SETTINGS,
     reels: [],
     gallery: [],
     sponsors: [],
     partners: [],
+    homeLayout: normalizeHomeLayout(null),
   };
 
   const url =
@@ -548,24 +540,23 @@ async function loadInitialHomeData(): Promise<LoadedHomeBundle> {
     };
 
     return {
-      initialData: {
-        hydratedFromServer: true,
-        banners,
-        promoCards: bannerBundle.promoCards,
-        classes,
-        classesError,
-        activeTermTitle,
-        coaches: coaches.length > 0 ? coaches : DEFAULT_COACHES,
-        topXp,
-        podcasts,
-        resources,
-        products,
-        settings,
-      },
+      hydratedFromServer: true,
+      banners,
+      promoCards: bannerBundle.promoCards,
+      classes,
+      classesError,
+      activeTermTitle,
+      coaches: coaches.length > 0 ? coaches : DEFAULT_COACHES,
+      topXp,
+      podcasts,
+      resources,
+      products,
+      settings,
       reels,
       gallery: bannerBundle.gallery,
       sponsors: bannerBundle.sponsors,
       partners: bannerBundle.partners,
+      homeLayout: normalizeHomeLayout(site?.home_layout),
     };
   } catch {
     return fallback;
@@ -573,8 +564,7 @@ async function loadInitialHomeData(): Promise<LoadedHomeBundle> {
 }
 
 export default async function HomePage() {
-  const { initialData, reels, gallery, sponsors, partners } =
-    await loadInitialHomeData();
+  const initialData = await loadInitialHomeData();
 
   const productsJsonLd =
     initialData.products.length > 0
@@ -673,12 +663,6 @@ export default async function HomePage() {
         }}
       />
       <HomePageClient initialData={initialData} />
-      <HomeShowcaseExtras
-        reels={reels}
-        gallery={gallery}
-        sponsors={sponsors}
-        partners={partners}
-      />
     </>
   );
 }
