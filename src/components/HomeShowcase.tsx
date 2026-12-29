@@ -1,336 +1,460 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import React, { useState } from "react";
 import {
-  Trophy,
-  Bell,
-  Users,
-  Calendar,
-  MapPin,
-  BookOpen,
+  Play,
   ExternalLink,
+  Handshake,
+  Sparkles,
+  X,
+  Film,
+  Images,
+  ChevronRight,
+  ChevronLeft,
 } from "lucide-react";
 
-interface HomeShowcaseProps {
-  section?: "all" | "top" | "bottom";
+export interface HomeReelItem {
+  id: string;
+  title: string;
+  description: string | null;
+  media_url: string;
+  cover_url: string | null;
 }
 
-interface BannerRow {
+export interface HomeGalleryItem {
   id: string;
   title: string;
   subtitle: string | null;
   image_url: string;
+}
+
+export interface HomeSponsorItem {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  sponsor_name: string | null;
+  badge_text: string | null;
+  cta_text: string | null;
+  image_url: string | null;
   link_url: string | null;
 }
 
-interface TopAthleteRow {
-  athlete_id: string;
-  full_name: string;
-  avatar_url: string | null;
-  total_xp: number;
-}
-
-interface CoachRow {
-  id: string;
-  full_name: string;
-  avatar_url: string | null;
-}
-
-interface HomeNotifRow {
+export interface HomePartnerItem {
   id: string;
   title: string;
-  message: string;
-  category: string;
+  subtitle: string | null;
+  image_url: string | null;
+  link_url: string | null;
 }
 
-interface EventRow {
-  id: string;
-  title: string;
-  event_date_jalali: string | null;
-  location: string | null;
-  description: string | null;
+interface HomeShowcaseExtrasProps {
+  reels: HomeReelItem[];
+  gallery: HomeGalleryItem[];
+  sponsors: HomeSponsorItem[];
+  partners: HomePartnerItem[];
+  only?: "reels" | "gallery" | "sponsors" | "partners";
 }
 
-interface ResourceRow {
-  id: string;
-  title: string;
-  summary: string | null;
-  content_url: string | null;
-}
-
-export default function HomeShowcase({ section = "all" }: HomeShowcaseProps) {
-  const showTop = section === "all" || section === "top";
-  const showBottom = section === "all" || section === "bottom";
-
-  const [banners, setBanners] = useState<BannerRow[]>([]);
-  const [notifs, setNotifs] = useState<HomeNotifRow[]>([]);
-  const [topAthletes, setTopAthletes] = useState<TopAthleteRow[]>([]);
-  const [coaches, setCoaches] = useState<CoachRow[]>([]);
-  const [events, setEvents] = useState<EventRow[]>([]);
-  const [resources, setResources] = useState<ResourceRow[]>([]);
-
-  useEffect(() => {
-    async function fetchHomeData() {
-      if (showTop) {
-        const [bRes, nRes, topRes] = await Promise.all([
-          supabase
-            .from("banners")
-            .select("id, title, subtitle, image_url, link_url")
-            .eq("is_active", true)
-            .order("sort_order")
-            .order("created_at", { ascending: false }),
-          supabase
-            .from("notifications")
-            .select("id, title, message, category")
-            .eq("is_active", true)
-            .in("target_scope", ["home", "all"])
-            .order("created_at", { ascending: false })
-            .limit(3),
-          supabase.from("top_xp_athletes_view").select("*").limit(10),
-        ]);
-
-        if (bRes.data) setBanners(bRes.data as BannerRow[]);
-        if (nRes.data) setNotifs(nRes.data as HomeNotifRow[]);
-        if (topRes.data) setTopAthletes(topRes.data as TopAthleteRow[]);
-      }
-
-      if (showBottom) {
-        const [cRes, eRes, rRes] = await Promise.all([
-          supabase
-            .from("profiles")
-            .select("id, full_name, avatar_url")
-            .eq("role", "coach")
-            .eq("is_active", true)
-            .order("full_name"),
-          supabase
-            .from("events")
-            .select("id, title, event_date_jalali, location, description")
-            .eq("is_active", true)
-            .order("created_at", { ascending: false })
-            .limit(4),
-          supabase
-            .from("resources")
-            .select("id, title, summary, content_url")
-            .eq("is_active", true)
-            .order("created_at", { ascending: false })
-            .limit(6),
-        ]);
-
-        if (cRes.data) setCoaches(cRes.data as CoachRow[]);
-        if (eRes.data) setEvents(eRes.data as EventRow[]);
-        if (rRes.data) setResources(rRes.data as ResourceRow[]);
-      }
+function getEmbedUrl(url?: string | null): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    if (u.hostname.includes("youtube.com")) {
+      const v = u.searchParams.get("v");
+      return v ? `https://www.youtube.com/embed/${v}` : null;
     }
+    if (u.hostname === "youtu.be") {
+      const id = u.pathname.replace("/", "");
+      return id ? `https://www.youtube.com/embed/${id}` : null;
+    }
+    if (u.hostname.includes("aparat.com")) {
+      const parts = u.pathname.split("/v/");
+      const hash = parts[1]?.split(/[/?#]/)[0];
+      return hash
+        ? `https://www.aparat.com/video/video/embed/videohash/${hash}/vt/frame`
+        : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
-    fetchHomeData();
-  }, [showTop, showBottom]);
+export default function HomeShowcaseExtras({
+  reels,
+  gallery,
+  sponsors,
+  partners,
+  only,
+}: HomeShowcaseExtrasProps) {
+  const [activeReel, setActiveReel] = useState<HomeReelItem | null>(null);
+  const [activePhotoIndex, setActivePhotoIndex] = useState<number | null>(null);
+
+  const showReels = (!only || only === "reels") && reels.length > 0;
+  const showGallery = (!only || only === "gallery") && gallery.length > 0;
+  const showSponsors = (!only || only === "sponsors") && sponsors.length > 0;
+  const showPartners = (!only || only === "partners") && partners.length > 0;
+
+  if (!showReels && !showGallery && !showSponsors && !showPartners) {
+    return null;
+  }
+
+  const embedUrl = activeReel ? getEmbedUrl(activeReel.media_url) : null;
+  const isDirectVideo = Boolean(
+    activeReel?.media_url &&
+      /\.(mp4|webm|ogg|mov)(\?|$)/i.test(activeReel.media_url)
+  );
+
+  const activePhoto =
+    activePhotoIndex !== null ? gallery[activePhotoIndex] ?? null : null;
+
+  function showPrevPhoto() {
+    if (activePhotoIndex === null || gallery.length === 0) return;
+    setActivePhotoIndex(
+      (activePhotoIndex - 1 + gallery.length) % gallery.length
+    );
+  }
+
+  function showNextPhoto() {
+    if (activePhotoIndex === null || gallery.length === 0) return;
+    setActivePhotoIndex((activePhotoIndex + 1) % gallery.length);
+  }
 
   return (
-    <div dir="rtl" className="mx-auto max-w-6xl px-4 py-4 space-y-8">
-      {/* ================= بخش بالا (بالای برنامه کلاس‌ها) ================= */}
-      {showTop && (
-        <>
-          {/* ۱. اعلان‌های مهم صفحه اصلی */}
-          {notifs.length > 0 && (
-            <section className="space-y-2">
-              {notifs.map((n) => (
-                <div
-                  key={n.id}
-                  className="flex items-start gap-2.5 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-950 shadow-sm"
-                >
-                  <Bell className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-black ml-1.5">{n.title}:</span>
-                    <span>{n.message}</span>
-                  </div>
-                </div>
-              ))}
-            </section>
-          )}
-
-          {/* ۲. بنرهای صفحه اصلی */}
-          {banners.length > 0 && (
-            <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {banners.map((b) => {
-                const card = (
-                  <div className="group relative overflow-hidden rounded-2xl border border-slate-200 shadow-sm bg-slate-900">
-                    <img
-                      src={b.image_url}
-                      alt={b.title}
-                      className="h-48 w-full object-cover opacity-85 group-hover:scale-105 transition duration-500"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent p-4 flex flex-col justify-end text-white">
-                      <h3 className="text-sm font-black">{b.title}</h3>
-                      {b.subtitle && (
-                        <p className="text-[11px] text-slate-200 mt-0.5">{b.subtitle}</p>
-                      )}
-                    </div>
-                  </div>
-                );
-
-                return b.link_url ? (
-                  <a key={b.id} href={b.link_url} target="_blank" rel="noreferrer">
-                    {card}
-                  </a>
-                ) : (
-                  <div key={b.id}>{card}</div>
-                );
-              })}
-            </section>
-          )}
-
-          {/* ۳. اسلایدر ۱۰ بازیکن برتر XP */}
-          {topAthletes.length > 0 && (
-            <section className="space-y-3">
-              <h2 className="flex items-center gap-2 text-base font-black text-slate-900">
-                <Trophy className="h-5 w-5 text-amber-500" />
-                ۱۰ بازیکن برتر آکادمی (برترین امتیاز XP)
+    <>
+      {/* ۱. ویترین ویدیوهای معرفی بازیکنان و صحنه‌های جذاب */}
+      {showReels && (
+        <section id="player-reels" className="space-y-3.5">
+          <div className="flex items-center gap-2.5 px-1">
+            <div className="h-9 w-9 rounded-xl bg-slate-900 text-amber-400 flex items-center justify-center shadow-sm shrink-0">
+              <Film className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm sm:text-base font-black text-[#262B30]">
+                معرفی بازیکنان و صحنه‌های جذاب
               </h2>
-              <div className="flex gap-3 overflow-x-auto pb-3 snap-x">
-                {topAthletes.map((ath, index) => (
-                  <div
-                    key={ath.athlete_id}
-                    className="snap-start shrink-0 w-32 rounded-2xl bg-white border border-slate-200 p-3 text-center shadow-sm flex flex-col items-center"
-                  >
-                    <div className="relative">
-                      {ath.avatar_url ? (
-                        <img
-                          src={ath.avatar_url}
-                          alt={ath.full_name}
-                          className="h-16 w-16 rounded-full object-cover border-2 border-amber-400"
-                        />
-                      ) : (
-                        <div className="h-16 w-16 rounded-full bg-slate-900 text-amber-300 font-black text-lg flex items-center justify-center border-2 border-amber-400">
-                          {ath.full_name.charAt(0)}
-                        </div>
-                      )}
-                      <span className="absolute -top-1 -right-1 h-6 w-6 rounded-full bg-rose-900 text-white text-[11px] font-black flex items-center justify-center shadow">
-                        {index + 1}
-                      </span>
+              <p className="text-[11px] text-slate-500">
+                منتخب هایلایت‌های تمرینی، مسابقات و معرفی استعدادهای آکادمی کسری
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {reels.map((reel) => (
+              <button
+                key={reel.id}
+                type="button"
+                onClick={() => setActiveReel(reel)}
+                className="group relative aspect-video rounded-2xl overflow-hidden bg-slate-950 text-right shadow-md border border-slate-800/80 transition hover:-translate-y-0.5 hover:shadow-xl"
+              >
+                {reel.cover_url ? (
+                  <img
+                    src={reel.cover_url}
+                    alt={reel.title}
+                    loading="lazy"
+                    className="h-full w-full object-cover opacity-85 group-hover:scale-105 transition duration-300"
+                  />
+                ) : (
+                  <div className="h-full w-full bg-gradient-to-br from-slate-900 via-rose-950 to-slate-950" />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/35 to-transparent" />
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <span className="h-12 w-12 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center shadow-lg group-hover:scale-110 transition">
+                    <Play className="h-5 w-5 fill-current mr-0.5" />
+                  </span>
+                </div>
+                <div className="absolute bottom-0 inset-x-0 p-3.5 text-white space-y-0.5">
+                  <div className="text-sm font-black truncate">{reel.title}</div>
+                  {reel.description && (
+                    <div className="text-[11px] text-amber-200/90 line-clamp-1">
+                      {reel.description}
                     </div>
-                    <div className="mt-2 text-xs font-extrabold text-slate-900 line-clamp-1">
-                      {ath.full_name}
-                    </div>
-                    <div className="mt-1 rounded-full bg-amber-100 text-amber-900 px-2.5 py-0.5 text-[11px] font-black">
-                      {Number(ath.total_xp || 0).toLocaleString("fa-IR")} XP
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-        </>
+                  )}
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
       )}
 
-      {/* ================= بخش پایین (زیر برنامه کلاس‌ها) ================= */}
-      {showBottom && (
-        <>
-          {/* ۴. کادر مربیان آکادمی */}
-          {coaches.length > 0 && (
-            <section className="space-y-3">
-              <h2 className="flex items-center gap-2 text-base font-black text-slate-900">
-                <Users className="h-5 w-5 text-rose-800" />
-                کادر فنی و مربیان آکادمی کسری
+      {/* ۲. آلبوم تصاویر آکادمی */}
+      {showGallery && (
+        <section id="photo-gallery" className="space-y-3.5">
+          <div className="flex items-center gap-2.5 px-1">
+            <div className="h-9 w-9 rounded-xl bg-rose-900 text-amber-300 flex items-center justify-center shadow-sm shrink-0">
+              <Images className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm sm:text-base font-black text-[#262B30]">
+                آلبوم تصاویر آکادمی بسکتبال کسری
               </h2>
-              <div className="flex flex-wrap gap-3">
-                {coaches.map((c) => (
-                  <div
-                    key={c.id}
-                    className="flex items-center gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-2.5 shadow-sm"
-                  >
-                    {c.avatar_url ? (
+              <p className="text-[11px] text-slate-500">
+                قاب‌هایی از تمرینات، مسابقات، اردوهای مهارتی و افتخارات بازیکنان
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            {gallery.map((photo, idx) => (
+              <button
+                key={photo.id}
+                type="button"
+                onClick={() => setActivePhotoIndex(idx)}
+                className="group relative aspect-[4/3] rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 shadow-sm hover:shadow-lg transition text-right"
+              >
+                <img
+                  src={photo.image_url}
+                  alt={photo.title}
+                  loading="lazy"
+                  className="h-full w-full object-cover group-hover:scale-105 transition duration-300"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-transparent to-transparent opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition" />
+                <div className="absolute bottom-0 inset-x-0 p-2.5 text-white sm:translate-y-1 sm:group-hover:translate-y-0 transition">
+                  <div className="text-xs font-black truncate">
+                    {photo.title}
+                  </div>
+                  {photo.subtitle && (
+                    <div className="text-[10px] text-amber-200 truncate">
+                      {photo.subtitle}
+                    </div>
+                  )}
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* ۳. بنرهای تبلیغاتی اسپانسرها */}
+      {showSponsors && (
+        <section id="sponsors" className="space-y-3">
+          <div className="flex items-center gap-2 text-sm font-black text-[#262B30] px-1">
+            <Sparkles className="h-4 w-4 text-amber-600" />
+            <span>حامیان و اسپانسرهای آکادمی بسکتبال کسری</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {sponsors.map((sp) => {
+              const cardContent = (
+                <div className="group h-full rounded-2xl bg-white border border-slate-200 hover:border-amber-400 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col">
+                  {sp.image_url && (
+                    <div className="relative h-36 w-full bg-slate-100 overflow-hidden">
                       <img
-                        src={c.avatar_url}
-                        alt={c.full_name}
-                        className="h-12 w-12 rounded-full object-cover border-2 border-rose-800"
+                        src={sp.image_url}
+                        alt={sp.title}
+                        loading="lazy"
+                        className="h-full w-full object-cover group-hover:scale-105 transition duration-300"
                       />
-                    ) : (
-                      <div className="h-12 w-12 rounded-full bg-rose-900 text-white font-black flex items-center justify-center">
-                        {c.full_name.charAt(0)}
+                      <span className="absolute top-2.5 right-2.5 rounded-full bg-slate-950/80 text-amber-300 px-2.5 py-0.5 text-[10px] font-black">
+                        {sp.badge_text || "حامی مالی"}
+                      </span>
+                    </div>
+                  )}
+                  <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-black text-slate-900 group-hover:text-rose-800 transition">
+                        {sp.title}
                       </div>
-                    )}
-                    <div>
-                      <div className="text-xs font-black text-slate-900">{c.full_name}</div>
-                      <div className="text-[11px] text-slate-500">مربی آکادمی بسکتبال کسری</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* ۵. مسابقات و رویدادها */}
-          {events.length > 0 && (
-            <section className="space-y-3">
-              <h2 className="flex items-center gap-2 text-base font-black text-slate-900">
-                <Calendar className="h-5 w-5 text-emerald-700" />
-                مسابقات و رویدادهای پیش‌رو
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {events.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm space-y-1.5"
-                  >
-                    <div className="text-sm font-black text-slate-900">{ev.title}</div>
-                    <div className="flex flex-wrap gap-3 text-[11px] text-slate-500">
-                      {ev.event_date_jalali && <span>تاریخ: {ev.event_date_jalali}</span>}
-                      {ev.location && (
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin className="h-3.5 w-3.5 text-rose-800" />
-                          {ev.location}
-                        </span>
+                      {sp.sponsor_name && (
+                        <div className="text-[11px] font-bold text-rose-800 mt-0.5">
+                          {sp.sponsor_name}
+                        </div>
                       )}
-                    </div>
-                    {ev.description && (
-                      <p className="text-xs text-slate-600 pt-1">{ev.description}</p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* ۶. منابع و آموزش‌های بسکتبال */}
-          {resources.length > 0 && (
-            <section className="space-y-3">
-              <h2 className="flex items-center gap-2 text-base font-black text-slate-900">
-                <BookOpen className="h-5 w-5 text-indigo-700" />
-                منابع و آموزش‌های بسکتبال
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {resources.map((r) => (
-                  <div
-                    key={r.id}
-                    className="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm flex flex-col justify-between gap-2"
-                  >
-                    <div>
-                      <div className="text-xs font-black text-slate-900">{r.title}</div>
-                      {r.summary && (
-                        <p className="mt-1 text-[11px] text-slate-600 leading-5">
-                          {r.summary}
+                      {sp.subtitle && (
+                        <p className="text-[11px] text-slate-500 mt-1 line-clamp-2">
+                          {sp.subtitle}
                         </p>
                       )}
                     </div>
-                    {r.content_url && (
-                      <a
-                        href={r.content_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-bold text-rose-800 hover:underline"
-                      >
+                    {sp.link_url && (
+                      <div className="inline-flex items-center gap-1 text-[11px] font-black text-slate-800 group-hover:text-rose-800 pt-1">
+                        <span>{sp.cta_text || "مشاهده پیشنهاد"}</span>
                         <ExternalLink className="h-3.5 w-3.5" />
-                        مشاهده آموزش
-                      </a>
+                      </div>
                     )}
                   </div>
-                ))}
-              </div>
-            </section>
-          )}
-        </>
+                </div>
+              );
+
+              return sp.link_url ? (
+                <a
+                  key={sp.id}
+                  href={sp.link_url}
+                  target="_blank"
+                  rel="sponsored nofollow noopener noreferrer"
+                >
+                  {cardContent}
+                </a>
+              ) : (
+                <div key={sp.id}>{cardContent}</div>
+              );
+            })}
+          </div>
+        </section>
       )}
-    </div>
+
+      {/* ۴. بخش تبادل لینک با سایت‌های همکار */}
+      {showPartners && (
+        <section
+          id="partners"
+          className="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm space-y-3"
+        >
+          <div className="flex items-center gap-2 text-xs font-black text-slate-700">
+            <Handshake className="h-4 w-4 text-rose-800" />
+            <span>سایت‌ها و مجموعه‌های همکار</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {partners.map((p) => (
+              <a
+                key={p.id}
+                href={p.link_url || "#"}
+                target={p.link_url ? "_blank" : undefined}
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 hover:border-rose-300 px-3 py-2 text-xs font-bold text-slate-800 transition"
+              >
+                {p.image_url && (
+                  <img
+                    src={p.image_url}
+                    alt={p.title}
+                    className="h-5 w-5 rounded object-contain shrink-0"
+                  />
+                )}
+                <span>{p.title}</span>
+                {p.subtitle && (
+                  <span className="text-[10px] font-normal text-slate-400">
+                    ({p.subtitle})
+                  </span>
+                )}
+                {p.link_url && (
+                  <ExternalLink className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                )}
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* مودال پخش ویدیو */}
+      {activeReel && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setActiveReel(null)}
+        >
+          <div
+            className="w-full max-w-3xl rounded-2xl bg-slate-900 text-white overflow-hidden border border-white/15 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
+              <div className="font-black text-sm truncate">
+                {activeReel.title}
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveReel(null)}
+                className="rounded-lg bg-white/10 hover:bg-white/20 p-1.5"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="aspect-video bg-black">
+              {embedUrl ? (
+                <iframe
+                  src={embedUrl}
+                  title={activeReel.title}
+                  className="h-full w-full"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              ) : isDirectVideo ? (
+                <video
+                  src={activeReel.media_url}
+                  poster={activeReel.cover_url || undefined}
+                  controls
+                  autoPlay
+                  className="h-full w-full"
+                />
+              ) : (
+                <div className="h-full flex flex-col items-center justify-center gap-3 p-6 text-center">
+                  <p className="text-xs text-slate-300">
+                    {activeReel.description ||
+                      "برای مشاهده ویدیو در منبع اصلی کلیک کنید."}
+                  </p>
+                  <a
+                    href={activeReel.media_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-xl bg-amber-400 text-slate-950 px-4 py-2 text-xs font-black"
+                  >
+                    مشاهده ویدیو
+                  </a>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* لایت‌باکس نمایش بزرگ تصویر آلبوم */}
+      {activePhoto && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setActivePhotoIndex(null)}
+        >
+          <div
+            className="relative w-full max-w-4xl rounded-2xl bg-slate-900 border border-white/15 overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 text-white">
+              <div className="min-w-0">
+                <div className="text-sm font-black truncate">
+                  {activePhoto.title}
+                </div>
+                {activePhoto.subtitle && (
+                  <div className="text-[11px] text-amber-300 truncate">
+                    {activePhoto.subtitle}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivePhotoIndex(null)}
+                className="rounded-lg bg-white/10 hover:bg-white/20 p-1.5 shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="relative bg-black flex items-center justify-center max-h-[75vh]">
+              <img
+                src={activePhoto.image_url}
+                alt={activePhoto.title}
+                className="max-h-[75vh] w-auto object-contain"
+              />
+
+              {gallery.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={showPrevPhoto}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/60 hover:bg-black/80 text-white p-2 border border-white/20 transition"
+                    aria-label="تصویر قبلی"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={showNextPhoto}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-black/60 hover:bg-black/80 text-white p-2 border border-white/20 transition"
+                    aria-label="تصویر بعدی"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
