@@ -13,6 +13,7 @@ import HomePageClient, {
   type TopXpAthlete,
 } from "@/components/HomePageClient";
 import HomeShowcaseExtras, {
+  type HomeGalleryItem,
   type HomePartnerItem,
   type HomeReelItem,
   type HomeSponsorItem,
@@ -141,6 +142,7 @@ interface RawBannerRow {
 interface LoadedHomeBundle {
   initialData: HomeInitialData;
   reels: HomeReelItem[];
+  gallery: HomeGalleryItem[];
   sponsors: HomeSponsorItem[];
   partners: HomePartnerItem[];
 }
@@ -186,6 +188,7 @@ async function fetchCategorizedBanners(
   supabase: any
 ): Promise<{
   promoCards: PromoBannerCard[];
+  gallery: HomeGalleryItem[];
   sponsors: HomeSponsorItem[];
   partners: HomePartnerItem[];
 }> {
@@ -197,20 +200,30 @@ async function fetchCategorizedBanners(
     .eq("is_active", true)
     .order("sort_order", { ascending: true })
     .order("created_at", { ascending: false })
-    .limit(40);
+    .limit(80);
 
   if (!fullRes.error && Array.isArray(fullRes.data)) {
     const activeRows = (fullRes.data as RawBannerRow[]).filter((row) =>
       isWithinSchedule(row.starts_at, row.ends_at)
     );
 
+    const gallery: HomeGalleryItem[] = [];
     const sponsors: HomeSponsorItem[] = [];
     const partners: HomePartnerItem[] = [];
     const promoCards: PromoBannerCard[] = [];
 
     for (const row of activeRows) {
       const place = String(row.placement || "").trim().toLowerCase();
-      if (place === "partner_exchange") {
+      if (place === "home_gallery") {
+        if (row.image_url) {
+          gallery.push({
+            id: row.id,
+            title: row.title,
+            subtitle: row.subtitle ?? null,
+            image_url: row.image_url,
+          });
+        }
+      } else if (place === "partner_exchange") {
         partners.push({
           id: row.id,
           title: row.title,
@@ -253,12 +266,13 @@ async function fetchCategorizedBanners(
 
     return {
       promoCards: promoCards.slice(0, 10),
+      gallery: gallery.slice(0, 24),
       sponsors: sponsors.slice(0, 12),
       partners: partners.slice(0, 20),
     };
   }
 
-  return { promoCards: [], sponsors: [], partners: [] };
+  return { promoCards: [], gallery: [], sponsors: [], partners: [] };
 }
 
 async function loadInitialHomeData(): Promise<LoadedHomeBundle> {
@@ -278,6 +292,7 @@ async function loadInitialHomeData(): Promise<LoadedHomeBundle> {
       settings: DEFAULT_SETTINGS,
     },
     reels: [],
+    gallery: [],
     sponsors: [],
     partners: [],
   };
@@ -548,6 +563,7 @@ async function loadInitialHomeData(): Promise<LoadedHomeBundle> {
         settings,
       },
       reels,
+      gallery: bannerBundle.gallery,
       sponsors: bannerBundle.sponsors,
       partners: bannerBundle.partners,
     };
@@ -557,7 +573,7 @@ async function loadInitialHomeData(): Promise<LoadedHomeBundle> {
 }
 
 export default async function HomePage() {
-  const { initialData, reels, sponsors, partners } =
+  const { initialData, reels, gallery, sponsors, partners } =
     await loadInitialHomeData();
 
   const productsJsonLd =
@@ -659,6 +675,7 @@ export default async function HomePage() {
       <HomePageClient initialData={initialData} />
       <HomeShowcaseExtras
         reels={reels}
+        gallery={gallery}
         sponsors={sponsors}
         partners={partners}
       />
