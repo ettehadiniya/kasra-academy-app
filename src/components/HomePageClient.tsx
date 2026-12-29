@@ -7,6 +7,16 @@ import { resolveMediaUrl } from "@/lib/media";
 import HallOfStarsBoard from "@/components/HallOfStarsBoard";
 import AboutAndFaqSection from "@/components/AboutAndFaqSection";
 import QuickOrderBox from "@/components/QuickOrderBox";
+import HomeShowcaseExtras, {
+  type HomeGalleryItem,
+  type HomePartnerItem,
+  type HomeReelItem,
+  type HomeSponsorItem,
+} from "@/components/HomeShowcaseExtras";
+import {
+  type HomeLayoutItem,
+  normalizeHomeLayout,
+} from "@/components/AdminHomeLayoutManager";
 import {
   UserPlus,
   CalendarDays,
@@ -152,6 +162,11 @@ export interface HomeInitialData {
   resources: PublicResource[];
   products: HomeProduct[];
   settings: SiteSettings;
+  reels?: HomeReelItem[];
+  gallery?: HomeGalleryItem[];
+  sponsors?: HomeSponsorItem[];
+  partners?: HomePartnerItem[];
+  homeLayout?: HomeLayoutItem[];
 }
 
 interface PublicActiveClassRow {
@@ -336,6 +351,11 @@ export default function HomePageClient({
   const [regError, setRegError] = useState<string | null>(null);
   const [regDone, setRegDone] = useState(false);
 
+  const orderedLayout = useMemo(
+    () => normalizeHomeLayout(initialData.homeLayout),
+    [initialData.homeLayout]
+  );
+
   // فقط اگر SSR به هر دلیل موفق نشده باشد، از سمت کلاینت داده را بارگذاری می‌کند
   useEffect(() => {
     if (initialData.hydratedFromServer) return;
@@ -402,7 +422,7 @@ export default function HomePageClient({
         const fullPromo = await supabase
           .from("banners")
           .select(
-            "id, title, subtitle, image_url, link_url, placement, badge, cta_text, alt_text, sponsor_name, starts_at, ends_at"
+            "id, title, subtitle, image_url, link_url, placement, badge_text, cta_text, alt_text, sponsor_name, starts_at, ends_at"
           )
           .eq("is_active", true)
           .order("sort_order", { ascending: true })
@@ -1088,393 +1108,478 @@ export default function HomePageClient({
           </div>
         </section>
 
-        {/* تالار ستارگان NBA (۱۲ نفر برتر کل + ۳ نفر برتر هر کلاس) */}
-        <section id="stars" className="scroll-mt-20">
-          <HallOfStarsBoard />
-        </section>
-
-        {/* بنرهای تبلیغاتی ویژه (جایگاه featured) */}
-        {featuredPromos.length > 0 && (
-          <section id="banners" className="space-y-2.5">
-            <div className="flex items-center justify-between px-1">
-              <h2 className="text-sm font-black text-[#262B30]">
-                پیشنهادها و اطلاعیه‌های ویژه
-              </h2>
-            </div>
-            <div
-              className={`grid grid-cols-1 gap-3.5 ${
-                featuredPromos.length > 1 ? "md:grid-cols-2" : ""
-              }`}
-            >
-              {featuredPromos.map((card) => {
-                const cardImg = resolveMediaUrl(card.image_url);
-                return (
-                  <BannerLinkWrapper
-                    key={card.id}
-                    href={card.link_url}
-                    className="group block overflow-hidden rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md hover:border-[#E12626]/50 transition"
-                  >
-                    <div className="relative aspect-[16/9] md:aspect-[2/1] w-full bg-slate-900 overflow-hidden">
-                      {cardImg && (
-                        <img
-                          src={cardImg}
-                          alt={card.alt_text || card.title}
-                          loading="lazy"
-                          decoding="async"
-                          onError={(e) => {
-                            e.currentTarget.style.display = "none";
-                          }}
-                          className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
-                        />
-                      )}
-                      {(card.badge || card.sponsor_name) && (
-                        <div className="absolute top-3 right-3 flex flex-wrap items-center gap-1.5">
-                          {card.badge && (
-                            <span className="rounded-full bg-[#E12626] text-white px-2.5 py-0.5 text-[10px] font-black shadow">
-                              {card.badge}
-                            </span>
-                          )}
-                          {card.sponsor_name && (
-                            <span className="rounded-full bg-slate-950/75 text-amber-300 border border-amber-400/30 px-2.5 py-0.5 text-[10px] font-bold backdrop-blur-sm">
-                              حامی: {card.sponsor_name}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <div className="p-4 flex items-center justify-between gap-3">
-                      <div className="space-y-1 min-w-0">
-                        <h3 className="text-xs sm:text-sm font-black text-[#262B30] truncate">
-                          {card.title}
-                        </h3>
-                        {card.subtitle && (
-                          <p className="text-[11px] text-slate-600 leading-5 line-clamp-2">
-                            {card.subtitle}
-                          </p>
-                        )}
-                      </div>
-                      {isSafeHref(card.link_url) && (
-                        <span className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-slate-900 group-hover:bg-[#E12626] text-white px-3 py-1.5 text-[11px] font-black transition">
-                          <span>{card.cta_text || "مشاهده"}</span>
-                          <ChevronLeft className="h-3.5 w-3.5" />
-                        </span>
-                      )}
-                    </div>
-                  </BannerLinkWrapper>
-                );
-              })}
-            </div>
-          </section>
-        )}
-
-        {/* بخش فروشگاه اینترنتی محصولات */}
-        <section id="shop" className="scroll-mt-20 space-y-3.5">
-          <div className="flex flex-wrap items-end justify-between gap-3 px-1">
-            <div className="space-y-0.5">
-              <h2 className="flex items-center gap-2 text-sm sm:text-base font-black text-[#262B30]">
-                <ShoppingBag className="h-4 w-4 text-[#E12626]" />
-                <span>فروشگاه تجهیزات {settings.academy_title}</span>
-              </h2>
-              <p className="text-[11px] text-slate-500">
-                توپ، پوشاک و لوازم تمرینی استاندارد با امکان تحویل حضوری در سالن
-                وکیلی ۹۹
-              </p>
-            </div>
-
-            {productCategories.length > 2 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {productCategories.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setSelectedProductCategory(cat)}
-                    className={`rounded-full px-3 py-1 text-[11px] font-bold transition border ${
-                      selectedProductCategory === cat
-                        ? "bg-[#262B30] text-amber-300 border-[#262B30]"
-                        : "bg-white text-slate-700 border-slate-200 hover:border-[#E12626]"
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {visibleProducts.length === 0 ? (
-            <div className="rounded-3xl bg-gradient-to-l from-slate-900 to-rose-950 text-white p-5 sm:p-6 border border-white/10 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <div className="h-11 w-11 rounded-2xl bg-white/10 text-amber-300 flex items-center justify-center shrink-0">
-                  <Package className="h-5 w-5" />
-                </div>
-                <div className="space-y-1">
-                  <div className="text-sm font-black">
-                    ویترین محصولات تخصصی در حال تکمیل است
-                  </div>
-                  <p className="text-xs text-slate-300 leading-5">
-                    به‌زودی توپ‌های رسمی، لباس‌های تمرینی، کفش و تجهیزات کمکی
-                    بسکتبال در این بخش برای سفارش آنلاین قرار می‌گیرند.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveModal("contact")}
-                className="shrink-0 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-4 py-2.5 text-xs font-black transition"
-              >
-                استعلام موجودی تجهیزات
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              {visibleProducts.map((product) => {
-                const prodImg = resolveMediaUrl(product.image_url);
-                const discountPct = calcDiscountPercent(
-                  product.price,
-                  product.compare_at_price
-                );
-                const outOfStock = product.stock_qty <= 0;
-
-                return (
-                  <article
-                    key={product.id}
-                    className="group rounded-2xl bg-white border border-slate-200 hover:border-[#E12626]/60 shadow-sm hover:shadow-md overflow-hidden flex flex-col transition"
-                  >
-                    <div className="relative aspect-[4/3] w-full bg-[#eceeef] overflow-hidden flex items-center justify-center">
-                      {prodImg ? (
-                        <img
-                          src={prodImg}
-                          alt={product.title}
-                          loading="lazy"
-                          decoding="async"
-                          onError={(e) => {
-                            e.currentTarget.style.display = "none";
-                          }}
-                          className="h-full w-full object-contain p-1.5 transition duration-500 group-hover:scale-105"
-                        />
-                      ) : (
-                        <div className="h-full w-full flex items-center justify-center bg-slate-100 text-slate-400">
-                          <ShoppingBag className="h-9 w-9" />
-                        </div>
-                      )}
-
-                      {discountPct > 0 && !outOfStock && (
-                        <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-0.5 rounded-full bg-[#E12626] text-white px-2 py-0.5 text-[10px] font-black shadow">
-                          <Tag className="h-2.5 w-2.5" />
-                          <span>{discountPct.toLocaleString("fa-IR")}٪</span>
-                        </span>
-                      )}
-
-                      {outOfStock && (
-                        <div className="absolute inset-0 bg-slate-950/55 flex items-center justify-center">
-                          <span className="rounded-xl bg-white text-slate-900 px-3 py-1 text-[11px] font-black">
-                            ناموجود
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="p-3 sm:p-3.5 flex flex-col flex-1 justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="text-[10px] font-bold text-[#E12626]">
-                          {product.category}
-                        </div>
-                        <h3 className="text-xs sm:text-sm font-black text-[#262B30] line-clamp-2 leading-snug">
-                          {product.title}
-                        </h3>
-                        {product.summary && (
-                          <p className="text-[11px] text-slate-500 line-clamp-1">
-                            {product.summary}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="space-y-2.5 pt-1 border-t border-slate-100">
-                        <div className="flex flex-col items-start">
-                          {product.compare_at_price &&
-                          product.compare_at_price > product.price ? (
-                            <span className="text-[10px] text-slate-400 line-through">
-                              {formatToman(product.compare_at_price)}
-                            </span>
-                          ) : null}
-                          <span className="text-xs sm:text-sm font-black text-slate-900">
-                            {product.price > 0
-                              ? formatToman(product.price)
-                              : "تماس بگیرید"}
-                          </span>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => openProductModal(product)}
-                          className={`w-full rounded-xl py-2 text-[11px] font-black transition ${
-                            outOfStock
-                              ? "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                              : "bg-[#262B30] hover:bg-[#E12626] text-white"
-                          }`}
-                        >
-                          {outOfStock ? "مشاهده جزئیات" : "مشاهده و سفارش"}
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* بنر میانی پلتفرم هوشمند */}
-        {settings.show_promo_banner && (
-          <section className="relative overflow-hidden rounded-3xl bg-[#262B30] text-white p-5 sm:p-6 border-r-4 border-[#E12626] flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-            {promoBgSrc && (
-              <>
-                <img
-                  src={promoBgSrc}
-                  alt={settings.mid_banner_title}
-                  loading="lazy"
-                  decoding="async"
-                  onError={(e) => {
-                    e.currentTarget.style.display = "none";
-                  }}
-                  className="absolute inset-0 h-full w-full object-cover z-0"
-                />
-                <div className="absolute inset-0 bg-slate-950/75 z-0" />
-              </>
-            )}
-
-            <div className="relative z-10 space-y-1">
-              <span className="text-[11px] font-black text-amber-300">
-                پلتفرم هوشمند {settings.academy_title} • {settings.hall_address}
-              </span>
-              <h2 className="text-base sm:text-lg font-black">
-                {settings.mid_banner_title}
-              </h2>
-              <p className="text-xs text-slate-300">
-                {settings.mid_banner_subtitle}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleCtaTrigger("register")}
-              className="relative z-10 shrink-0 rounded-xl bg-[#E12626] hover:bg-red-700 text-white px-5 py-2.5 text-xs font-black text-center transition"
-            >
-              {settings.registration_open
-                ? "رزرو جلسه تعیین سطح"
-                : "تماس با آکادمی"}
-            </button>
-          </section>
-        )}
-
-        {/* کارت‌های تبلیغاتی و حامیان مالی (جایگاه grid / sponsor / mid) */}
-        {gridPromos.length > 0 && (
-          <section className="space-y-2.5">
-            <h2 className="text-sm font-black text-[#262B30] px-1">
-              حامیان و تبلیغات
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {gridPromos.map((card) => {
-                const cardImg = resolveMediaUrl(card.image_url);
-                return (
-                  <BannerLinkWrapper
-                    key={card.id}
-                    href={card.link_url}
-                    className="group block overflow-hidden rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md transition"
-                  >
-                    <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden">
-                      {cardImg && (
-                        <img
-                          src={cardImg}
-                          alt={card.alt_text || card.title}
-                          loading="lazy"
-                          decoding="async"
-                          onError={(e) => {
-                            e.currentTarget.style.display = "none";
-                          }}
-                          className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
-                        />
-                      )}
-                      {card.sponsor_name && (
-                        <span className="absolute top-2.5 right-2.5 rounded-full bg-slate-950/75 text-amber-300 px-2.5 py-0.5 text-[10px] font-bold">
-                          حامی: {card.sponsor_name}
-                        </span>
-                      )}
-                    </div>
-                    <div className="p-3.5 space-y-1">
-                      <div className="text-xs font-black text-[#262B30]">
-                        {card.title}
-                      </div>
-                      {card.subtitle && (
-                        <p className="text-[11px] text-slate-600 leading-5 line-clamp-2">
-                          {card.subtitle}
-                        </p>
-                      )}
-                    </div>
-                  </BannerLinkWrapper>
-                );
-              })}
-            </div>
-          </section>
-        )}
-
-        {/* کادر فنی و مربیان */}
-        <section id="coaches" className="space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="text-sm font-black text-[#262B30]">
-              کادر فنی و مربیان {settings.academy_title}
-            </h2>
-            <span className="text-[11px] font-bold text-slate-500">
-              {settings.hall_address}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-            {coaches.map((c) => {
-              const coachAvatar = resolveMediaUrl(c.avatarUrl);
+        {/* رندر داینامیک بخش‌های صفحه اول مطابق ترتیب پنل مدیر (همگی بالای فوتر) */}
+        {orderedLayout
+          .filter((item) => item.visible)
+          .map((item) => {
+            if (item.key === "stars") {
               return (
-                <div
-                  key={c.name}
-                  className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm flex items-start gap-3.5"
+                <section key="stars" id="stars" className="scroll-mt-20">
+                  <HallOfStarsBoard />
+                </section>
+              );
+            }
+
+            if (item.key === "reels") {
+              return (
+                <HomeShowcaseExtras
+                  key="reels"
+                  only="reels"
+                  reels={initialData.reels ?? []}
+                  gallery={[]}
+                  sponsors={[]}
+                  partners={[]}
+                />
+              );
+            }
+
+            if (item.key === "gallery") {
+              return (
+                <HomeShowcaseExtras
+                  key="gallery"
+                  only="gallery"
+                  reels={[]}
+                  gallery={initialData.gallery ?? []}
+                  sponsors={[]}
+                  partners={[]}
+                />
+              );
+            }
+
+            if (item.key === "sponsors") {
+              return (
+                <React.Fragment key="sponsors">
+                  <HomeShowcaseExtras
+                    only="sponsors"
+                    reels={[]}
+                    gallery={[]}
+                    sponsors={initialData.sponsors ?? []}
+                    partners={[]}
+                  />
+                  {gridPromos.length > 0 && (
+                    <section className="space-y-2.5">
+                      <h2 className="text-sm font-black text-[#262B30] px-1">
+                        حامیان و تبلیغات
+                      </h2>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                        {gridPromos.map((card) => {
+                          const cardImg = resolveMediaUrl(card.image_url);
+                          return (
+                            <BannerLinkWrapper
+                              key={card.id}
+                              href={card.link_url}
+                              className="group block overflow-hidden rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md transition"
+                            >
+                              <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden">
+                                {cardImg && (
+                                  <img
+                                    src={cardImg}
+                                    alt={card.alt_text || card.title}
+                                    loading="lazy"
+                                    decoding="async"
+                                    onError={(e) => {
+                                      e.currentTarget.style.display = "none";
+                                    }}
+                                    className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+                                  />
+                                )}
+                                {card.sponsor_name && (
+                                  <span className="absolute top-2.5 right-2.5 rounded-full bg-slate-950/75 text-amber-300 px-2.5 py-0.5 text-[10px] font-bold">
+                                    حامی: {card.sponsor_name}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="p-3.5 space-y-1">
+                                <div className="text-xs font-black text-[#262B30]">
+                                  {card.title}
+                                </div>
+                                {card.subtitle && (
+                                  <p className="text-[11px] text-slate-600 leading-5 line-clamp-2">
+                                    {card.subtitle}
+                                  </p>
+                                )}
+                              </div>
+                            </BannerLinkWrapper>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
+                </React.Fragment>
+              );
+            }
+
+            if (item.key === "partners") {
+              return (
+                <HomeShowcaseExtras
+                  key="partners"
+                  only="partners"
+                  reels={[]}
+                  gallery={[]}
+                  sponsors={[]}
+                  partners={initialData.partners ?? []}
+                />
+              );
+            }
+
+            if (item.key === "promo_banners") {
+              return (
+                <React.Fragment key="promo_banners">
+                  {featuredPromos.length > 0 && (
+                    <section id="banners" className="space-y-2.5">
+                      <div className="flex items-center justify-between px-1">
+                        <h2 className="text-sm font-black text-[#262B30]">
+                          پیشنهادها و اطلاعیه‌های ویژه
+                        </h2>
+                      </div>
+                      <div
+                        className={`grid grid-cols-1 gap-3.5 ${
+                          featuredPromos.length > 1 ? "md:grid-cols-2" : ""
+                        }`}
+                      >
+                        {featuredPromos.map((card) => {
+                          const cardImg = resolveMediaUrl(card.image_url);
+                          return (
+                            <BannerLinkWrapper
+                              key={card.id}
+                              href={card.link_url}
+                              className="group block overflow-hidden rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md hover:border-[#E12626]/50 transition"
+                            >
+                              <div className="relative aspect-[16/9] md:aspect-[2/1] w-full bg-slate-900 overflow-hidden">
+                                {cardImg && (
+                                  <img
+                                    src={cardImg}
+                                    alt={card.alt_text || card.title}
+                                    loading="lazy"
+                                    decoding="async"
+                                    onError={(e) => {
+                                      e.currentTarget.style.display = "none";
+                                    }}
+                                    className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+                                  />
+                                )}
+                                {(card.badge || card.sponsor_name) && (
+                                  <div className="absolute top-3 right-3 flex flex-wrap items-center gap-1.5">
+                                    {card.badge && (
+                                      <span className="rounded-full bg-[#E12626] text-white px-2.5 py-0.5 text-[10px] font-black shadow">
+                                        {card.badge}
+                                      </span>
+                                    )}
+                                    {card.sponsor_name && (
+                                      <span className="rounded-full bg-slate-950/75 text-amber-300 border border-amber-400/30 px-2.5 py-0.5 text-[10px] font-bold backdrop-blur-sm">
+                                        حامی: {card.sponsor_name}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="p-4 flex items-center justify-between gap-3">
+                                <div className="space-y-1 min-w-0">
+                                  <h3 className="text-xs sm:text-sm font-black text-[#262B30] truncate">
+                                    {card.title}
+                                  </h3>
+                                  {card.subtitle && (
+                                    <p className="text-[11px] text-slate-600 leading-5 line-clamp-2">
+                                      {card.subtitle}
+                                    </p>
+                                  )}
+                                </div>
+                                {isSafeHref(card.link_url) && (
+                                  <span className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-slate-900 group-hover:bg-[#E12626] text-white px-3 py-1.5 text-[11px] font-black transition">
+                                    <span>{card.cta_text || "مشاهده"}</span>
+                                    <ChevronLeft className="h-3.5 w-3.5" />
+                                  </span>
+                                )}
+                              </div>
+                            </BannerLinkWrapper>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
+
+                  {settings.show_promo_banner && (
+                    <section className="relative overflow-hidden rounded-3xl bg-[#262B30] text-white p-5 sm:p-6 border-r-4 border-[#E12626] flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+                      {promoBgSrc && (
+                        <>
+                          <img
+                            src={promoBgSrc}
+                            alt={settings.mid_banner_title}
+                            loading="lazy"
+                            decoding="async"
+                            onError={(e) => {
+                              e.currentTarget.style.display = "none";
+                            }}
+                            className="absolute inset-0 h-full w-full object-cover z-0"
+                          />
+                          <div className="absolute inset-0 bg-slate-950/75 z-0" />
+                        </>
+                      )}
+
+                      <div className="relative z-10 space-y-1">
+                        <span className="text-[11px] font-black text-amber-300">
+                          پلتفرم هوشمند {settings.academy_title} •{" "}
+                          {settings.hall_address}
+                        </span>
+                        <h2 className="text-base sm:text-lg font-black">
+                          {settings.mid_banner_title}
+                        </h2>
+                        <p className="text-xs text-slate-300">
+                          {settings.mid_banner_subtitle}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCtaTrigger("register")}
+                        className="relative z-10 shrink-0 rounded-xl bg-[#E12626] hover:bg-red-700 text-white px-5 py-2.5 text-xs font-black text-center transition"
+                      >
+                        {settings.registration_open
+                          ? "رزرو جلسه تعیین سطح"
+                          : "تماس با آکادمی"}
+                      </button>
+                    </section>
+                  )}
+                </React.Fragment>
+              );
+            }
+
+            if (item.key === "shop") {
+              return (
+                <section
+                  key="shop"
+                  id="shop"
+                  className="scroll-mt-20 space-y-3.5"
                 >
-                  {coachAvatar ? (
-                    <img
-                      src={coachAvatar}
-                      alt={c.name}
-                      loading="lazy"
-                      decoding="async"
-                      onError={(e) => {
-                        e.currentTarget.style.display = "none";
-                      }}
-                      className="h-12 w-12 rounded-2xl object-cover shrink-0 shadow border border-slate-200"
-                    />
+                  <div className="flex flex-wrap items-end justify-between gap-3 px-1">
+                    <div className="space-y-0.5">
+                      <h2 className="flex items-center gap-2 text-sm sm:text-base font-black text-[#262B30]">
+                        <ShoppingBag className="h-4 w-4 text-[#E12626]" />
+                        <span>فروشگاه تجهیزات {settings.academy_title}</span>
+                      </h2>
+                      <p className="text-[11px] text-slate-500">
+                        توپ، پوشاک و لوازم تمرینی استاندارد با امکان تحویل حضوری
+                        در سالن وکیلی ۹۹
+                      </p>
+                    </div>
+
+                    {productCategories.length > 2 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {productCategories.map((cat) => (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => setSelectedProductCategory(cat)}
+                            className={`rounded-full px-3 py-1 text-[11px] font-bold transition border ${
+                              selectedProductCategory === cat
+                                ? "bg-[#262B30] text-amber-300 border-[#262B30]"
+                                : "bg-white text-slate-700 border-slate-200 hover:border-[#E12626]"
+                            }`}
+                          >
+                            {cat}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {visibleProducts.length === 0 ? (
+                    <div className="rounded-3xl bg-gradient-to-l from-slate-900 to-rose-950 text-white p-5 sm:p-6 border border-white/10 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="flex items-start gap-3">
+                        <div className="h-11 w-11 rounded-2xl bg-white/10 text-amber-300 flex items-center justify-center shrink-0">
+                          <Package className="h-5 w-5" />
+                        </div>
+                        <div className="space-y-1">
+                          <div className="text-sm font-black">
+                            ویترین محصولات تخصصی در حال تکمیل است
+                          </div>
+                          <p className="text-xs text-slate-300 leading-5">
+                            به‌زودی توپ‌های رسمی، لباس‌های تمرینی، کفش و تجهیزات
+                            کمکی بسکتبال در این بخش برای سفارش آنلاین قرار
+                            می‌گیرند.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveModal("contact")}
+                        className="shrink-0 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-4 py-2.5 text-xs font-black transition"
+                      >
+                        استعلام موجودی تجهیزات
+                      </button>
+                    </div>
                   ) : (
-                    <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#262B30] to-[#E12626] text-white flex items-center justify-center text-lg font-black shrink-0 shadow">
-                      {c.initials}
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                      {visibleProducts.map((product) => {
+                        const prodImg = resolveMediaUrl(product.image_url);
+                        const discountPct = calcDiscountPercent(
+                          product.price,
+                          product.compare_at_price
+                        );
+                        const outOfStock = product.stock_qty <= 0;
+
+                        return (
+                          <article
+                            key={product.id}
+                            className="group rounded-2xl bg-white border border-slate-200 hover:border-[#E12626]/60 shadow-sm hover:shadow-md overflow-hidden flex flex-col transition"
+                          >
+                            <div className="relative aspect-[4/3] w-full bg-[#eceeef] overflow-hidden flex items-center justify-center">
+                              {prodImg ? (
+                                <img
+                                  src={prodImg}
+                                  alt={product.title}
+                                  loading="lazy"
+                                  decoding="async"
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = "none";
+                                  }}
+                                  className="h-full w-full object-contain p-1.5 transition duration-500 group-hover:scale-105"
+                                />
+                              ) : (
+                                <div className="h-full w-full flex items-center justify-center bg-slate-100 text-slate-400">
+                                  <ShoppingBag className="h-9 w-9" />
+                                </div>
+                              )}
+
+                              {discountPct > 0 && !outOfStock && (
+                                <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-0.5 rounded-full bg-[#E12626] text-white px-2 py-0.5 text-[10px] font-black shadow">
+                                  <Tag className="h-2.5 w-2.5" />
+                                  <span>
+                                    {discountPct.toLocaleString("fa-IR")}٪
+                                  </span>
+                                </span>
+                              )}
+
+                              {outOfStock && (
+                                <div className="absolute inset-0 bg-slate-950/55 flex items-center justify-center">
+                                  <span className="rounded-xl bg-white text-slate-900 px-3 py-1 text-[11px] font-black">
+                                    ناموجود
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="p-3 sm:p-3.5 flex flex-col flex-1 justify-between gap-3">
+                              <div className="space-y-1">
+                                <div className="text-[10px] font-bold text-[#E12626]">
+                                  {product.category}
+                                </div>
+                                <h3 className="text-xs sm:text-sm font-black text-[#262B30] line-clamp-2 leading-snug">
+                                  {product.title}
+                                </h3>
+                                {product.summary && (
+                                  <p className="text-[11px] text-slate-500 line-clamp-1">
+                                    {product.summary}
+                                  </p>
+                                )}
+                              </div>
+
+                              <div className="space-y-2.5 pt-1 border-t border-slate-100">
+                                <div className="flex flex-col items-start">
+                                  {product.compare_at_price &&
+                                  product.compare_at_price > product.price ? (
+                                    <span className="text-[10px] text-slate-400 line-through">
+                                      {formatToman(product.compare_at_price)}
+                                    </span>
+                                  ) : null}
+                                  <span className="text-xs sm:text-sm font-black text-slate-900">
+                                    {product.price > 0
+                                      ? formatToman(product.price)
+                                      : "تماس بگیرید"}
+                                  </span>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => openProductModal(product)}
+                                  className={`w-full rounded-xl py-2 text-[11px] font-black transition ${
+                                    outOfStock
+                                      ? "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                      : "bg-[#262B30] hover:bg-[#E12626] text-white"
+                                  }`}
+                                >
+                                  {outOfStock
+                                    ? "مشاهده جزئیات"
+                                    : "مشاهده و سفارش"}
+                                </button>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
                     </div>
                   )}
-                  <div className="space-y-1">
-                    <div className="text-xs font-black text-[#262B30]">
-                      {c.name}
-                    </div>
-                    <div className="text-[11px] font-bold text-[#E12626]">
-                      {c.role}
-                    </div>
-                    <p className="text-[11px] text-slate-600 leading-5">
-                      {c.specialty}
-                    </p>
-                  </div>
-                </div>
+                </section>
               );
-            })}
-          </div>
-        </section>
+            }
 
-        {/* معرفی آکادمی و سؤالات متداول (سئوی محلی) */}
-        <AboutAndFaqSection
-          academyTitle={settings.academy_title}
-          hallAddress={settings.hall_address}
-          establishedYear={settings.established_year}
-        />
+            if (item.key === "coaches") {
+              return (
+                <section key="coaches" id="coaches" className="space-y-3">
+                  <div className="flex items-center justify-between px-1">
+                    <h2 className="text-sm font-black text-[#262B30]">
+                      کادر فنی و مربیان {settings.academy_title}
+                    </h2>
+                    <span className="text-[11px] font-bold text-slate-500">
+                      {settings.hall_address}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                    {coaches.map((c) => {
+                      const coachAvatar = resolveMediaUrl(c.avatarUrl);
+                      return (
+                        <div
+                          key={c.name}
+                          className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm flex items-start gap-3.5"
+                        >
+                          {coachAvatar ? (
+                            <img
+                              src={coachAvatar}
+                              alt={c.name}
+                              loading="lazy"
+                              decoding="async"
+                              onError={(e) => {
+                                e.currentTarget.style.display = "none";
+                              }}
+                              className="h-12 w-12 rounded-2xl object-cover shrink-0 shadow border border-slate-200"
+                            />
+                          ) : (
+                            <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#262B30] to-[#E12626] text-white flex items-center justify-center text-lg font-black shrink-0 shadow">
+                              {c.initials}
+                            </div>
+                          )}
+                          <div className="space-y-1">
+                            <div className="text-xs font-black text-[#262B30]">
+                              {c.name}
+                            </div>
+                            <div className="text-[11px] font-bold text-[#E12626]">
+                              {c.role}
+                            </div>
+                            <p className="text-[11px] text-slate-600 leading-5">
+                              {c.specialty}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            }
+
+            if (item.key === "faq") {
+              return (
+                <AboutAndFaqSection
+                  key="faq"
+                  academyTitle={settings.academy_title}
+                  hallAddress={settings.hall_address}
+                  establishedYear={settings.established_year}
+                />
+              );
+            }
+
+            return null;
+          })}
       </main>
 
       <footer className="bg-[#262B30] text-slate-200 border-t-4 border-[#E12626] mt-8">
