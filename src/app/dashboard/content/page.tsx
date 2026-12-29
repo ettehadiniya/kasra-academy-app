@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import {
@@ -18,9 +18,20 @@ import {
   CheckCircle2,
   AlertCircle,
   Megaphone,
+  Sparkles,
+  Film,
+  Handshake,
+  Power,
 } from "lucide-react";
 
-type TabKey = "banners" | "notifications" | "events" | "resources";
+type TabKey =
+  | "banners"
+  | "sponsors"
+  | "reels"
+  | "partners"
+  | "notifications"
+  | "events"
+  | "resources";
 
 interface BannerRow {
   id: string;
@@ -29,6 +40,21 @@ interface BannerRow {
   image_url: string;
   link_url: string | null;
   sort_order: number;
+  is_active: boolean;
+  placement?: string | null;
+  badge_text?: string | null;
+  cta_text?: string | null;
+  sponsor_name?: string | null;
+  starts_at?: string | null;
+  ends_at?: string | null;
+}
+
+interface ReelRow {
+  id: string;
+  title: string;
+  description: string | null;
+  media_url: string;
+  cover_url: string | null;
   is_active: boolean;
 }
 
@@ -90,19 +116,48 @@ export default function ContentManagementPage() {
   } | null>(null);
 
   const [banners, setBanners] = useState<BannerRow[]>([]);
+  const [reels, setReels] = useState<ReelRow[]>([]);
   const [notifications, setNotifications] = useState<NotificationRow[]>([]);
   const [events, setEvents] = useState<EventRow[]>([]);
   const [resources, setResources] = useState<ResourceRow[]>([]);
   const [classes, setClasses] = useState<SimpleClass[]>([]);
   const [profiles, setProfiles] = useState<SimpleProfile[]>([]);
 
-  // فرم بنر
+  // فرم بنر عادی
   const [bannerTitle, setBannerTitle] = useState("");
   const [bannerSubtitle, setBannerSubtitle] = useState("");
   const [bannerLink, setBannerLink] = useState("");
   const [bannerImageUrl, setBannerImageUrl] = useState("");
   const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [savingBanner, setSavingBanner] = useState(false);
+
+  // فرم اسپانسر
+  const [spTitle, setSpTitle] = useState("");
+  const [spName, setSpName] = useState("");
+  const [spSubtitle, setSpSubtitle] = useState("");
+  const [spBadge, setSpBadge] = useState("حامی مالی");
+  const [spCta, setSpCta] = useState("مشاهده پیشنهاد");
+  const [spLink, setSpLink] = useState("");
+  const [spImageUrl, setSpImageUrl] = useState("");
+  const [spFile, setSpFile] = useState<File | null>(null);
+  const [spEndsAt, setSpEndsAt] = useState("");
+  const [savingSponsor, setSavingSponsor] = useState(false);
+
+  // فرم ویدیوهای صفحه اول (معرفی بازیکنان و صحنه‌های جذاب)
+  const [reelTitle, setReelTitle] = useState("");
+  const [reelDesc, setReelDesc] = useState("");
+  const [reelMediaUrl, setReelMediaUrl] = useState("");
+  const [reelCoverUrl, setReelCoverUrl] = useState("");
+  const [reelCoverFile, setReelCoverFile] = useState<File | null>(null);
+  const [savingReel, setSavingReel] = useState(false);
+
+  // فرم سایت‌های همکار (تبادل لینک)
+  const [partnerTitle, setPartnerTitle] = useState("");
+  const [partnerSubtitle, setPartnerSubtitle] = useState("");
+  const [partnerLink, setPartnerLink] = useState("");
+  const [partnerLogoUrl, setPartnerLogoUrl] = useState("");
+  const [partnerLogoFile, setPartnerLogoFile] = useState<File | null>(null);
+  const [savingPartner, setSavingPartner] = useState(false);
 
   // فرم نوتیفیکیشن
   const [notifTitle, setNotifTitle] = useState("");
@@ -132,12 +187,31 @@ export default function ContentManagementPage() {
     setStatusMsg({ type, text });
   }
 
+  async function uploadToBannersBucket(file: File, prefix: string) {
+    const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+    const filePath = `${prefix}_${Date.now()}.${ext}`;
+    const { error: upErr } = await supabase.storage
+      .from("banners")
+      .upload(filePath, file, { upsert: true });
+    if (upErr) throw new Error(upErr.message);
+    const { data: pub } = supabase.storage
+      .from("banners")
+      .getPublicUrl(filePath);
+    return pub.publicUrl;
+  }
+
   async function loadAll() {
-    const [bRes, nRes, eRes, rRes, cRes, pRes] = await Promise.all([
+    const [bRes, reelRes, nRes, eRes, rRes, cRes, pRes] = await Promise.all([
       supabase
         .from("banners")
         .select("*")
         .order("sort_order")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("media_library")
+        .select("id, title, description, media_url, cover_url, is_active")
+        .eq("media_type", "video")
+        .eq("category", "home_reel")
         .order("created_at", { ascending: false }),
       supabase
         .from("notifications")
@@ -164,6 +238,7 @@ export default function ContentManagementPage() {
     ]);
 
     if (bRes.data) setBanners(bRes.data as BannerRow[]);
+    if (reelRes.data) setReels(reelRes.data as ReelRow[]);
     if (nRes.data) setNotifications(nRes.data as NotificationRow[]);
     if (eRes.data) setEvents(eRes.data as EventRow[]);
     if (rRes.data) setResources(rRes.data as ResourceRow[]);
@@ -181,30 +256,47 @@ export default function ContentManagementPage() {
         }
       }
     } catch {}
-    loadAll();
+    void loadAll();
   }, []);
 
-  // --- ذخیره بنر ---
+  const regularBanners = useMemo(
+    () =>
+      banners.filter(
+        (b) =>
+          b.placement !== "partner_exchange" &&
+          b.placement !== "sponsor_mid" &&
+          b.placement !== "sponsor_top" &&
+          !b.sponsor_name
+      ),
+    [banners]
+  );
+
+  const sponsorBanners = useMemo(
+    () =>
+      banners.filter(
+        (b) =>
+          b.placement === "sponsor_mid" ||
+          b.placement === "sponsor_top" ||
+          Boolean(b.sponsor_name)
+      ),
+    [banners]
+  );
+
+  const partnerBanners = useMemo(
+    () => banners.filter((b) => b.placement === "partner_exchange"),
+    [banners]
+  );
+
+  // --- ذخیره بنر عادی ---
   async function handleSaveBanner(e: React.FormEvent) {
     e.preventDefault();
     setSavingBanner(true);
     setStatusMsg(null);
-
     try {
       let finalUrl = bannerImageUrl.trim();
       if (bannerFile) {
-        const ext = bannerFile.name.split(".").pop()?.toLowerCase() || "jpg";
-        const filePath = `banner_${Date.now()}.${ext}`;
-        const { error: upErr } = await supabase.storage
-          .from("banners")
-          .upload(filePath, bannerFile, { upsert: true });
-        if (upErr) throw new Error(upErr.message);
-        const { data: pub } = supabase.storage
-          .from("banners")
-          .getPublicUrl(filePath);
-        finalUrl = pub.publicUrl;
+        finalUrl = await uploadToBannersBucket(bannerFile, "banner");
       }
-
       if (!finalUrl) {
         throw new Error(
           "لطفاً تصویر بنر را آپلود کنید یا لینک تصویر را وارد نمایید."
@@ -216,9 +308,9 @@ export default function ContentManagementPage() {
         subtitle: bannerSubtitle.trim() || null,
         image_url: finalUrl,
         link_url: bannerLink.trim() || null,
+        placement: "home_promo",
         is_active: true,
       });
-
       if (error) throw new Error(error.message);
 
       setBannerTitle("");
@@ -238,7 +330,147 @@ export default function ContentManagementPage() {
     }
   }
 
-  // --- ارسال نوتیفیکیشن (سازگار کامل با قید target_type در SQL) ---
+  // --- ذخیره بنر اسپانسر ---
+  async function handleSaveSponsor(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingSponsor(true);
+    setStatusMsg(null);
+    try {
+      let finalUrl = spImageUrl.trim();
+      if (spFile) {
+        finalUrl = await uploadToBannersBucket(spFile, "sponsor");
+      }
+
+      const { error } = await supabase.from("banners").insert({
+        title: spTitle.trim(),
+        sponsor_name: spName.trim() || spTitle.trim(),
+        subtitle: spSubtitle.trim() || null,
+        badge_text: spBadge.trim() || "حامی مالی",
+        cta_text: spCta.trim() || "مشاهده پیشنهاد",
+        image_url: finalUrl || "",
+        link_url: spLink.trim() || null,
+        placement: "sponsor_mid",
+        ends_at: spEndsAt ? new Date(`${spEndsAt}T23:59:59Z`).toISOString() : null,
+        is_active: true,
+      });
+      if (error) throw new Error(error.message);
+
+      setSpTitle("");
+      setSpName("");
+      setSpSubtitle("");
+      setSpLink("");
+      setSpImageUrl("");
+      setSpFile(null);
+      setSpEndsAt("");
+      showNotice("success", "بنر اسپانسر با موفقیت در صفحه اصلی فعال شد.");
+      await loadAll();
+    } catch (err) {
+      showNotice(
+        "error",
+        "خطا در ثبت اسپانسر: " + (err instanceof Error ? err.message : "نامشخص")
+      );
+    } finally {
+      setSavingSponsor(false);
+    }
+  }
+
+  // --- ذخیره ویدیو معرفی بازیکن / صحنه جذاب ---
+  async function handleSaveReel(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reelTitle.trim() || !reelMediaUrl.trim()) return;
+    setSavingReel(true);
+    setStatusMsg(null);
+    try {
+      let finalCover = reelCoverUrl.trim();
+      if (reelCoverFile) {
+        finalCover = await uploadToBannersBucket(reelCoverFile, "reel_cover");
+      }
+
+      const { error } = await supabase.from("media_library").insert({
+        title: reelTitle.trim(),
+        description: reelDesc.trim() || null,
+        media_type: "video",
+        category: "home_reel",
+        media_url: reelMediaUrl.trim(),
+        cover_url: finalCover || null,
+        is_active: true,
+      });
+      if (error) throw new Error(error.message);
+
+      setReelTitle("");
+      setReelDesc("");
+      setReelMediaUrl("");
+      setReelCoverUrl("");
+      setReelCoverFile(null);
+      showNotice("success", "ویدیو با موفقیت در ویترین صفحه اصلی منتشر شد.");
+      await loadAll();
+    } catch (err) {
+      showNotice(
+        "error",
+        "خطا در ثبت ویدیو: " + (err instanceof Error ? err.message : "نامشخص")
+      );
+    } finally {
+      setSavingReel(false);
+    }
+  }
+
+  // --- ذخیره سایت همکار (تبادل لینک) ---
+  async function handleSavePartner(e: React.FormEvent) {
+    e.preventDefault();
+    if (!partnerTitle.trim() || !partnerLink.trim()) return;
+    setSavingPartner(true);
+    setStatusMsg(null);
+    try {
+      let finalLogo = partnerLogoUrl.trim();
+      if (partnerLogoFile) {
+        finalLogo = await uploadToBannersBucket(partnerLogoFile, "partner");
+      }
+
+      const { error } = await supabase.from("banners").insert({
+        title: partnerTitle.trim(),
+        subtitle: partnerSubtitle.trim() || null,
+        image_url: finalLogo || "",
+        link_url: partnerLink.trim(),
+        placement: "partner_exchange",
+        is_active: true,
+      });
+      if (error) throw new Error(error.message);
+
+      setPartnerTitle("");
+      setPartnerSubtitle("");
+      setPartnerLink("");
+      setPartnerLogoUrl("");
+      setPartnerLogoFile(null);
+      showNotice("success", "سایت همکار با موفقیت به بخش تبادل لینک اضافه شد.");
+      await loadAll();
+    } catch (err) {
+      showNotice(
+        "error",
+        "خطا در ثبت سایت همکار: " +
+          (err instanceof Error ? err.message : "نامشخص")
+      );
+    } finally {
+      setSavingPartner(false);
+    }
+  }
+
+  async function handleToggleActive(
+    table: "banners" | "media_library",
+    id: string,
+    current: boolean
+  ) {
+    const { error } = await supabase
+      .from(table)
+      .update({ is_active: !current })
+      .eq("id", id);
+    if (error) {
+      showNotice("error", "خطا در تغییر وضعیت: " + error.message);
+      return;
+    }
+    await loadAll();
+  }
+
+  // --- ارسال نوتیفیکیشن ---
   async function handleSendNotification(e: React.FormEvent) {
     e.preventDefault();
     if (!notifTitle.trim() || !notifMsg.trim()) return;
@@ -286,7 +518,7 @@ export default function ContentManagementPage() {
     );
   }
 
-  // --- ذخیره رویداد / مسابقه (سازگار کامل با ستون‌های اجباری جدول events) ---
+  // --- ذخیره رویداد / مسابقه ---
   async function handleSaveEvent(e: React.FormEvent) {
     e.preventDefault();
     if (!eventTitle.trim()) return;
@@ -313,7 +545,6 @@ export default function ContentManagementPage() {
 
     let { error } = await supabase.from("events").insert(fullPayload);
 
-    // در صورت اجرا نشدن ستون‌های اختیاری SQL، ذخیره با ستون‌های اصلی جدول
     if (error && /column|schema cache/i.test(error.message)) {
       const descWithDate = [
         cleanJalali ? `تاریخ: ${cleanJalali}` : null,
@@ -380,7 +611,12 @@ export default function ContentManagementPage() {
   }
 
   async function handleDelete(
-    table: "banners" | "notifications" | "events" | "resources",
+    table:
+      | "banners"
+      | "media_library"
+      | "notifications"
+      | "events"
+      | "resources",
     id: string
   ) {
     const { error } = await supabase.from(table).delete().eq("id", id);
@@ -413,7 +649,7 @@ export default function ContentManagementPage() {
             </Link>
             <div>
               <h1 className="text-sm font-black">
-                مرکز مدیریت بنرها، اعلان‌ها، مسابقات و منابع
+                مرکز مدیریت بنرها، اسپانسرها، ویدیوها، همکاران و اعلان‌ها
               </h1>
               <p className="text-[11px] text-slate-300">
                 کنترل کامل محتوای صفحه اصلی و اطلاع‌رسانی
@@ -454,54 +690,90 @@ export default function ContentManagementPage() {
           <button
             type="button"
             onClick={() => setTab("banners")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black ${
               tab === "banners"
                 ? "bg-slate-900 text-white"
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
             <ImageIcon className="h-4 w-4" />
-            بنرها ({banners.length})
+            بنرها ({regularBanners.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("sponsors")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black ${
+              tab === "sponsors"
+                ? "bg-slate-900 text-amber-300"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            <Sparkles className="h-4 w-4" />
+            اسپانسرها ({sponsorBanners.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("reels")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black ${
+              tab === "reels"
+                ? "bg-slate-900 text-amber-300"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            <Film className="h-4 w-4" />
+            ویدیوهای صفحه اول ({reels.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("partners")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black ${
+              tab === "partners"
+                ? "bg-slate-900 text-amber-300"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            <Handshake className="h-4 w-4" />
+            سایت‌های همکار ({partnerBanners.length})
           </button>
           <button
             type="button"
             onClick={() => setTab("notifications")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black ${
               tab === "notifications"
                 ? "bg-slate-900 text-white"
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
             <Bell className="h-4 w-4" />
-            اعلان و هشدار شهریه ({notifications.length})
+            اعلان‌ها ({notifications.length})
           </button>
           <button
             type="button"
             onClick={() => setTab("events")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black ${
               tab === "events"
                 ? "bg-slate-900 text-white"
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
             <Trophy className="h-4 w-4" />
-            مسابقات و رویدادها ({events.length})
+            مسابقات ({events.length})
           </button>
           <button
             type="button"
             onClick={() => setTab("resources")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black ${
               tab === "resources"
                 ? "bg-slate-900 text-white"
                 : "text-slate-600 hover:bg-slate-100"
             }`}
           >
             <BookOpen className="h-4 w-4" />
-            منابع آموزشی ({resources.length})
+            منابع ({resources.length})
           </button>
         </nav>
 
-        {/* ۱. تب بنرها */}
+        {/* ۱. تب بنرهای عادی */}
         {tab === "banners" && (
           <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
             <form
@@ -557,23 +829,23 @@ export default function ContentManagementPage() {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-rose-900 hover:bg-rose-800 text-white px-4 py-2 text-xs font-bold disabled:opacity-60"
               >
                 <Plus className="h-4 w-4" />
-                {savingBanner
-                  ? "در حال آپلود..."
-                  : "انتشار بنر در صفحه اصلی"}
+                {savingBanner ? "در حال آپلود..." : "انتشار بنر در صفحه اصلی"}
               </button>
             </form>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {banners.map((b) => (
+              {regularBanners.map((b) => (
                 <div
                   key={b.id}
                   className="rounded-xl border border-slate-200 overflow-hidden bg-slate-50"
                 >
-                  <img
-                    src={b.image_url}
-                    alt={b.title}
-                    className="h-32 w-full object-cover"
-                  />
+                  {b.image_url && (
+                    <img
+                      src={b.image_url}
+                      alt={b.title}
+                      className="h-32 w-full object-cover"
+                    />
+                  )}
                   <div className="p-3 flex items-center justify-between gap-2">
                     <div>
                       <div className="text-xs font-black text-slate-900">
@@ -585,12 +857,406 @@ export default function ContentManagementPage() {
                         </div>
                       )}
                     </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleToggleActive("banners", b.id, b.is_active)
+                        }
+                        className={`rounded-lg p-1.5 ${
+                          b.is_active
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-slate-200 text-slate-600"
+                        }`}
+                        title={b.is_active ? "فعال" : "غیرفعال"}
+                      >
+                        <Power className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete("banners", b.id)}
+                        className="rounded-lg bg-rose-100 p-1.5 text-rose-800 hover:bg-rose-200"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ۲. تب اسپانسرها */}
+        {tab === "sponsors" && (
+          <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
+            <form
+              onSubmit={handleSaveSponsor}
+              className="space-y-3 rounded-xl bg-amber-50/50 p-3.5 border border-amber-200"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  required
+                  placeholder="عنوان بنر تبلیغاتی (مثلاً تخفیف ۲۰٪ لوازم ورزشی)"
+                  value={spTitle}
+                  onChange={(e) => setSpTitle(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  required
+                  placeholder="نام اسپانسر / برند"
+                  value={spName}
+                  onChange={(e) => setSpName(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="توضیح کوتاه (اختیاری)"
+                  value={spSubtitle}
+                  onChange={(e) => setSpSubtitle(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <input
+                  type="url"
+                  placeholder="لینک سایت یا اینستاگرام اسپانسر"
+                  value={spLink}
+                  onChange={(e) => setSpLink(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="برچسب (مثلاً حامی مالی)"
+                  value={spBadge}
+                  onChange={(e) => setSpBadge(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="متن دکمه (مثلاً مشاهده پیشنهاد)"
+                  value={spCta}
+                  onChange={(e) => setSpCta(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <input
+                  type="url"
+                  placeholder="لینک تصویر بنر اسپانسر (اختیاری)"
+                  value={spImageUrl}
+                  onChange={(e) => setSpImageUrl(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <input
+                  type="date"
+                  value={spEndsAt}
+                  onChange={(e) => setSpEndsAt(e.target.value)}
+                  title="تاریخ انقضای خودکار (اختیاری)"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <label className="sm:col-span-2 cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-amber-400 bg-white px-3 py-2.5 text-xs font-bold text-slate-700">
+                  <Upload className="h-4 w-4 text-amber-700" />
+                  <span className="truncate">
+                    {spFile ? spFile.name : "آپلود مستقیم تصویر بنر اسپانسر"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setSpFile(e.target.files?.[0] || null)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+              <button
+                type="submit"
+                disabled={savingSponsor}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-rose-900 text-amber-300 px-4 py-2 text-xs font-black disabled:opacity-60"
+              >
+                <Plus className="h-4 w-4" />
+                {savingSponsor ? "در حال ذخیره..." : "فعال‌سازی بنر اسپانسر"}
+              </button>
+            </form>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {sponsorBanners.map((b) => (
+                <div
+                  key={b.id}
+                  className={`rounded-xl border overflow-hidden bg-slate-50 ${
+                    b.is_active ? "border-amber-200" : "border-slate-200 opacity-60"
+                  }`}
+                >
+                  {b.image_url && (
+                    <img
+                      src={b.image_url}
+                      alt={b.title}
+                      className="h-28 w-full object-cover"
+                    />
+                  )}
+                  <div className="p-3 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-slate-900 truncate">
+                        {b.title}
+                      </div>
+                      <div className="text-[11px] font-bold text-rose-800 truncate">
+                        {b.sponsor_name}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleToggleActive("banners", b.id, b.is_active)
+                        }
+                        className={`rounded-lg p-1.5 ${
+                          b.is_active
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-slate-200 text-slate-600"
+                        }`}
+                      >
+                        <Power className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete("banners", b.id)}
+                        className="rounded-lg bg-rose-100 p-1.5 text-rose-800"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ۳. تب ویدیوهای صفحه اول */}
+        {tab === "reels" && (
+          <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
+            <form
+              onSubmit={handleSaveReel}
+              className="space-y-3 rounded-xl bg-slate-50 p-3.5 border border-slate-200"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  required
+                  placeholder="عنوان ویدیو (مثلاً معرفی فرهان درودی یا صحنه برتر هفته)"
+                  value={reelTitle}
+                  onChange={(e) => setReelTitle(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <input
+                  type="url"
+                  required
+                  placeholder="لینک ویدیو (آپارات، یوتیوب یا لینک مستقیم MP4)"
+                  value={reelMediaUrl}
+                  onChange={(e) => setReelMediaUrl(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="توضیح کوتاه زیر ویدیو (اختیاری)"
+                  value={reelDesc}
+                  onChange={(e) => setReelDesc(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <input
+                  type="url"
+                  placeholder="لینک تصویر کاور ویدیو (اختیاری)"
+                  value={reelCoverUrl}
+                  onChange={(e) => setReelCoverUrl(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <label className="sm:col-span-2 cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-400 bg-white px-3 py-2.5 text-xs font-bold text-slate-700">
+                  <Upload className="h-4 w-4 text-rose-800" />
+                  <span className="truncate">
+                    {reelCoverFile
+                      ? reelCoverFile.name
+                      : "آپلود مستقیم تصویر کاور ویدیو"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) =>
+                      setReelCoverFile(e.target.files?.[0] || null)
+                    }
+                    className="hidden"
+                  />
+                </label>
+              </div>
+              <button
+                type="submit"
+                disabled={savingReel}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-900 hover:bg-rose-800 text-white px-4 py-2 text-xs font-bold disabled:opacity-60"
+              >
+                <Plus className="h-4 w-4" />
+                {savingReel ? "در حال ثبت..." : "انتشار ویدیو در صفحه اول"}
+              </button>
+            </form>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {reels.map((r) => (
+                <div
+                  key={r.id}
+                  className={`rounded-xl border overflow-hidden bg-slate-50 ${
+                    r.is_active ? "border-slate-200" : "border-slate-200 opacity-60"
+                  }`}
+                >
+                  {r.cover_url && (
+                    <img
+                      src={r.cover_url}
+                      alt={r.title}
+                      className="h-28 w-full object-cover"
+                    />
+                  )}
+                  <div className="p-3 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-slate-900 truncate">
+                        {r.title}
+                      </div>
+                      {r.description && (
+                        <div className="text-[11px] text-slate-500 truncate">
+                          {r.description}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleToggleActive("media_library", r.id, r.is_active)
+                        }
+                        className={`rounded-lg p-1.5 ${
+                          r.is_active
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-slate-200 text-slate-600"
+                        }`}
+                      >
+                        <Power className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete("media_library", r.id)}
+                        className="rounded-lg bg-rose-100 p-1.5 text-rose-800"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ۴. تب سایت‌های همکار (تبادل لینک) */}
+        {tab === "partners" && (
+          <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
+            <form
+              onSubmit={handleSavePartner}
+              className="space-y-3 rounded-xl bg-slate-50 p-3.5 border border-slate-200"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  required
+                  placeholder="نام سایت یا مجموعه همکار"
+                  value={partnerTitle}
+                  onChange={(e) => setPartnerTitle(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <input
+                  type="url"
+                  required
+                  placeholder="آدرس کامل سایت همکار (https://...)"
+                  value={partnerLink}
+                  onChange={(e) => setPartnerLink(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="زمینه فعالیت کوتاه (اختیاری)"
+                  value={partnerSubtitle}
+                  onChange={(e) => setPartnerSubtitle(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <input
+                  type="url"
+                  placeholder="لینک لوگوی همکار (اختیاری)"
+                  value={partnerLogoUrl}
+                  onChange={(e) => setPartnerLogoUrl(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+                <label className="sm:col-span-2 cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-400 bg-white px-3 py-2.5 text-xs font-bold text-slate-700">
+                  <Upload className="h-4 w-4 text-rose-800" />
+                  <span className="truncate">
+                    {partnerLogoFile
+                      ? partnerLogoFile.name
+                      : "آپلود مستقیم لوگوی همکار (اختیاری)"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) =>
+                      setPartnerLogoFile(e.target.files?.[0] || null)
+                    }
+                    className="hidden"
+                  />
+                </label>
+              </div>
+              <button
+                type="submit"
+                disabled={savingPartner}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-rose-900 text-white px-4 py-2 text-xs font-bold disabled:opacity-60"
+              >
+                <Plus className="h-4 w-4" />
+                {savingPartner ? "در حال ثبت..." : "افزودن سایت همکار"}
+              </button>
+            </form>
+
+            <div className="space-y-2">
+              {partnerBanners.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 border border-slate-200 p-3"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {p.image_url && (
+                      <img
+                        src={p.image_url}
+                        alt={p.title}
+                        className="h-8 w-8 rounded object-contain bg-white border p-0.5 shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-slate-900 truncate">
+                        {p.title}
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate">
+                        {p.link_url}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
-                      onClick={() => handleDelete("banners", b.id)}
-                      className="rounded-lg bg-rose-100 p-1.5 text-rose-800 hover:bg-rose-200"
+                      onClick={() =>
+                        handleToggleActive("banners", p.id, p.is_active)
+                      }
+                      className={`rounded-lg p-1.5 ${
+                        p.is_active
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-slate-200 text-slate-600"
+                      }`}
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Power className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete("banners", p.id)}
+                      className="rounded-lg bg-rose-100 p-1.5 text-rose-800"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
@@ -599,7 +1265,7 @@ export default function ContentManagementPage() {
           </section>
         )}
 
-        {/* ۲. تب اعلان‌ها و هشدار شهریه */}
+        {/* ۵. تب اعلان‌ها */}
         {tab === "notifications" && (
           <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -756,7 +1422,7 @@ export default function ContentManagementPage() {
           </section>
         )}
 
-        {/* ۳. تب مسابقات و رویدادها */}
+        {/* ۶. تب مسابقات و رویدادها */}
         {tab === "events" && (
           <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
             <form
@@ -850,7 +1516,7 @@ export default function ContentManagementPage() {
           </section>
         )}
 
-        {/* ۴. تب منابع آموزشی */}
+        {/* ۷. تب منابع آموزشی */}
         {tab === "resources" && (
           <section className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm space-y-4">
             <form
