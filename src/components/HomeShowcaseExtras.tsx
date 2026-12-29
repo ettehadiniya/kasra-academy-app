@@ -8,6 +8,9 @@ import {
   Sparkles,
   X,
   Film,
+  Images,
+  ChevronRight,
+  ChevronLeft,
 } from "lucide-react";
 
 export interface HomeReelItem {
@@ -16,6 +19,13 @@ export interface HomeReelItem {
   description: string | null;
   media_url: string;
   cover_url: string | null;
+}
+
+export interface HomeGalleryItem {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  image_url: string;
 }
 
 export interface HomeSponsorItem {
@@ -39,6 +49,7 @@ export interface HomePartnerItem {
 
 interface HomeShowcaseExtrasProps {
   reels: HomeReelItem[];
+  gallery: HomeGalleryItem[];
   sponsors: HomeSponsorItem[];
   partners: HomePartnerItem[];
 }
@@ -70,20 +81,40 @@ function getEmbedUrl(url?: string | null): string | null {
 
 export default function HomeShowcaseExtras({
   reels,
+  gallery,
   sponsors,
   partners,
 }: HomeShowcaseExtrasProps) {
   const [activeReel, setActiveReel] = useState<HomeReelItem | null>(null);
+  const [activePhotoIndex, setActivePhotoIndex] = useState<number | null>(null);
 
-  if (reels.length === 0 && sponsors.length === 0 && partners.length === 0) {
+  if (
+    reels.length === 0 &&
+    gallery.length === 0 &&
+    sponsors.length === 0 &&
+    partners.length === 0
+  ) {
     return null;
   }
 
   const embedUrl = activeReel ? getEmbedUrl(activeReel.media_url) : null;
   const isDirectVideo = Boolean(
     activeReel?.media_url &&
-      /\.(mp4|webm|ogg)(\?|$)/i.test(activeReel.media_url)
+      /\.(mp4|webm|ogg|mov)(\?|$)/i.test(activeReel.media_url)
   );
+
+  const activePhoto =
+    activePhotoIndex !== null ? gallery[activePhotoIndex] ?? null : null;
+
+  function showPrevPhoto() {
+    if (activePhotoIndex === null || gallery.length === 0) return;
+    setActivePhotoIndex((activePhotoIndex - 1 + gallery.length) % gallery.length);
+  }
+
+  function showNextPhoto() {
+    if (activePhotoIndex === null || gallery.length === 0) return;
+    setActivePhotoIndex((activePhotoIndex + 1) % gallery.length);
+  }
 
   return (
     <div dir="rtl" className="bg-slate-50">
@@ -93,19 +124,17 @@ export default function HomeShowcaseExtras({
           id="player-reels"
           className="mx-auto max-w-6xl px-4 py-8 space-y-4"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="h-10 w-10 rounded-2xl bg-slate-900 text-amber-400 flex items-center justify-center shadow-sm">
-                <Film className="h-5 w-5" />
-              </div>
-              <div>
-                <h2 className="text-base sm:text-lg font-black text-slate-900">
-                  معرفی بازیکنان و صحنه‌های جذاب
-                </h2>
-                <p className="text-xs text-slate-500">
-                  منتخب هایلایت‌های تمرینی، مسابقات و معرفی استعدادهای آکادمی کسری
-                </p>
-              </div>
+          <div className="flex items-center gap-2.5">
+            <div className="h-10 w-10 rounded-2xl bg-slate-900 text-amber-400 flex items-center justify-center shadow-sm">
+              <Film className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-black text-slate-900">
+                معرفی بازیکنان و صحنه‌های جذاب
+              </h2>
+              <p className="text-xs text-slate-500">
+                منتخب هایلایت‌های تمرینی، مسابقات و معرفی استعدادهای آکادمی کسری
+              </p>
             </div>
           </div>
 
@@ -146,7 +175,58 @@ export default function HomeShowcaseExtras({
         </section>
       )}
 
-      {/* ۲. بنرهای تبلیغاتی اسپانسرها */}
+      {/* ۲. آلبوم تصاویر آکادمی */}
+      {gallery.length > 0 && (
+        <section
+          id="photo-gallery"
+          className="mx-auto max-w-6xl px-4 py-8 space-y-4"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="h-10 w-10 rounded-2xl bg-rose-900 text-amber-300 flex items-center justify-center shadow-sm">
+              <Images className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-black text-slate-900">
+                آلبوم تصاویر آکادمی بسکتبال کسری
+              </h2>
+              <p className="text-xs text-slate-500">
+                قاب‌هایی از تمرینات، مسابقات، اردوهای مهارتی و افتخارات بازیکنان
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            {gallery.map((photo, idx) => (
+              <button
+                key={photo.id}
+                type="button"
+                onClick={() => setActivePhotoIndex(idx)}
+                className="group relative aspect-[4/3] rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 shadow-sm hover:shadow-lg transition text-right"
+              >
+                <img
+                  src={photo.image_url}
+                  alt={photo.title}
+                  loading="lazy"
+                  className="h-full w-full object-cover group-hover:scale-105 transition duration-300"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-transparent to-transparent opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition" />
+                <div className="absolute bottom-0 inset-x-0 p-2.5 text-white sm:translate-y-1 sm:group-hover:translate-y-0 transition">
+                  <div className="text-xs font-black truncate">
+                    {photo.title}
+                  </div>
+                  {photo.subtitle && (
+                    <div className="text-[10px] text-amber-200 truncate">
+                      {photo.subtitle}
+                    </div>
+                  )}
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* ۳. بنرهای تبلیغاتی اسپانسرها */}
       {sponsors.length > 0 && (
         <section
           id="sponsors"
@@ -216,7 +296,7 @@ export default function HomeShowcaseExtras({
         </section>
       )}
 
-      {/* ۳. بخش تبادل لینک با سایت‌های همکار */}
+      {/* ۴. بخش تبادل لینک با سایت‌های همکار */}
       {partners.length > 0 && (
         <section
           id="partners"
@@ -313,6 +393,68 @@ export default function HomeShowcaseExtras({
                     مشاهده ویدیو
                   </a>
                 </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* لایت‌باکس نمایش بزرگ تصویر آلبوم */}
+      {activePhoto && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setActivePhotoIndex(null)}
+        >
+          <div
+            className="relative w-full max-w-4xl rounded-2xl bg-slate-900 border border-white/15 overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 text-white">
+              <div className="min-w-0">
+                <div className="text-sm font-black truncate">
+                  {activePhoto.title}
+                </div>
+                {activePhoto.subtitle && (
+                  <div className="text-[11px] text-amber-300 truncate">
+                    {activePhoto.subtitle}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivePhotoIndex(null)}
+                className="rounded-lg bg-white/10 hover:bg-white/20 p-1.5 shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="relative bg-black flex items-center justify-center max-h-[75vh]">
+              <img
+                src={activePhoto.image_url}
+                alt={activePhoto.title}
+                className="max-h-[75vh] w-auto object-contain"
+              />
+
+              {gallery.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={showPrevPhoto}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/60 hover:bg-black/80 text-white p-2 border border-white/20 transition"
+                    aria-label="تصویر قبلی"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={showNextPhoto}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-black/60 hover:bg-black/80 text-white p-2 border border-white/20 transition"
+                    aria-label="تصویر بعدی"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                </>
               )}
             </div>
           </div>
