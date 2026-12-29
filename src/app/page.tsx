@@ -18,7 +18,6 @@ import type {
   HomeReelItem,
   HomeSponsorItem,
 } from "@/components/HomeShowcaseExtras";
-import { normalizeHomeLayout } from "@/components/AdminHomeLayoutManager";
 
 export const dynamic = "force-dynamic";
 
@@ -286,7 +285,7 @@ async function loadInitialHomeData(): Promise<HomeInitialData> {
     gallery: [],
     sponsors: [],
     partners: [],
-    homeLayout: normalizeHomeLayout(null),
+    homeLayout: undefined,
   };
 
   const url =
@@ -556,7 +555,9 @@ async function loadInitialHomeData(): Promise<HomeInitialData> {
       gallery: bannerBundle.gallery,
       sponsors: bannerBundle.sponsors,
       partners: bannerBundle.partners,
-      homeLayout: normalizeHomeLayout(site?.home_layout),
+      homeLayout: Array.isArray(site?.home_layout)
+        ? site.home_layout
+        : undefined,
     };
   } catch {
     return fallback;
