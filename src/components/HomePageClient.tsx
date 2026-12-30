@@ -39,6 +39,7 @@ import {
   ShoppingBag,
   Tag,
   Package,
+  Gift,
 } from "lucide-react";
 
 export interface BannerSlide {
@@ -181,6 +182,15 @@ interface PublicActiveClassRow {
   term_title: string | null;
   enrolled_count: number | null;
   remaining_capacity: number | null;
+}
+
+interface ReferralValidationInfo {
+  valid: boolean;
+  partnerName?: string;
+  newMemberDiscount?: {
+    type: "percent" | "fixed";
+    value: number;
+  } | null;
 }
 
 type ModalType =
@@ -346,7 +356,10 @@ export default function HomePageClient({
     phone: "",
     birth_year: "",
     preferred_code: initialData.classes[0]?.code || "",
+    referral_code: "",
   });
+  const [referralInfo, setReferralInfo] =
+    useState<ReferralValidationInfo | null>(null);
   const [regSubmitting, setRegSubmitting] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
   const [regDone, setRegDone] = useState(false);
@@ -355,6 +368,49 @@ export default function HomePageClient({
     () => normalizeHomeLayout(initialData.homeLayout),
     [initialData.homeLayout]
   );
+
+  // خواندن خودکار کد معرف از لینک دعوت (?ref=CODE)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const ref = new URLSearchParams(window.location.search).get("ref");
+    if (ref && ref.trim()) {
+      const cleaned = ref.trim().toUpperCase();
+      setRegForm((f) => ({ ...f, referral_code: cleaned }));
+    }
+  }, []);
+
+  // استعلام زنده اعتبار کد معرف در مودال ثبت‌نام
+  useEffect(() => {
+    const code = regForm.referral_code.trim().toUpperCase();
+    if (!code || code.length < 3) {
+      setReferralInfo(null);
+      return;
+    }
+
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/referrals?action=validate&code=${encodeURIComponent(code)}`,
+          { cache: "no-store" }
+        );
+        if (!active) return;
+        if (res.ok) {
+          const json = (await res.json()) as ReferralValidationInfo;
+          setReferralInfo(json);
+        } else {
+          setReferralInfo({ valid: false });
+        }
+      } catch {
+        if (active) setReferralInfo(null);
+      }
+    }, 350);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [regForm.referral_code]);
 
   // فقط اگر SSR به هر دلیل موفق نشده باشد، از سمت کلاینت داده را بارگذاری می‌کند
   useEffect(() => {
@@ -727,6 +783,9 @@ export default function HomePageClient({
 
     const cleanPhone = normalizeDigits(regForm.phone).replace(/\s+/g, "");
     const cleanBirthYear = normalizeDigits(regForm.birth_year);
+    const cleanRefCode = normalizeDigits(regForm.referral_code)
+      .replace(/\s+/g, "")
+      .toUpperCase();
     const parsedYear = Number(cleanBirthYear);
     const estimatedAge =
       Number.isInteger(parsedYear) && parsedYear >= 1370 && parsedYear <= 1402
@@ -734,14 +793,19 @@ export default function HomePageClient({
         : null;
 
     const chosenClass = regForm.preferred_code || "تعیین سطح";
+    const summaryParts = [
+      `ترم: ${activeTermTitle}`,
+      `سال تولد: ${cleanBirthYear || "ثبت نشده"}`,
+      `کد کلاس درخواستی: ${chosenClass}`,
+      cleanRefCode ? `کد معرف: ${cleanRefCode}` : null,
+    ].filter(Boolean);
 
     const { error } = await supabase.from("placement_requests").insert({
       applicant_name: regForm.full_name.trim(),
       parent_phone: cleanPhone,
       age: estimatedAge,
-      experience_summary: `ترم: ${activeTermTitle} | سال تولد: ${
-        cleanBirthYear || "ثبت نشده"
-      } | کد کلاس درخواستی: ${chosenClass}`,
+      experience_summary: summaryParts.join(" | "),
+      referred_by_code: cleanRefCode || null,
       status: "new",
     });
 
@@ -758,7 +822,9 @@ export default function HomePageClient({
       phone: "",
       birth_year: "",
       preferred_code: classes[0]?.code || "",
+      referral_code: "",
     });
+    setReferralInfo(null);
   }
 
   const safeSlideIndex = activeSlide % activeBanners.length;
@@ -1917,6 +1983,48 @@ export default function HomePageClient({
                       )}
                     </select>
                   </div>
+
+                  <div className="space-y-1.5">
+                    <input
+                      type="text"
+                      dir="ltr"
+                      placeholder="کد معرف (اختیاری — جهت تخفیف عضو جدید)"
+                      value={regForm.referral_code}
+                      onChange={(e) =>
+                        setRegForm((f) => ({
+                          ...f,
+                          referral_code: e.target.value.toUpperCase(),
+                        }))
+                      }
+                      className="w-full rounded-xl border border-amber-300 bg-amber-50/40 px-3 py-2.5 text-xs font-mono uppercase text-left"
+                    />
+
+                    {referralInfo?.valid && (
+                      <div className="flex items-center gap-1.5 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-[11px] font-bold text-emerald-900">
+                        <Gift className="h-4 w-4 text-emerald-700 shrink-0" />
+                        <span>
+                          معرف معتبر: {referralInfo.partnerName}
+                          {referralInfo.newMemberDiscount &&
+                          referralInfo.newMemberDiscount.value > 0
+                            ? ` • شامل ${
+                                referralInfo.newMemberDiscount.type === "fixed"
+                                  ? formatToman(
+                                      referralInfo.newMemberDiscount.value
+                                    )
+                                  : `${referralInfo.newMemberDiscount.value.toLocaleString("fa-IR")}٪`
+                              } تخفیف اولین ثبت‌نام`
+                            : ""}
+                        </span>
+                      </div>
+                    )}
+
+                    {referralInfo && !referralInfo.valid && (
+                      <p className="text-[11px] font-bold text-rose-700 px-1">
+                        کد معرف واردشده معتبر یا فعال نیست.
+                      </p>
+                    )}
+                  </div>
+
                   <button
                     type="submit"
                     disabled={regSubmitting}
