@@ -6,6 +6,7 @@ import AthleteAdvancedProfile, {
   type ViewerRole,
 } from "@/components/AthleteAdvancedProfile";
 import ConditioningTestsTracker from "@/components/ConditioningTestsTracker";
+import AthleteShootingTracker from "@/components/AthleteShootingTracker";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { resolveMediaUrl } from "@/lib/media";
@@ -25,6 +26,7 @@ import {
   Sparkles,
   User,
   Activity,
+  Target,
 } from "lucide-react";
 
 const UUID_REGEX =
@@ -206,6 +208,7 @@ export default function AthleteReportCard({
   );
   const [personalFormOpen, setPersonalFormOpen] = useState(false);
   const [showConditioning, setShowConditioning] = useState(false);
+  const [showShooting, setShowShooting] = useState(false);
   const [resolvedActorId, setResolvedActorId] = useState<string>("");
 
   const [loading, setLoading] = useState(true);
@@ -242,7 +245,6 @@ export default function AthleteReportCard({
   const displayLevelTitle =
     levelTitle || resolvedLevelTitle || "بازیکن آکادمی کسری";
 
-  // شناسایی شناسه کاربر فعلی برای حفظ دسترسی رسمی مربی/مدیر در بخش تست بدنسازی
   useEffect(() => {
     if (actorProfileId && UUID_REGEX.test(actorProfileId)) {
       setResolvedActorId(actorProfileId);
@@ -941,6 +943,44 @@ export default function AthleteReportCard({
               <div className="p-3 sm:p-4 pt-2 border-t border-slate-100">
                 {resolvedActorId ? (
                   <ConditioningTestsTracker
+                    athleteId={athleteId}
+                    actorProfileId={resolvedActorId}
+                    athleteName={safeName}
+                    termId={resolvedTermId}
+                    classId={resolvedClassId}
+                  />
+                ) : (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 text-xs font-bold text-amber-900">
+                    شناسه کاربر واردشده در مرورگر یافت نشد. لطفاً یک‌بار خارج شده و دوباره وارد شوید.
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* بخش جمع‌شونده ثبت رکورد انواع شوت و نمودار پیشرفت */}
+          <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowShooting((prev) => !prev)}
+              aria-expanded={showShooting}
+              className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+            >
+              <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
+                <Target className="h-4 w-4 text-rose-800 shrink-0" />
+                <span>ثبت رکوردهای شوت و نمودار پیشرفت</span>
+              </h4>
+              <ChevronDown
+                className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
+                  showShooting ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {showShooting && (
+              <div className="p-3 sm:p-4 pt-2 border-t border-slate-100">
+                {resolvedActorId ? (
+                  <AthleteShootingTracker
                     athleteId={athleteId}
                     actorProfileId={resolvedActorId}
                     athleteName={safeName}
