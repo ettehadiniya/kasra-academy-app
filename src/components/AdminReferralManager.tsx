@@ -13,6 +13,7 @@ import {
   Power,
   Check,
   XCircle,
+  Trophy,
 } from "lucide-react";
 
 type SubTab = "settings" | "partners" | "ledger";
@@ -29,6 +30,9 @@ interface ReferralSettings {
   new_member_discount_type: "percent" | "fixed";
   new_member_discount_value: number;
   max_credit_percent_per_term: number;
+  xp_reward_enabled: boolean;
+  xp_threshold: number;
+  xp_reward_amount: number;
 }
 
 interface PartnerRow {
@@ -70,6 +74,9 @@ const DEFAULT_SETTINGS: ReferralSettings = {
   new_member_discount_type: "percent",
   new_member_discount_value: 5,
   max_credit_percent_per_term: 100,
+  xp_reward_enabled: false,
+  xp_threshold: 500,
+  xp_reward_amount: 100000,
 };
 
 function formatToman(n: number): string {
@@ -148,7 +155,7 @@ export default function AdminReferralManager({
       if (!res.ok) throw new Error(json.error || "خطا در ذخیره تنظیمات");
       setMsg({
         type: "ok",
-        text: "تنظیمات طرح مشارکت و تخفیف عضو جدید با موفقیت ذخیره شد.",
+        text: "تنظیمات طرح مشارکت، تخفیف عضو جدید و پاداش XP با موفقیت ذخیره شد.",
       });
       await loadData();
     } catch (err) {
@@ -274,7 +281,7 @@ export default function AdminReferralManager({
           }`}
         >
           <Settings className="h-4 w-4" />
-          تنظیمات درصدها و تخفیف عضو جدید
+          تنظیمات درصدها، تخفیف و پاداش XP
         </button>
         <button
           type="button"
@@ -494,6 +501,75 @@ export default function AdminReferralManager({
                     className="w-20 rounded-lg border border-amber-300 bg-white px-2 py-2 text-xs font-black"
                   />
                   <span>٪</span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* تبدیل خودکار XP به اعتبار پولی کیف پول */}
+          <div className="rounded-xl bg-indigo-50/70 border border-indigo-200 p-4 space-y-3">
+            <label className="flex items-center justify-between cursor-pointer">
+              <div className="flex items-center gap-2">
+                <Trophy className="h-4 w-4 text-indigo-700 shrink-0" />
+                <div>
+                  <div className="text-xs font-black text-slate-900">
+                    تبدیل خودکار امتیاز XP به اعتبار تخفیف پولی در کیف پول
+                  </div>
+                  <div className="text-[11px] text-slate-600">
+                    بدون کاهش رتبه ورزشکار در تالار ستارگان؛ به ازای رسیدن به هر سقف XP، مبلغ مشخص به کیف پول اضافه می‌شود
+                  </div>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.xp_reward_enabled}
+                onChange={(e) =>
+                  setSettings((s) => ({
+                    ...s,
+                    xp_reward_enabled: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 accent-indigo-700"
+              />
+            </label>
+
+            {settings.xp_reward_enabled && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    سقف امتیاز XP (مثلاً هر ۵۰۰ XP)
+                  </label>
+                  <input
+                    type="number"
+                    min={10}
+                    step={10}
+                    value={settings.xp_threshold}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        xp_threshold: Number(e.target.value) || 500,
+                      }))
+                    }
+                    className="w-full rounded-lg border border-indigo-300 bg-white px-3 py-2 text-xs font-black"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    مبلغ اعتبار تخفیف (تومان)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={10000}
+                    value={settings.xp_reward_amount}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        xp_reward_amount: Number(e.target.value) || 0,
+                      }))
+                    }
+                    className="w-full rounded-lg border border-indigo-300 bg-white px-3 py-2 text-xs font-black"
+                  />
                 </div>
               </div>
             )}
