@@ -5,6 +5,7 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { useAutoSave } from "@/hooks/useAutoSave";
 import AcademyCurriculumExamHub from "@/components/AcademyCurriculumExamHub";
+import CoachBulkAssessmentForm from "@/components/CoachBulkAssessmentForm";
 import {
   ArrowRight,
   ClipboardList,
@@ -18,6 +19,7 @@ import {
   FileText,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Minus,
   Plus,
   Loader2,
@@ -26,6 +28,7 @@ import {
   Unlock,
   UserCheck,
   UserX,
+  Users,
 } from "lucide-react";
 
 type ClassRow = {
@@ -125,11 +128,11 @@ export default function CoachPanelPage() {
 
   const [activeTab, setActiveTab] = useState<"session" | "eval" | "exams">("session");
   const [evalSubTab, setEvalSubTab] = useState<"technical" | "fitness" | "behavior">("technical");
+  const [bulkOpen, setBulkOpen] = useState<boolean>(false);
   const [coachId, setCoachId] = useState<string | null>(null);
   const [userRole, setUserRole] = useState<string>("");
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  // داده‌های پایه
   const [loadingClasses, setLoadingClasses] = useState<boolean>(true);
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [coachNameMap, setCoachNameMap] = useState<Record<string, string>>({});
@@ -139,7 +142,6 @@ export default function CoachPanelPage() {
   const [curriculumItems, setCurriculumItems] = useState<CurriculumItem[]>([]);
   const [fitnessTests, setFitnessTests] = useState<FitnessTest[]>([]);
 
-  // استیت‌های جلسه، قفل و حضور/غیبت مربیان
   const [sessionNumber, setSessionNumber] = useState<number>(1);
   const [sessionDate, setSessionDate] = useState<string>("");
   const [sessionLevelFilter, setSessionLevelFilter] = useState<number>(1);
@@ -155,13 +157,11 @@ export default function CoachPanelPage() {
   >({});
   const [savingCoachAttId, setSavingCoachAttId] = useState<string | null>(null);
 
-  // تقویم رسمی جلسه از پنل مدیر + طرح‌درس ۲۴ جلسه‌ای مدیر
   const [officialSchedule, setOfficialSchedule] = useState<OfficialSessionSchedule | null>(null);
   const [scheduleLoading, setScheduleLoading] = useState<boolean>(false);
   const [managerPlan, setManagerPlan] = useState<ManagerSessionPlan | null>(null);
   const [planLoading, setPlanLoading] = useState<boolean>(false);
 
-  // استیت‌های ارزیابی، جسمانی و رفتاری
   const [selectedAthleteId, setSelectedAthleteId] = useState<string>("");
   const [evalPeriod, setEvalPeriod] = useState<EvalPeriod>("midterm");
   const [evalLevelId, setEvalLevelId] = useState<number>(1);
@@ -195,7 +195,6 @@ export default function CoachPanelPage() {
     selectedClass?.coach_id && coachId && selectedClass.coach_id === coachId
   );
 
-  // لیست مربیانی که کاربر فعلی مجاز به ثبت حضور/غیبت آن‌ها در این جلسه است
   const trackableCoaches = useMemo(() => {
     if (!selectedClass) return [];
     const list: { id: string; name: string; roleLabel: string }[] = [];
@@ -280,7 +279,6 @@ export default function CoachPanelPage() {
     setFitValue("");
   }
 
-  // بارگذاری اولیه بر اساس نقش کاربر و خواندن پارامترهای URL (?classId=&session=&date=)
   useEffect(() => {
     let parsedUser: { id?: string; role?: string } | null = null;
     try {
@@ -353,7 +351,6 @@ export default function CoachPanelPage() {
         });
         setClasses(normalizedClasses);
 
-        // دریافت نام سرمربی‌ها و کمک‌مربی‌ها برای نمایش در بخش حضورغیاب مربیان
         const staffIds = Array.from(
           new Set(
             normalizedClasses
@@ -406,7 +403,6 @@ export default function CoachPanelPage() {
     };
   }, []);
 
-  // بارگذاری وضعیت قفل جلسات کلاس انتخاب‌شده
   useEffect(() => {
     if (!selectedClassId) {
       setLockedSessions([]);
@@ -433,7 +429,6 @@ export default function CoachPanelPage() {
     };
   }, [selectedClassId]);
 
-  // بارگذاری وضعیت حضور/غیبت مربیان برای این کلاس و جلسه
   useEffect(() => {
     if (!selectedClassId || !sessionKey || trackableCoaches.length === 0) {
       setCoachAttendanceMap({});
@@ -510,7 +505,6 @@ export default function CoachPanelPage() {
     }
   }
 
-  // بارگذاری فقط بازیکنان فعال کلاس انتخاب‌شده برای تب ارزیابی
   useEffect(() => {
     if (!selectedClassId) return;
 
@@ -558,7 +552,6 @@ export default function CoachPanelPage() {
     };
   }, [selectedClassId]);
 
-  // بارگذاری یادداشت و سرفصل‌های تدریس‌شده قبلی از طریق API سرور
   useEffect(() => {
     const actorId = coachId;
     if (!selectedClassId || !sessionNumber || !actorId) {
@@ -620,7 +613,6 @@ export default function CoachPanelPage() {
     };
   }, [selectedClassId, sessionNumber, coachId]);
 
-  // خواندن طرح‌درس مصوب مدیر از term_level_session_plans
   useEffect(() => {
     if (!selectedClassId) {
       setManagerPlan(null);
@@ -670,7 +662,6 @@ export default function CoachPanelPage() {
     sessionNumber,
   ]);
 
-  // خواندن تاریخ رسمی از Route Handler
   useEffect(() => {
     if (!selectedClassCode || !sessionNumber) {
       setOfficialSchedule(null);
@@ -748,7 +739,6 @@ export default function CoachPanelPage() {
     [selectedClassId, coachId, sessionNumber, sessionDate]
   );
 
-  // ذخیره خودکار محتوای جلسه هر ۱ دقیقه (فقط در صورت باز بودن جلسه و بارگذاری کامل)
   const autoSavePayload = useMemo(
     () => ({ coachNote, curriculumIds: selectedCurriculumIds }),
     [coachNote, selectedCurriculumIds]
@@ -1050,7 +1040,6 @@ export default function CoachPanelPage() {
           </section>
         ) : (
           <>
-            {/* کارت فشرده کلاس فعال و انتخابگر شماره جلسه */}
             <section className="rounded-2xl bg-slate-900 text-white p-4 shadow-md space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -1149,7 +1138,6 @@ export default function CoachPanelPage() {
               )}
             </section>
 
-            {/* ۳ تب اصلی (بدون فرم حضورغیاب تکراری) */}
             <nav className="grid grid-cols-3 gap-1.5 rounded-2xl bg-white p-1.5 shadow-sm border border-slate-200">
               <button
                 type="button"
@@ -1196,10 +1184,8 @@ export default function CoachPanelPage() {
               </button>
             </nav>
 
-            {/* ================= تب ۱: طرح‌درس مدیر و ثبت محتوای جلسه ================= */}
             {activeTab === "session" && (
               <div className="space-y-3.5">
-                {/* باکس حضور/غیبت مربیان در این جلسه (برای کسر خودکار غیبت از حق‌الزحمه) */}
                 {trackableCoaches.length > 0 && (
                   <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
@@ -1446,7 +1432,6 @@ export default function CoachPanelPage() {
               </div>
             )}
 
-            {/* ================= تب ۲: ارزیابی فنی، جسمانی و رفتاری ================= */}
             {activeTab === "eval" && (
               <div className="space-y-3.5">
                 <section className="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 space-y-2.5">
@@ -1739,10 +1724,38 @@ export default function CoachPanelPage() {
                     </div>
                   </section>
                 )}
+
+                {/* ثبت سریع گروهی ۵ تست بدنسازی و شوت برای کل کلاس */}
+                <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setBulkOpen((prev) => !prev)}
+                    aria-expanded={bulkOpen}
+                    className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+                  >
+                    <span className="flex items-center gap-2 text-sm font-black text-slate-900">
+                      <Users className="h-4 w-4 text-rose-800 shrink-0" />
+                      <span>ثبت گروهی ۵ تست بدنسازی و شوت برای کل کلاس</span>
+                    </span>
+                    <ChevronDown
+                      className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
+                        bulkOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+
+                  {bulkOpen && (
+                    <div className="p-3 sm:p-4 pt-2 border-t border-slate-100">
+                      <CoachBulkAssessmentForm
+                        actorProfileId={coachId}
+                        selectedClassCode={selectedClassCode}
+                      />
+                    </div>
+                  )}
+                </section>
               </div>
             )}
 
-            {/* ================= تب ۳: آزمون‌های میان‌ترم و پایان‌ترم ================= */}
             {activeTab === "exams" && <AcademyCurriculumExamHub />}
           </>
         )}
