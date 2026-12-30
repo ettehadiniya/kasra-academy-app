@@ -157,6 +157,7 @@ export default function DashboardPage() {
   const [parentOpenSections, setParentOpenSections] = useState<
     Record<string, boolean>
   >({});
+  const [walletRefreshKey, setWalletRefreshKey] = useState(0);
   const [tuitionCard, setTuitionCard] = useState(DEFAULT_TUITION_CARD);
   const [athleteMeta, setAthleteMeta] = useState<{
     classCode: string | null;
@@ -592,7 +593,6 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* نمای مدیر آکادمی — مرکز فرماندهی */}
         {isAdmin && (
           <AdminCommandCenter
             actorProfileId={user.id}
@@ -600,7 +600,6 @@ export default function DashboardPage() {
           />
         )}
 
-        {/* نمای مربی سالن */}
         {isCoach && (
           <div className="space-y-4">
             <CoachCourtPanel
@@ -614,7 +613,10 @@ export default function DashboardPage() {
             {!user.is_demo && (
               <>
                 <div className="print:hidden">
-                  <ReferralWalletCard profileId={user.id} />
+                  <ReferralWalletCard
+                    key={`coach-wallet-${user.id}-${walletRefreshKey}`}
+                    profileId={user.id}
+                  />
                 </div>
 
                 <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
@@ -704,7 +706,6 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* نمای والدین — نسخه گرافیکی و جمع‌شونده */}
         {user.role === "parent" && (
           <section className="space-y-4">
             {!user.is_demo && (
@@ -766,7 +767,6 @@ export default function DashboardPage() {
 
                 return (
                   <div key={child.athlete_id} className="space-y-3.5">
-                    {/* ۱. داشبورد گرافیکی خلاصه فرزند (همیشه باز) */}
                     <div className="print:hidden">
                       <ParentChildVisualDashboard
                         child={child}
@@ -796,7 +796,6 @@ export default function DashboardPage() {
                       </div>
                     )}
 
-                    {/* ۲. پرداخت شهریه و ارسال رسید */}
                     <div className="print:hidden">
                       <ParentTuitionPaymentBox
                         athleteId={child.athlete_id}
@@ -811,21 +810,23 @@ export default function DashboardPage() {
                         cardNumber={tuitionCard.number}
                         cardHolder={tuitionCard.holder}
                         defaultOpen={isChildRestricted}
-                        onSuccess={() => void loadRoleData(user)}
+                        onSuccess={() => {
+                          setWalletRefreshKey((k) => k + 1);
+                          void loadRoleData(user);
+                        }}
                       />
                     </div>
 
-                    {/* ۲.۵ کیف پول طرح مشارکت و پاداش XP */}
                     {!user.is_demo && (
                       <div className="print:hidden">
                         <ReferralWalletCard
+                          key={`parent-wallet-${child.athlete_id}-${walletRefreshKey}`}
                           profileId={child.athlete_id}
                           viewerLabel={`کیف پول پاداش XP و معرفی دوستان — ${child.athlete_name}`}
                         />
                       </div>
                     )}
 
-                    {/* ۳. بخش‌های جزئیات و اداری — همگی جمع‌شونده و بدون تکرار */}
                     {!isChildRestricted && (
                       <div className="space-y-3">
                         <div className="print:hidden">
@@ -836,7 +837,6 @@ export default function DashboardPage() {
                           />
                         </div>
 
-                        {/* آکاردئون پیگیری تمرینات خانگی */}
                         <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden print:hidden">
                           <button
                             type="button"
@@ -877,7 +877,6 @@ export default function DashboardPage() {
                           )}
                         </section>
 
-                        {/* آکاردئون کارت عضویت، جدول ۲۴ جلسه و پرونده رشد فیزیکی */}
                         <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden print:hidden">
                           <button
                             type="button"
@@ -910,6 +909,7 @@ export default function DashboardPage() {
                           {reportCardOpen && (
                             <div className="border-t border-slate-100 p-3 sm:p-4 bg-slate-50/50">
                               <AthleteReportCard
+                                key={`card-${child.athlete_id}-${walletRefreshKey}`}
                                 athleteId={child.athlete_id}
                                 athleteName={child.athlete_name}
                                 classCode={child.class_code}
@@ -921,7 +921,6 @@ export default function DashboardPage() {
                           )}
                         </section>
 
-                        {/* آکاردئون کارنامه جامع ۳۶۰ درجه و چاپ PDF */}
                         <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden print:border-0 print:shadow-none">
                           <button
                             type="button"
@@ -971,7 +970,6 @@ export default function DashboardPage() {
           </section>
         )}
 
-        {/* نمای ورزشکار */}
         {user.role === "athlete" && (
           <div className="space-y-4">
             {user.panel_access_restricted ? (
@@ -994,6 +992,7 @@ export default function DashboardPage() {
             ) : (
               <>
                 <AthleteReportCard
+                  key={`athlete-card-${user.id}-${walletRefreshKey}`}
                   athleteId={user.id}
                   athleteName={user.full_name}
                   classCode={athleteMeta.classCode}
@@ -1096,6 +1095,7 @@ export default function DashboardPage() {
                 {!user.is_demo && (
                   <div className="print:hidden">
                     <ReferralWalletCard
+                      key={`athlete-wallet-${user.id}-${walletRefreshKey}`}
                       profileId={user.id}
                       defaultCollapsed={true}
                     />
