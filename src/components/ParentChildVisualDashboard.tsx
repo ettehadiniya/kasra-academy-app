@@ -15,6 +15,7 @@ import {
   Wallet,
   Star,
   BarChart3,
+  CheckCircle2,
 } from "lucide-react";
 
 export interface ParentChildSummary {
@@ -89,6 +90,36 @@ interface DrillRaw {
   submission_status?: string | null;
 }
 
+interface DrillSummary {
+  total: number;
+  approved: number;
+  waiting: number;
+  pending: number;
+  pct: number;
+  dailyCompletedCount: number;
+  dailyTargetCount: number;
+  rawLoggedDaysThisWeek?: number;
+  compliancePct: number;
+  weeklyXpEarned: number;
+  weeklyXpCap: number;
+}
+
+interface WeeklyChartPoint {
+  weekStart: string;
+  label: string;
+  loggedDays: number;
+  targetDays: number;
+  approvedCount: number;
+  pct: number;
+}
+
+interface DrillApiResponse {
+  ok?: boolean;
+  items?: DrillRaw[];
+  summary?: DrillSummary;
+  weeklyChart?: WeeklyChartPoint[];
+}
+
 function normalizeStatus(raw?: string | null): "present" | "late" | "absent" {
   const s = String(raw || "").trim().toLowerCase();
   if (["present", "حاضر", "on_time"].includes(s)) return "present";
@@ -154,6 +185,10 @@ export default function ParentChildVisualDashboard({
   const [feedback, setFeedback] = useState<SessionFeedbackPayload | null>(null);
   const [attendanceRows, setAttendanceRows] = useState<AttendanceRaw[]>([]);
   const [drills, setDrills] = useState<DrillRaw[]>([]);
+  const [drillSummary, setDrillSummary] = useState<DrillSummary | null>(null);
+  const [weeklyDrillChart, setWeeklyDrillChart] = useState<WeeklyChartPoint[]>(
+    []
+  );
 
   const resolvedAvatar = resolveMediaUrl(avatarUrl);
 
@@ -200,7 +235,7 @@ export default function ParentChildVisualDashboard({
                 { cache: "no-store" }
               )
                 .then((r) =>
-                  r.ok ? (r.json() as Promise<{ items?: DrillRaw[] }>) : null
+                  r.ok ? (r.json() as Promise<DrillApiResponse>) : null
                 )
                 .catch(() => null)
             : Promise.resolve(null),
@@ -229,10 +264,16 @@ export default function ParentChildVisualDashboard({
           setAttendanceRows([]);
         }
 
-        if (drillRes && Array.isArray(drillRes.items)) {
-          setDrills(drillRes.items);
+        if (drillRes) {
+          setDrills(Array.isArray(drillRes.items) ? drillRes.items : []);
+          setDrillSummary(drillRes.summary ?? null);
+          setWeeklyDrillChart(
+            Array.isArray(drillRes.weeklyChart) ? drillRes.weeklyChart : []
+          );
         } else {
           setDrills([]);
+          setDrillSummary(null);
+          setWeeklyDrillChart([]);
         }
       } catch {
         // در صورت خطای شبکه، کارت با داده‌های پایه نمایش داده می‌شود
@@ -294,8 +335,11 @@ export default function ParentChildVisualDashboard({
     return { scored, avg, trendLabel };
   }, [feedback?.evaluations]);
 
-  // محاسبه پیشرفت تمرینات خانگی
+  // آمار دقیق تمرینات خانگی (اولویت با summary سروری تا بعد از محو شدن تمرین تأییدشده عددها دقیق بماند)
   const drillStats = useMemo(() => {
+    if (drillSummary) {
+      return drillSummary;
+    }
     const total = drills.length;
     const approved = drills.filter(
       (d) => d.submission_status === "approved_by_coach"
@@ -305,8 +349,27 @@ export default function ParentChildVisualDashboard({
     ).length;
     const pending = Math.max(0, total - approved - waiting);
     const pct = total > 0 ? Math.round((approved / total) * 100) : 0;
-    return { total, approved, waiting, pending, pct };
-  }, [drills]);
+    return {
+      total,
+      approved,
+      waiting,
+      pending,
+      pct,
+      dailyCompletedCount: 0,
+      dailyTargetCount: 0,
+      compliancePct: pct,
+      weeklyXpEarned: 0,
+      weeklyXpCap: 60,
+    };
+  }, [drillSummary, drills]);
+
+  const hasDrillChartData = useMemo(
+    () =>
+      weeklyDrillChart.some(
+        (w) => w.loggedDays > 0 || w.approvedCount > 0 || w.targetDays > 0
+      ),
+    [weeklyDrillChart]
+  );
 
   // آخرین یادداشت یا تگ رفتاری مربی
   const latestNote = useMemo(() => {
@@ -518,7 +581,6 @@ export default function ParentChildVisualDashboard({
           </div>
 
           <div className="flex items-center gap-4">
-            {/* SVG Donut */}
             <div className="relative h-24 w-24 shrink-0">
               <svg viewBox="0 0 96 96" className="h-full w-full -rotate-90">
                 <circle
@@ -578,7 +640,6 @@ export default function ParentChildVisualDashboard({
               </div>
             </div>
 
-            {/* جزئیات رنگی حضور */}
             <div className="flex-1 space-y-2 text-xs">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 font-bold text-slate-700">
@@ -615,7 +676,7 @@ export default function ParentChildVisualDashboard({
             <div className="flex items-center justify-between text-[11px]">
               <span className="flex items-center gap-1 font-bold text-slate-700">
                 <Dumbbell className="h-3.5 w-3.5 text-amber-600" />
-                پیشرفت تمرینات خانگی هفته
+                پیشرفت تمرینات خانگی
               </span>
               <span className="font-black text-slate-900">
                 {drillStats.total > 0
@@ -722,7 +783,6 @@ export default function ParentChildVisualDashboard({
             </div>
           )}
 
-          {/* مدال‌های کسب‌شده در پایین کارت دوم */}
           {badges.length > 0 && (
             <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
               {badges.map((b) => (
@@ -745,6 +805,127 @@ export default function ParentChildVisualDashboard({
             </div>
           )}
         </div>
+      </div>
+
+      {/* نمودار ۳: گزارش پایبندی تمرینات بدنسازی خانگی در ۴ هفته اخیر */}
+      <div className="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-1.5 text-xs sm:text-sm font-black text-slate-900">
+            <Dumbbell className="h-4 w-4 text-amber-600 shrink-0" />
+            <span>گزارش پایبندی تمرینات بدنسازی خانگی (۴ هفته اخیر)</span>
+          </h3>
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-black">
+            <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200 px-2 py-0.5">
+              <Sparkles className="h-3 w-3 text-amber-600" />
+              سهم XP این هفته:{" "}
+              {drillStats.weeklyXpEarned.toLocaleString("fa-IR")} از{" "}
+              {drillStats.weeklyXpCap.toLocaleString("fa-IR")}
+            </span>
+            {drillStats.dailyTargetCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5">
+                <CheckCircle2 className="h-3 w-3" />
+                نظم این هفته: {drillStats.compliancePct.toLocaleString("fa-IR")}٪
+              </span>
+            )}
+          </div>
+        </div>
+
+        {!hasDrillChartData ? (
+          <div className="rounded-xl bg-slate-50 border border-dashed border-slate-200 py-5 px-4 text-center">
+            <p className="text-xs font-bold text-slate-500">
+              هنوز تیک روزانه یا تمرین تأییدشده‌ای در ۴ هفته اخیر ثبت نشده است.
+            </p>
+            <p className="text-[10px] text-slate-400 mt-0.5">
+              پس از تیک زدن روزانه تمرینات در منزل، نمودار هفتگی پایبندی اینجا نمایش داده می‌شود.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
+            <div className="md:col-span-2 pt-1">
+              <div className="h-24 flex items-end justify-around gap-3 px-2 border-b border-slate-200 pb-1">
+                {weeklyDrillChart.map((w) => {
+                  const barHeight = w.pct > 0 ? Math.max(14, w.pct) : 6;
+                  const barCls =
+                    w.pct >= 80
+                      ? "bg-gradient-to-t from-emerald-600 to-emerald-400"
+                      : w.pct >= 40
+                      ? "bg-gradient-to-t from-amber-500 to-amber-300"
+                      : w.pct > 0
+                      ? "bg-gradient-to-t from-rose-600 to-rose-400"
+                      : "bg-slate-200";
+
+                  return (
+                    <div
+                      key={w.weekStart}
+                      className="flex-1 max-w-[68px] h-full flex flex-col items-center justify-end gap-1"
+                      title={`هفته ${w.label}: ${w.loggedDays} از ${w.targetDays} روز (${w.pct}٪) • ${w.approvedCount} تمرین تأییدشده`}
+                    >
+                      <span className="text-[10px] font-black text-slate-700">
+                        {w.pct.toLocaleString("fa-IR")}٪
+                      </span>
+                      <div
+                        className={`w-full rounded-t-lg transition-all duration-500 ${barCls}`}
+                        style={{ height: `${barHeight}%` }}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex items-center justify-around gap-3 px-2 pt-1.5">
+                {weeklyDrillChart.map((w) => (
+                  <div
+                    key={w.weekStart}
+                    className="flex-1 max-w-[68px] text-center leading-tight"
+                  >
+                    <div className="text-[10px] font-bold text-slate-600">
+                      هفته {w.label}
+                    </div>
+                    <div className="text-[9px] text-slate-400">
+                      {w.loggedDays.toLocaleString("fa-IR")}/
+                      {w.targetDays.toLocaleString("fa-IR")} روز
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 space-y-2 text-[11px]">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-600">
+                  تأییدشده (آرشیوشده)
+                </span>
+                <span className="font-black text-emerald-700">
+                  {drillStats.approved.toLocaleString("fa-IR")} تمرین
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-600">
+                  در انتظار تأیید مربی
+                </span>
+                <span className="font-black text-amber-700">
+                  {drillStats.waiting.toLocaleString("fa-IR")} تمرین
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-600">
+                  باقی‌مانده در لیست فعال
+                </span>
+                <span className="font-black text-slate-800">
+                  {drillStats.pending.toLocaleString("fa-IR")} تمرین
+                </span>
+              </div>
+              <div className="pt-1.5 border-t border-slate-200 flex items-center justify-between">
+                <span className="font-bold text-slate-600">
+                  تیک‌های ثبت‌شده این هفته
+                </span>
+                <span className="font-black text-slate-900">
+                  {drillStats.dailyCompletedCount.toLocaleString("fa-IR")} از{" "}
+                  {drillStats.dailyTargetCount.toLocaleString("fa-IR")} روز
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* کارت خلاصه آخرین بازخورد مربی و تگ‌های رفتاری (فقط اگر موردی ثبت شده باشد) */}
