@@ -299,7 +299,7 @@ export default function WeeklyHomeDrillsBox({
     (totalCount > 0 ? Math.round((approvedCount / totalCount) * 100) : 0);
 
   const weeklyXpEarned = summary?.weeklyXpEarned ?? 0;
-  const weeklyXpCap = summary?.weeklyXpCap ?? 200;
+  const weeklyXpCap = summary?.weeklyXpCap ?? 150;
 
   const groupedByWeek = useMemo(() => {
     const map = new Map<string, DrillItem[]>();
