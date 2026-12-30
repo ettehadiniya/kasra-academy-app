@@ -5,6 +5,7 @@ import AthleteExtrasPanel from "@/components/AthleteExtrasPanel";
 import AthleteAdvancedProfile, {
   type ViewerRole,
 } from "@/components/AthleteAdvancedProfile";
+import ConditioningTestsTracker from "@/components/ConditioningTestsTracker";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { resolveMediaUrl } from "@/lib/media";
@@ -23,13 +24,18 @@ import {
   Star,
   Sparkles,
   User,
+  Activity,
 } from "lucide-react";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 interface AthleteReportCardProps {
   athleteId: string;
   athleteName?: string;
   isAthleteView?: boolean;
   viewerRole?: ViewerRole;
+  actorProfileId?: string | null;
   classCode?: string | null;
   levelTitle?: string | null;
   topSlot?: React.ReactNode;
@@ -185,7 +191,9 @@ function normalizeAttendanceStatus(
 export default function AthleteReportCard({
   athleteId,
   athleteName = "ورزشکار",
+  isAthleteView = false,
   viewerRole = "athlete",
+  actorProfileId = null,
   classCode = null,
   levelTitle = null,
   topSlot = null,
@@ -197,6 +205,8 @@ export default function AthleteReportCard({
     null
   );
   const [personalFormOpen, setPersonalFormOpen] = useState(false);
+  const [showConditioning, setShowConditioning] = useState(false);
+  const [resolvedActorId, setResolvedActorId] = useState<string>("");
 
   const [loading, setLoading] = useState(true);
   const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
@@ -210,6 +220,8 @@ export default function AthleteReportCard({
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [cardBgUrl, setCardBgUrl] = useState<string | null>(null);
   const [cardBgFailed, setCardBgFailed] = useState(false);
+  const [resolvedClassId, setResolvedClassId] = useState<string | null>(null);
+  const [resolvedTermId, setResolvedTermId] = useState<string | null>(null);
   const [resolvedClassCode, setResolvedClassCode] = useState<string | null>(
     null
   );
@@ -230,6 +242,37 @@ export default function AthleteReportCard({
   const displayLevelTitle =
     levelTitle || resolvedLevelTitle || "بازیکن آکادمی کسری";
 
+  // شناسایی شناسه کاربر فعلی برای حفظ دسترسی رسمی مربی/مدیر در بخش تست بدنسازی
+  useEffect(() => {
+    if (actorProfileId && UUID_REGEX.test(actorProfileId)) {
+      setResolvedActorId(actorProfileId);
+      return;
+    }
+    if (typeof window === "undefined") {
+      setResolvedActorId("");
+      return;
+    }
+    try {
+      const raw = localStorage.getItem("kasra_user");
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (typeof parsed?.id === "string" && UUID_REGEX.test(parsed.id)) {
+        setResolvedActorId(parsed.id);
+        return;
+      }
+    } catch {
+      // نادیده گرفتن خطای خواندن localStorage
+    }
+    if (
+      (isAthleteView || viewerRole === "athlete") &&
+      athleteId &&
+      UUID_REGEX.test(athleteId)
+    ) {
+      setResolvedActorId(athleteId);
+    } else {
+      setResolvedActorId("");
+    }
+  }, [actorProfileId, athleteId, isAthleteView, viewerRole]);
+
   const loadAll = useCallback(async () => {
     const reqId = ++requestIdRef.current;
 
@@ -241,6 +284,8 @@ export default function AthleteReportCard({
       setBehaviorLogs([]);
       setMemberCode("");
       setAvatarUrl(null);
+      setResolvedClassId(null);
+      setResolvedTermId(null);
       setResolvedClassCode(null);
       setResolvedLevelTitle(null);
       setInfoForm(EMPTY_INFO_FORM);
@@ -272,7 +317,7 @@ export default function AthleteReportCard({
           .maybeSingle(),
         supabase
           .from("enrollments")
-          .select("class_id, classes(class_code, level_id)")
+          .select("class_id, classes(class_code, level_id, term_id)")
           .eq("athlete_id", athleteId)
           .eq("enrollment_status", "active")
           .order("enrolled_at", { ascending: false })
@@ -355,17 +400,30 @@ export default function AthleteReportCard({
 
       if (!enrRes.error && enrRes.data) {
         const enrRow = enrRes.data as {
+          class_id?: string | null;
           classes?:
-            | { class_code?: string | null; level_id?: number | null }
-            | Array<{ class_code?: string | null; level_id?: number | null }>
+            | {
+                class_code?: string | null;
+                level_id?: number | null;
+                term_id?: string | null;
+              }
+            | Array<{
+                class_code?: string | null;
+                level_id?: number | null;
+                term_id?: string | null;
+              }>
             | null;
         };
         const cls = Array.isArray(enrRow.classes)
           ? enrRow.classes[0]
           : enrRow.classes;
+        setResolvedClassId(activeClassId);
+        setResolvedTermId(cls?.term_id ?? null);
         setResolvedClassCode(cls?.class_code ?? null);
         setResolvedLevelTitle(cls?.level_id ? `سطح ${cls.level_id}` : null);
       } else {
+        setResolvedClassId(null);
+        setResolvedTermId(null);
         setResolvedClassCode(null);
         setResolvedLevelTitle(null);
       }
@@ -854,6 +912,44 @@ export default function AthleteReportCard({
                         </strong>
                       </div>
                     )}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* بخش جمع‌شونده ارزیابی ۵ تست استاندارد بدنسازی و نمودار پیشرفت */}
+          <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowConditioning((prev) => !prev)}
+              aria-expanded={showConditioning}
+              className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+            >
+              <h4 className="flex items-center gap-2 text-sm font-black text-slate-900">
+                <Activity className="h-4 w-4 text-rose-800 shrink-0" />
+                <span>ارزیابی ۵ تست استاندارد بدنسازی و نمودار پیشرفت</span>
+              </h4>
+              <ChevronDown
+                className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
+                  showConditioning ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {showConditioning && (
+              <div className="p-3 sm:p-4 pt-2 border-t border-slate-100">
+                {resolvedActorId ? (
+                  <ConditioningTestsTracker
+                    athleteId={athleteId}
+                    actorProfileId={resolvedActorId}
+                    athleteName={safeName}
+                    termId={resolvedTermId}
+                    classId={resolvedClassId}
+                  />
+                ) : (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 text-xs font-bold text-amber-900">
+                    شناسه کاربر واردشده در مرورگر یافت نشد. لطفاً یک‌بار خارج شده و دوباره وارد شوید.
                   </div>
                 )}
               </div>
