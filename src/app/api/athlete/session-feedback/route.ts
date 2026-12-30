@@ -13,6 +13,43 @@ function getServiceClient() {
   });
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function getCanonicalXpMap(supabase: any, athleteIds: string[]) {
+  const map = new Map<string, number>();
+  if (athleteIds.length === 0) return map;
+
+  const { data: ledgerRows, error: ledgerErr } = await supabase
+    .from("xp_ledger")
+    .select("athlete_id, points")
+    .in("athlete_id", athleteIds);
+
+  if (!ledgerErr && Array.isArray(ledgerRows)) {
+    for (const row of ledgerRows as {
+      athlete_id: string;
+      points: number | null;
+    }[]) {
+      map.set(
+        row.athlete_id,
+        (map.get(row.athlete_id) ?? 0) + Number(row.points || 0)
+      );
+    }
+    return map;
+  }
+
+  const { data: viewRows } = await supabase
+    .from("athlete_xp_leaderboard_view")
+    .select("athlete_id, total_xp")
+    .in("athlete_id", athleteIds);
+
+  for (const row of (viewRows ?? []) as {
+    athlete_id: string;
+    total_xp: number | null;
+  }[]) {
+    map.set(row.athlete_id, Number(row.total_xp || 0));
+  }
+  return map;
+}
+
 export async function GET(req: NextRequest) {
   try {
     const supabase = getServiceClient();
@@ -50,8 +87,8 @@ export async function GET(req: NextRequest) {
       : null;
     const classId = enr?.class_id ?? null;
 
-    // ۲. دریافت هم‌زمان حضورغیاب، ارزیابی جلسات و تگ‌های رفتاری
-    const [attRes, evalRes, behaviorRes] = await Promise.all([
+    // ۲. دریافت هم‌زمان حضورغیاب، ارزیابی جلسات، تگ‌های رفتاری و XP دفترکل
+    const [attRes, evalRes, behaviorRes, selfXpMap] = await Promise.all([
       supabase
         .from("attendance")
         .select("session_number, session_date, status")
@@ -70,7 +107,10 @@ export async function GET(req: NextRequest) {
         .eq("athlete_id", athleteId)
         .order("created_at", { ascending: false })
         .limit(8),
+      getCanonicalXpMap(supabase, [athleteId]),
     ]);
+
+    const totalXp = Math.max(0, selfXpMap.get(athleteId) ?? 0);
 
     // محاسبه زنجیره حضور متوالی (Streak)
     const attRows = (!attRes.error && attRes.data ? attRes.data : []) as {
@@ -94,43 +134,34 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // ۳. محاسبه رتبه در کلاس و فاصله تا نفر بعدی
+    // ۳. محاسبه رتبه در کلاس و فاصله تا نفر بعدی بر اساس منبع واحد XP
     let classRank: number | null = null;
     let classTotalAthletes = 0;
     let xpToNextRank: number | null = null;
 
     if (classId) {
-      const [classEnrRes, xpRes] = await Promise.all([
-        supabase
-          .from("enrollments")
-          .select("athlete_id")
-          .eq("class_id", classId)
-          .eq("enrollment_status", "active"),
-        supabase
-          .from("top_xp_athletes_view")
-          .select("athlete_id, total_xp")
-          .limit(500),
-      ]);
+      const { data: classEnrRes } = await supabase
+        .from("enrollments")
+        .select("athlete_id")
+        .eq("class_id", classId)
+        .eq("enrollment_status", "active");
 
       const classAthleteIds = Array.from(
         new Set(
-          (classEnrRes.data ?? []).map(
+          (classEnrRes ?? []).map(
             (r: { athlete_id: string }) => r.athlete_id
           )
         )
       );
       classTotalAthletes = classAthleteIds.length;
 
-      const xpMap = new Map<string, number>();
-      for (const row of (xpRes.data ?? []) as {
-        athlete_id: string;
-        total_xp: number;
-      }[]) {
-        xpMap.set(row.athlete_id, Number(row.total_xp || 0));
+      const classXpMap = await getCanonicalXpMap(supabase, classAthleteIds);
+      if (!classXpMap.has(athleteId)) {
+        classXpMap.set(athleteId, totalXp);
       }
 
       const ranked = classAthleteIds
-        .map((id) => ({ id, xp: xpMap.get(id) ?? 0 }))
+        .map((id) => ({ id, xp: classXpMap.get(id) ?? 0 }))
         .sort((a, b) => b.xp - a.xp);
 
       const myIdx = ranked.findIndex((x) => x.id === athleteId);
@@ -149,7 +180,7 @@ export async function GET(req: NextRequest) {
     ) as {
       session_number: number;
       eval_date: string | null;
-      learning_score: number | null
+      learning_score: number | null;
       xp_awarded: number | null;
       note?: string | null;
     }[];
@@ -168,6 +199,7 @@ export async function GET(req: NextRequest) {
       {
         ok: true,
         class_code: cls?.class_code ?? null,
+        total_xp: totalXp,
         streak,
         present_total: presentTotal,
         class_rank: classRank,
