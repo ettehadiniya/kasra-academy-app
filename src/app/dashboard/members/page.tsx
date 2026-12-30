@@ -16,6 +16,7 @@ interface ProfileRow {
   parent_id: string | null;
   is_active: boolean;
   avatar_url?: string | null;
+  referred_by_code?: string | null;
   panel_access_restricted?: boolean | null;
   panel_restriction_category?: string | null;
   panel_restriction_reason?: string | null;
@@ -157,6 +158,7 @@ export default function MembersManagementPage() {
   const [newLevelId, setNewLevelId] = useState<number>(1);
   const [newParentId, setNewParentId] = useState<string>("");
   const [newEmergencyPhone, setNewEmergencyPhone] = useState("");
+  const [newReferredByCode, setNewReferredByCode] = useState("");
   const [newAdminAlsoCoach, setNewAdminAlsoCoach] = useState(false);
 
   // فرم ویرایش
@@ -169,6 +171,7 @@ export default function MembersManagementPage() {
   const [editLevelId, setEditLevelId] = useState<number>(1);
   const [editParentId, setEditParentId] = useState<string>("");
   const [editEmergencyPhone, setEditEmergencyPhone] = useState("");
+  const [editReferredByCode, setEditReferredByCode] = useState("");
   const [editActive, setEditActive] = useState<boolean>(true);
   const [editAvatarUrl, setEditAvatarUrl] = useState<string | null>(null);
   const [editRestricted, setEditRestricted] = useState<boolean>(false);
@@ -182,7 +185,7 @@ export default function MembersManagementPage() {
       supabase
         .from("profiles")
         .select(
-          "id, full_name, phone, username, role, parent_id, is_active, avatar_url, panel_access_restricted, panel_restriction_category, panel_restriction_reason"
+          "id, full_name, phone, username, role, parent_id, is_active, avatar_url, referred_by_code, panel_access_restricted, panel_restriction_category, panel_restriction_reason"
         )
         .order("full_name", { ascending: true }),
       supabase
@@ -270,6 +273,7 @@ export default function MembersManagementPage() {
         p.full_name.toLowerCase().includes(q) ||
         p.phone.toLowerCase().includes(q) ||
         (p.username || "").toLowerCase().includes(q) ||
+        (p.referred_by_code || "").toLowerCase().includes(q) ||
         emergency.toLowerCase().includes(q)
       );
     });
@@ -300,6 +304,10 @@ export default function MembersManagementPage() {
         : "ks" + String(Math.floor(1000 + Math.random() * 9000)));
     const finalPassword = normalizeDigits(newPassword) || generateRandomPass(6);
     const normalizedEmergency = normalizeDigits(newEmergencyPhone) || null;
+    const cleanRefCode =
+      newRole === "athlete"
+        ? normalizeDigits(newReferredByCode).toUpperCase() || null
+        : null;
 
     setSaving(true);
     setMessage(null);
@@ -319,6 +327,7 @@ export default function MembersManagementPage() {
           parent_id: newRole === "athlete" && newParentId ? newParentId : null,
           emergency_contact_phone:
             newRole === "athlete" ? normalizedEmergency : null,
+          referred_by_code: cleanRefCode,
           admin_also_coach: newRole === "admin" ? newAdminAlsoCoach : false,
         }),
       });
@@ -333,6 +342,21 @@ export default function MembersManagementPage() {
         return;
       }
 
+      // اطمینان از ثبت کد معرف روی پروفایل جدید
+      const createdProfileId =
+        data?.id || data?.profile?.id || data?.member?.id || null;
+      if (cleanRefCode && createdProfileId) {
+        await fetch("/api/profile/update", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            actorProfileId,
+            targetProfileId: createdProfileId,
+            patch: { referred_by_code: cleanRefCode },
+          }),
+        }).catch(() => null);
+      }
+
       const returnedUsername = String(data?.username || finalUsername);
       const returnedPassword = String(data?.password || finalPassword);
 
@@ -341,6 +365,7 @@ export default function MembersManagementPage() {
       setNewUsername("");
       setNewPassword("123456");
       setNewEmergencyPhone("");
+      setNewReferredByCode("");
       setNewParentId("");
       setNewLevelId(1);
       setNewAdminAlsoCoach(false);
@@ -354,7 +379,8 @@ export default function MembersManagementPage() {
           "» ثبت شد | نام کاربری: " +
           returnedUsername +
           " | رمز عبور: " +
-          returnedPassword,
+          returnedPassword +
+          (cleanRefCode ? " | کد معرف: " + cleanRefCode : ""),
       });
       await loadData();
     } catch {
@@ -446,6 +472,7 @@ export default function MembersManagementPage() {
     setEditNewPassword("");
     setEditRole(member.role);
     setEditParentId(member.parent_id || "");
+    setEditReferredByCode(member.referred_by_code || "");
     setEditActive(member.is_active);
     setEditAvatarUrl(member.avatar_url || null);
     setEditRestricted(Boolean(member.panel_access_restricted));
@@ -605,6 +632,10 @@ export default function MembersManagementPage() {
     const normalizedUsername = normalizeDigits(editUsername).toLowerCase();
     const cleanNewPass = normalizeDigits(editNewPassword);
     const normalizedEmergency = normalizeDigits(editEmergencyPhone) || null;
+    const normalizedRefCode =
+      editRole === "athlete"
+        ? normalizeDigits(editReferredByCode).toUpperCase() || null
+        : null;
     const normalizedReason = editRestricted
       ? editRestrictionReason.trim() ||
         (editRestrictionCategory === "unpaid_tuition"
@@ -633,6 +664,7 @@ export default function MembersManagementPage() {
           phone: normalizedPhone,
           role: editRole,
           parent_id: editRole === "athlete" && editParentId ? editParentId : null,
+          referred_by_code: normalizedRefCode,
           avatar_url: editAvatarUrl,
           is_active: editActive,
           panel_access_restricted: editRestricted,
@@ -724,7 +756,7 @@ export default function MembersManagementPage() {
           <div>
             <h1 className="text-xl md:text-2xl font-black">مدیریت اعضا و دسترسی‌ها</h1>
             <p className="text-slate-300 text-sm mt-1">
-              ثبت عضو، محدودیت دسترسی با علت، غیرفعال‌سازی خروج، رمز عبور، عکس و والدین
+              ثبت عضو، کد معرف، محدودیت دسترسی با علت، غیرفعال‌سازی خروج، رمز عبور، عکس و والدین
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -932,6 +964,22 @@ export default function MembersManagementPage() {
                       className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-left"
                     />
                   </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-amber-800 mb-1">
+                      کد معرف (طرح مشارکت — اختیاری)
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={newReferredByCode}
+                      onChange={(e) =>
+                        setNewReferredByCode(e.target.value.toUpperCase())
+                      }
+                      placeholder="مثلاً KSR-1024 یا COACH-..."
+                      className="w-full rounded-xl border border-amber-300 bg-amber-50/40 px-3 py-2 text-sm text-left font-mono uppercase"
+                    />
+                  </div>
                 </>
               )}
 
@@ -1020,7 +1068,7 @@ export default function MembersManagementPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="جستجو با نام، نام کاربری یا شماره موبایل..."
+            placeholder="جستجو با نام، نام کاربری، شماره موبایل یا کد معرف..."
             className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:border-rose-800"
           />
         </div>
@@ -1098,6 +1146,14 @@ export default function MembersManagementPage() {
                           {m.role === "athlete" && (
                             <div>
                               سطح: <strong>{ath?.current_level_id ?? 1}</strong>
+                            </div>
+                          )}
+                          {m.referred_by_code && (
+                            <div className="text-emerald-800 font-bold">
+                              کد معرف:{" "}
+                              <span dir="ltr" className="font-mono">
+                                {m.referred_by_code}
+                              </span>
                             </div>
                           )}
                           {linkedParent && (
@@ -1348,22 +1404,40 @@ export default function MembersManagementPage() {
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      اتصال به حساب والد
-                    </label>
-                    <select
-                      value={editParentId}
-                      onChange={(e) => setEditParentId(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-                    >
-                      <option value="">بدون اتصال به والد</option>
-                      {parentsList.map((par) => (
-                        <option key={par.id} value={par.id}>
-                          {par.full_name} ({par.phone})
-                        </option>
-                      ))}
-                    </select>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        اتصال به حساب والد
+                      </label>
+                      <select
+                        value={editParentId}
+                        onChange={(e) => setEditParentId(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                      >
+                        <option value="">بدون اتصال به والد</option>
+                        {parentsList.map((par) => (
+                          <option key={par.id} value={par.id}>
+                            {par.full_name} ({par.phone})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-amber-800 mb-1">
+                        کد معرف (طرح مشارکت — اختیاری)
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={editReferredByCode}
+                        onChange={(e) =>
+                          setEditReferredByCode(e.target.value.toUpperCase())
+                        }
+                        placeholder="مثلاً KSR-1024"
+                        className="w-full rounded-xl border border-amber-300 bg-amber-50/40 px-3 py-2 text-sm text-left font-mono uppercase"
+                      />
+                    </div>
                   </div>
                 </>
               )}
