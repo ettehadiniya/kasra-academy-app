@@ -7,6 +7,7 @@ import AdminOperationsAccordions from "@/components/AdminOperationsAccordions";
 import AdminDiscountCodesManager from "@/components/AdminDiscountCodesManager";
 import AdminInstallmentManager from "@/components/AdminInstallmentManager";
 import AdminFinancialLedger from "@/components/AdminFinancialLedger";
+import AdminReferralManager from "@/components/AdminReferralManager";
 import TargetedDrillAssigner from "@/components/TargetedDrillAssigner";
 import AdminHomeDrillManager from "@/components/AdminHomeDrillManager";
 import CoachPayrollPanel from "@/components/CoachPayrollPanel";
@@ -24,44 +25,27 @@ import {
   Users,
   Layers,
   Wallet,
-  Tag,
-  SplitSquareHorizontal,
+  Gift,
   Dumbbell,
   BookOpen,
   BarChart3,
   FileText,
-  CalendarDays,
-  Headphones,
   Sparkles,
-  Image as ImageIcon,
   Sliders,
-  ShieldAlert,
   Receipt,
-  Scale,
-  BellRing,
   ShoppingBag,
   Brain,
-  ClipboardList,
-  Lightbulb,
   X,
   ArrowUpLeft,
+  Headphones,
 } from "lucide-react";
 
 type ActiveModuleKey =
-  | "operations"
-  | "finance"
-  | "discounts"
-  | "installments"
-  | "drills"
-  | "payroll"
-  | "report360"
-  | "terms"
-  | "assets"
-  | "modules"
-  | "insurance"
-  | "surveys"
-  | "engagement"
-  | "push"
+  | "finance_hub"
+  | "referral_hub"
+  | "education_hub"
+  | "health_report_hub"
+  | "system_hub"
   | null;
 
 interface AdminCommandCenterProps {
@@ -104,6 +88,7 @@ export default function AdminCommandCenter({
   const [stats, setStats] = useState<CommandStats>(INITIAL_STATS);
   const [loadingStats, setLoadingStats] = useState(true);
   const [activeModule, setActiveModule] = useState<ActiveModuleKey>(null);
+  const [subTab, setSubTab] = useState<string>("");
   const workspaceRef = useRef<HTMLElement | null>(null);
 
   const [athletes, setAthletes] = useState<{ id: string; full_name: string }[]>(
@@ -132,8 +117,6 @@ export default function AdminCommandCenter({
           coachRes,
           termRes,
           athListRes,
-          surveyRes,
-          engagementRes,
         ] = await Promise.all([
           supabase
             .from("profiles")
@@ -177,48 +160,9 @@ export default function AdminCommandCenter({
             .select("id, full_name")
             .eq("role", "athlete")
             .order("full_name", { ascending: true }),
-          actorProfileId
-            ? fetch(
-                `/api/surveys?actorProfileId=${encodeURIComponent(
-                  actorProfileId
-                )}`,
-                { cache: "no-store" }
-              )
-                .then((r) =>
-                  r.ok
-                    ? (r.json() as Promise<{
-                        surveys?: { is_active?: boolean }[];
-                      }>)
-                    : null
-                )
-                .catch(() => null)
-            : Promise.resolve(null),
-          actorProfileId
-            ? fetch(
-                `/api/athlete/engagement-content?mode=admin&actorProfileId=${encodeURIComponent(
-                  actorProfileId
-                )}`,
-                { cache: "no-store" }
-              )
-                .then((r) =>
-                  r.ok
-                    ? (r.json() as Promise<{
-                        contents?: { is_active?: boolean }[];
-                      }>)
-                    : null
-                )
-                .catch(() => null)
-            : Promise.resolve(null),
         ]);
 
         if (!mounted) return;
-
-        const activeSurveysCount = Array.isArray(surveyRes?.surveys)
-          ? surveyRes.surveys.filter((s) => Boolean(s.is_active)).length
-          : 0;
-        const activeEngagementCount = Array.isArray(engagementRes?.contents)
-          ? engagementRes.contents.filter((c) => Boolean(c.is_active)).length
-          : 0;
 
         setStats({
           activeAthletes: athRes.count ?? 0,
@@ -230,8 +174,8 @@ export default function AdminCommandCenter({
           activeDrills: drillRes.count ?? 0,
           activeCoaches: coachRes.count ?? 0,
           activeTerms: termRes.count ?? 0,
-          activeSurveys: activeSurveysCount,
-          engagementItems: activeEngagementCount,
+          activeSurveys: 0,
+          engagementItems: 0,
         });
 
         if (!athListRes.error && athListRes.data) {
@@ -268,10 +212,16 @@ export default function AdminCommandCenter({
 
   const fmt = (n: number) => (loadingStats ? "..." : n.toLocaleString("fa-IR"));
 
-  function toggleModule(key: ActiveModuleKey) {
-    setActiveModule((prev) => (prev === key ? null : key));
+  function openHub(key: ActiveModuleKey, defaultSubTab: string) {
+    if (activeModule === key) {
+      setActiveModule(null);
+      return;
+    }
+    setActiveModule(key);
+    setSubTab(defaultSubTab);
   }
 
+  // ۱۲ کاشی یکپارچه و متقارن (۳ ردیف ۴تایی در دسکتاپ)
   const tiles: Array<{
     id: string;
     title: string;
@@ -283,47 +233,30 @@ export default function AdminCommandCenter({
     accent: string;
     href?: string;
     moduleKey?: ActiveModuleKey;
+    defaultSubTab?: string;
   }> = [
     {
-      id: "operations",
-      title: "رسیدها و عملیات مالی",
-      subtitle: "تأیید واریزی‌ها و پیگیری بدهی",
-      kpiLabel: "در انتظار بررسی",
+      id: "finance_hub",
+      title: "مرکز مالی و حسابداری",
+      subtitle: "رسیدها، ترازنامه سود و حق‌الزحمه مربیان",
+      kpiLabel: "رسید در انتظار",
       kpiValue: fmt(stats.pendingReceipts),
       badgeAlert: stats.pendingReceipts > 0,
-      icon: <Receipt className="h-5 w-5" />,
+      icon: <Wallet className="h-5 w-5" />,
       accent: "from-rose-950 to-rose-800 text-white",
-      moduleKey: "operations",
+      moduleKey: "finance_hub",
+      defaultSubTab: "receipts",
     },
     {
-      id: "intelligence",
-      title: "هوشمندی کلاس‌ها و پروفایل ۳۶۰",
-      subtitle: "تحلیل ریسک ریزش، بازخورد و پرونده یکپارچه",
-      kpiLabel: "تصمیم‌یار هوشمند",
-      kpiValue: "جدید",
-      icon: <Brain className="h-5 w-5" />,
-      accent: "from-indigo-950 to-rose-950 text-white",
-      href: "/dashboard/intelligence",
-    },
-    {
-      id: "shop",
-      title: "فروشگاه تجهیزات",
-      subtitle: "محصولات، سفارش‌ها و تنظیمات فروش",
-      kpiLabel: "پنل مستقل",
-      kpiValue: "مدیریت",
-      icon: <ShoppingBag className="h-5 w-5" />,
-      accent: "from-amber-700 to-rose-950 text-white",
-      href: "/admin/shop",
-    },
-    {
-      id: "finance",
-      title: "ترازنامه و سود خالص",
-      subtitle: "اجاره سالن، مربیان، تجهیزات و سود ترم",
-      kpiLabel: "گزارش مالی",
-      kpiValue: "تراز ترم",
-      icon: <Scale className="h-5 w-5" />,
-      accent: "from-emerald-950 to-amber-900 text-white",
-      moduleKey: "finance",
+      id: "referral_hub",
+      title: "طرح مشارکت، تخفیف و اقساط",
+      subtitle: "پورسانت معرفی، کد تخفیف و دو مرحله‌ای",
+      kpiLabel: "طرح مشارکت",
+      kpiValue: "اتوماتیک",
+      icon: <Gift className="h-5 w-5" />,
+      accent: "from-amber-600 to-rose-900 text-white",
+      moduleKey: "referral_hub",
+      defaultSubTab: "referrals",
     },
     {
       id: "members",
@@ -347,59 +280,39 @@ export default function AdminCommandCenter({
       href: "/dashboard/classes",
     },
     {
-      id: "discounts",
-      title: "تخفیف‌ها (مستقیم و کد)",
-      subtitle: "درصد مدیریت و کد اختصاصی",
-      kpiLabel: "کد فعال",
-      kpiValue: fmt(stats.activeDiscounts),
-      icon: <Tag className="h-5 w-5" />,
-      accent: "from-amber-600 to-rose-900 text-white",
-      moduleKey: "discounts",
+      id: "shop",
+      title: "فروشگاه تجهیزات",
+      subtitle: "محصولات، سفارش‌ها و تنظیمات فروش",
+      kpiLabel: "پنل مستقل",
+      kpiValue: "مدیریت",
+      icon: <ShoppingBag className="h-5 w-5" />,
+      accent: "from-amber-700 to-rose-950 text-white",
+      href: "/admin/shop",
     },
     {
-      id: "installments",
-      title: "پرداخت دو مرحله‌ای",
-      subtitle: "مجوز قسطی اعضای منتخب",
-      kpiLabel: "عضو مجاز",
-      kpiValue: fmt(stats.installmentMembers),
-      icon: <SplitSquareHorizontal className="h-5 w-5" />,
-      accent: "from-slate-900 to-amber-900 text-white",
-      moduleKey: "installments",
+      id: "intelligence",
+      title: "هوشمندی کلاس‌ها و پروفایل ۳۶۰",
+      subtitle: "تحلیل ریسک ریزش، بازخورد و پرونده یکپارچه",
+      kpiLabel: "تصمیم‌یار هوشمند",
+      kpiValue: "زنده",
+      icon: <Brain className="h-5 w-5" />,
+      accent: "from-indigo-950 to-rose-950 text-white",
+      href: "/dashboard/intelligence",
     },
     {
-      id: "report360",
-      title: "گزارش ۳۶۰ درجه",
-      subtitle: "پرونده فنی، رشد و کارنامه",
-      kpiLabel: "پرونده فعال",
-      kpiValue: fmt(stats.activeAthletes),
-      icon: <FileText className="h-5 w-5" />,
-      accent: "from-slate-800 to-slate-950 text-white",
-      moduleKey: "report360",
-    },
-    {
-      id: "payroll",
-      title: "حق‌الزحمه مربیان",
-      subtitle: "محاسبه بر اساس جلسات",
-      kpiLabel: "مربی فعال",
-      kpiValue: fmt(stats.activeCoaches),
-      icon: <Wallet className="h-5 w-5" />,
+      id: "analytics",
+      title: "مرکز تحلیل و آمار",
+      subtitle: "نقاط ضعف و تحلیل مالی",
+      kpiLabel: "داشبورد تحلیلی",
+      kpiValue: "گزارش",
+      icon: <BarChart3 className="h-5 w-5" />,
       accent: "from-emerald-950 to-slate-900 text-white",
-      moduleKey: "payroll",
-    },
-    {
-      id: "drills",
-      title: "تکالیف و تمرین خانگی",
-      subtitle: "تخصیص فردی و کلاسی",
-      kpiLabel: "تمرین فعال",
-      kpiValue: fmt(stats.activeDrills),
-      icon: <Dumbbell className="h-5 w-5" />,
-      accent: "from-rose-900 to-slate-900 text-white",
-      moduleKey: "drills",
+      href: "/dashboard/analytics",
     },
     {
       id: "curriculum",
       title: "متد آموزشی و سرفصل",
-      subtitle: "سطوح، آزمون و ارزیابی",
+      subtitle: "سطوح ۵گانه، آزمون و ارزیابی",
       kpiLabel: "مدیریت متد",
       kpiValue: "۵ سطح",
       icon: <BookOpen className="h-5 w-5" />,
@@ -407,54 +320,26 @@ export default function AdminCommandCenter({
       href: "/dashboard/curriculum",
     },
     {
-      id: "analytics",
-      title: "مرکز تحلیل و آمار",
-      subtitle: "نقاط ضعف و تحلیل مالی",
-      kpiLabel: "داشبورد تحلیلی",
-      kpiValue: "زنده",
-      icon: <BarChart3 className="h-5 w-5" />,
-      accent: "from-amber-700 to-slate-900 text-white",
-      href: "/dashboard/analytics",
-    },
-    {
-      id: "surveys",
-      title: "نظرسنجی و ارزیابی",
-      subtitle: "عملکرد مربیان، آموزش و خروجی اکسل",
-      kpiLabel: "نظرسنجی فعال",
-      kpiValue: fmt(stats.activeSurveys),
-      icon: <ClipboardList className="h-5 w-5" />,
+      id: "education_hub",
+      title: "آموزش، انگیزش و نظرسنجی",
+      subtitle: "تمرین خانگی، محتوای انگیزشی، نظرسنجی، پادکست",
+      kpiLabel: "تمرین فعال",
+      kpiValue: fmt(stats.activeDrills),
+      icon: <Dumbbell className="h-5 w-5" />,
       accent: "from-teal-950 to-slate-900 text-white",
-      moduleKey: "surveys",
+      moduleKey: "education_hub",
+      defaultSubTab: "drills",
     },
     {
-      id: "engagement",
-      title: "محتوای انگیزشی و بازخورد",
-      subtitle: "پیام مربی، اصطلاحات، تغذیه و مدال‌ها",
-      kpiLabel: "محتوای فعال",
-      kpiValue: fmt(stats.engagementItems),
-      icon: <Lightbulb className="h-5 w-5" />,
-      accent: "from-amber-700 to-slate-900 text-white",
-      moduleKey: "engagement",
-    },
-    {
-      id: "terms",
-      title: "مدیریت ترم‌ها",
-      subtitle: "فعال‌سازی و زمان‌بندی ترم",
-      kpiLabel: "ترم فعال",
-      kpiValue: fmt(stats.activeTerms),
-      icon: <CalendarDays className="h-5 w-5" />,
-      accent: "from-slate-900 to-indigo-950 text-white",
-      moduleKey: "terms",
-    },
-    {
-      id: "insurance",
-      title: "پایش بیمه ورزشی",
-      subtitle: "هشدار انقضا و نقص مدارک",
-      kpiLabel: "وضعیت ایمنی",
-      kpiValue: "بررسی",
-      icon: <ShieldAlert className="h-5 w-5" />,
-      accent: "from-rose-950 to-amber-900 text-white",
-      moduleKey: "insurance",
+      id: "health_report_hub",
+      title: "گزارش ۳۶۰ و پایش بیمه",
+      subtitle: "پرونده فنی، کارنامه چاپی و وضعیت بیمه",
+      kpiLabel: "پرونده فعال",
+      kpiValue: fmt(stats.activeAthletes),
+      icon: <FileText className="h-5 w-5" />,
+      accent: "from-slate-800 to-slate-950 text-white",
+      moduleKey: "health_report_hub",
+      defaultSubTab: "report360",
     },
     {
       id: "content",
@@ -467,44 +352,15 @@ export default function AdminCommandCenter({
       href: "/dashboard/content",
     },
     {
-      id: "push",
-      title: "نوتیفیکیشن گوشی",
-      subtitle: "فعال‌سازی و ارسال اعلان فوری",
-      kpiLabel: "اعلان وب",
-      kpiValue: "ارسال",
-      icon: <BellRing className="h-5 w-5" />,
-      accent: "from-rose-900 to-indigo-950 text-white",
-      moduleKey: "push",
-    },
-    {
-      id: "podcasts",
-      title: "پادکست‌های آموزشی",
-      subtitle: "آپلود صوت و لینک پادکست",
-      kpiLabel: "رسانه صوتی",
-      kpiValue: "پخش",
-      icon: <Headphones className="h-5 w-5" />,
-      accent: "from-indigo-950 to-slate-900 text-white",
-      href: "/dashboard/podcasts",
-    },
-    {
-      id: "assets",
-      title: "تصاویر و تنظیمات سایت",
-      subtitle: "لوگو، کارت شهریه و بنر",
-      kpiLabel: "تنظیمات پایه",
-      kpiValue: "ویرایش",
-      icon: <ImageIcon className="h-5 w-5" />,
-      accent: "from-slate-800 to-slate-900 text-white",
-      moduleKey: "assets",
-    },
-    {
-      id: "modules",
-      title: "ماژول‌های پروفایل",
-      subtitle: "دسترسی ورزشکار و والدین",
-      kpiLabel: "کنترل نمایش",
-      kpiValue: "تنظیم",
+      id: "system_hub",
+      title: "تنظیمات، ترم‌ها و اعلان گوشی",
+      subtitle: "ترم‌ها، نوتیفیکیشن وب، لوگو و ماژول‌ها",
+      kpiLabel: "ترم فعال",
+      kpiValue: fmt(stats.activeTerms),
       icon: <Sliders className="h-5 w-5" />,
-      accent: "from-slate-900 to-slate-700 text-white",
-      moduleKey: "modules",
+      accent: "from-slate-900 to-indigo-950 text-white",
+      moduleKey: "system_hub",
+      defaultSubTab: "terms",
     },
   ];
 
@@ -516,13 +372,13 @@ export default function AdminCommandCenter({
             مرکز مدیریت آکادمی کسری
           </h2>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            برای اجرای هر عملیات، روی کاشی مربوطه کلیک کنید
+            تمام ابزارهای مدیریتی در ۱۲ کاشی یکپارچه سازماندهی شده‌اند
           </p>
         </div>
         {stats.pendingReceipts > 0 && (
           <button
             type="button"
-            onClick={() => setActiveModule("operations")}
+            onClick={() => openHub("finance_hub", "receipts")}
             className="inline-flex items-center gap-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-300 px-3 py-1.5 text-xs font-black transition"
           >
             <Receipt className="h-3.5 w-3.5" />
@@ -600,7 +456,9 @@ export default function AdminCommandCenter({
             <button
               key={tile.id}
               type="button"
-              onClick={() => toggleModule(tile.moduleKey ?? null)}
+              onClick={() =>
+                openHub(tile.moduleKey ?? null, tile.defaultSubTab || "")
+              }
               className={cardClass}
             >
               {content}
@@ -628,111 +486,237 @@ export default function AdminCommandCenter({
             </button>
           </div>
 
-          {activeModule === "operations" && (
-            <AdminOperationsAccordions actorProfileId={actorProfileId} />
-          )}
-
-          {activeModule === "finance" && (
-            <AdminFinancialLedger actorProfileId={actorProfileId} />
-          )}
-
-          {activeModule === "discounts" && (
-            <AdminDiscountCodesManager actorProfileId={actorProfileId} />
-          )}
-
-          {activeModule === "installments" && (
-            <AdminInstallmentManager actorProfileId={actorProfileId} />
-          )}
-
-          {activeModule === "drills" && (
+          {/* ۱. مرکز مالی و حسابداری */}
+          {activeModule === "finance_hub" && (
             <div className="space-y-4">
-              <TargetedDrillAssigner
-                actorProfileId={actorProfileId}
-                role={actorRole}
-              />
-              <AdminHomeDrillManager />
-            </div>
-          )}
-
-          {activeModule === "payroll" && (
-            <CoachPayrollPanel
-              actorProfileId={actorProfileId}
-              role={actorRole}
-            />
-          )}
-
-          {activeModule === "surveys" && (
-            <AdminSurveyManager actorProfileId={actorProfileId} />
-          )}
-
-          {activeModule === "engagement" && (
-            <AdminEngagementContentManager actorProfileId={actorProfileId} />
-          )}
-
-          {activeModule === "terms" && <AdminTermsManager />}
-
-          {activeModule === "assets" && <AdminSiteAssetsManager />}
-
-          {activeModule === "modules" && <AdminProfileModulesControl />}
-
-          {activeModule === "insurance" && <AdminInsuranceAlert />}
-
-          {activeModule === "push" && (
-            <div className="space-y-4">
-              <PushNotificationToggle profileId={actorProfileId} />
-              <AdminPushBroadcast
-                senderProfileId={actorProfileId}
-                senderRole="admin"
-              />
-            </div>
-          )}
-
-          {activeModule === "report360" && (
-            <div className="space-y-3">
-              {athletes.length === 0 ? (
-                <p className="text-xs text-slate-500">
-                  هنوز ورزشکاری در سامانه ثبت نشده است.
-                </p>
-              ) : (
-                <div className="flex flex-col sm:flex-row gap-2.5">
-                  <select
-                    value={selectedAthleteId}
-                    onChange={(e) => setSelectedAthleteId(e.target.value)}
-                    className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
-                  >
-                    {athletes.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.full_name}
-                      </option>
-                    ))}
-                  </select>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { id: "receipts", label: "رسیدها و بدهی" },
+                  { id: "ledger", label: "ترازنامه و سود خالص" },
+                  { id: "payroll", label: "حق‌الزحمه و پورسانت مربیان" },
+                ].map((t) => (
                   <button
+                    key={t.id}
                     type="button"
-                    onClick={() => {
-                      const found = athletes.find(
-                        (a) => a.id === selectedAthleteId
-                      );
-                      if (found) {
-                        setReportAthlete({
-                          id: found.id,
-                          name: found.full_name,
-                        });
-                      }
-                    }}
-                    className="rounded-xl bg-slate-900 hover:bg-rose-800 text-white px-4 py-2 text-xs font-bold transition shrink-0"
+                    onClick={() => setSubTab(t.id)}
+                    className={`rounded-xl px-3.5 py-2 text-xs font-black ${
+                      subTab === t.id
+                        ? "bg-slate-900 text-amber-300"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    }`}
                   >
-                    مشاهده گزارش ۳۶۰ درجه
+                    {t.label}
                   </button>
-                  {selectedAthleteId && (
-                    <Link
-                      href={`/dashboard/athletes/${selectedAthleteId}`}
-                      className="inline-flex items-center justify-center rounded-xl bg-indigo-900 hover:bg-indigo-800 text-amber-300 px-4 py-2 text-xs font-black transition shrink-0"
-                    >
-                      پرونده یکپارچه
-                    </Link>
+                ))}
+              </div>
+              {subTab === "receipts" && (
+                <AdminOperationsAccordions actorProfileId={actorProfileId} />
+              )}
+              {subTab === "ledger" && (
+                <AdminFinancialLedger actorProfileId={actorProfileId} />
+              )}
+              {subTab === "payroll" && (
+                <CoachPayrollPanel
+                  actorProfileId={actorProfileId}
+                  role={actorRole}
+                />
+              )}
+            </div>
+          )}
+
+          {/* ۲. طرح مشارکت، تخفیف و اقساط */}
+          {activeModule === "referral_hub" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { id: "referrals", label: "طرح مشارکت و پورسانت" },
+                  { id: "discounts", label: "کدهای تخفیف" },
+                  { id: "installments", label: "پرداخت دو مرحله‌ای" },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setSubTab(t.id)}
+                    className={`rounded-xl px-3.5 py-2 text-xs font-black ${
+                      subTab === t.id
+                        ? "bg-slate-900 text-amber-300"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {subTab === "referrals" && (
+                <AdminReferralManager actorProfileId={actorProfileId} />
+              )}
+              {subTab === "discounts" && (
+                <AdminDiscountCodesManager actorProfileId={actorProfileId} />
+              )}
+              {subTab === "installments" && (
+                <AdminInstallmentManager actorProfileId={actorProfileId} />
+              )}
+            </div>
+          )}
+
+          {/* ۳. آموزش، انگیزش و نظرسنجی */}
+          {activeModule === "education_hub" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { id: "drills", label: "تکالیف و تمرین خانگی" },
+                  { id: "engagement", label: "محتوای انگیزشی و بازخورد" },
+                  { id: "surveys", label: "نظرسنجی و ارزیابی" },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setSubTab(t.id)}
+                    className={`rounded-xl px-3.5 py-2 text-xs font-black ${
+                      subTab === t.id
+                        ? "bg-slate-900 text-amber-300"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+                <Link
+                  href="/dashboard/podcasts"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-950 text-amber-300 px-3.5 py-2 text-xs font-black mr-auto"
+                >
+                  <Headphones className="h-3.5 w-3.5" />
+                  <span>مدیریت پادکست‌ها</span>
+                </Link>
+              </div>
+              {subTab === "drills" && (
+                <div className="space-y-4">
+                  <TargetedDrillAssigner
+                    actorProfileId={actorProfileId}
+                    role={actorRole}
+                  />
+                  <AdminHomeDrillManager />
+                </div>
+              )}
+              {subTab === "engagement" && (
+                <AdminEngagementContentManager actorProfileId={actorProfileId} />
+              )}
+              {subTab === "surveys" && (
+                <AdminSurveyManager actorProfileId={actorProfileId} />
+              )}
+            </div>
+          )}
+
+          {/* ۴. گزارش ۳۶۰ و پایش بیمه */}
+          {activeModule === "health_report_hub" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { id: "report360", label: "گزارش ۳۶۰ درجه ورزشکاران" },
+                  { id: "insurance", label: "پایش بیمه ورزشی" },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setSubTab(t.id)}
+                    className={`rounded-xl px-3.5 py-2 text-xs font-black ${
+                      subTab === t.id
+                        ? "bg-slate-900 text-amber-300"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {subTab === "report360" && (
+                <div className="space-y-3">
+                  {athletes.length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      هنوز ورزشکاری در سامانه ثبت نشده است.
+                    </p>
+                  ) : (
+                    <div className="flex flex-col sm:flex-row gap-2.5">
+                      <select
+                        value={selectedAthleteId}
+                        onChange={(e) => setSelectedAthleteId(e.target.value)}
+                        className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
+                      >
+                        {athletes.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.full_name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const found = athletes.find(
+                            (a) => a.id === selectedAthleteId
+                          );
+                          if (found) {
+                            setReportAthlete({
+                              id: found.id,
+                              name: found.full_name,
+                            });
+                          }
+                        }}
+                        className="rounded-xl bg-slate-900 hover:bg-rose-800 text-white px-4 py-2 text-xs font-bold transition shrink-0"
+                      >
+                        مشاهده گزارش ۳۶۰ درجه
+                      </button>
+                      {selectedAthleteId && (
+                        <Link
+                          href={`/dashboard/athletes/${selectedAthleteId}`}
+                          className="inline-flex items-center justify-center rounded-xl bg-indigo-900 hover:bg-indigo-800 text-amber-300 px-4 py-2 text-xs font-black transition shrink-0"
+                        >
+                          پرونده یکپارچه
+                        </Link>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
+              {subTab === "insurance" && <AdminInsuranceAlert />}
+            </div>
+          )}
+
+          {/* ۵. تنظیمات، ترم‌ها و اعلان گوشی */}
+          {activeModule === "system_hub" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { id: "terms", label: "مدیریت ترم‌ها" },
+                  { id: "push", label: "نوتیفیکیشن گوشی" },
+                  { id: "assets", label: "تصاویر و تنظیمات سایت" },
+                  { id: "modules", label: "ماژول‌های پروفایل" },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setSubTab(t.id)}
+                    className={`rounded-xl px-3.5 py-2 text-xs font-black ${
+                      subTab === t.id
+                        ? "bg-slate-900 text-amber-300"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {subTab === "terms" && <AdminTermsManager />}
+              {subTab === "push" && (
+                <div className="space-y-4">
+                  <PushNotificationToggle profileId={actorProfileId} />
+                  <AdminPushBroadcast
+                    senderProfileId={actorProfileId}
+                    senderRole="admin"
+                  />
+                </div>
+              )}
+              {subTab === "assets" && <AdminSiteAssetsManager />}
+              {subTab === "modules" && <AdminProfileModulesControl />}
             </div>
           )}
         </section>
