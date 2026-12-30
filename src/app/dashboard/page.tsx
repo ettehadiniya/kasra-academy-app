@@ -23,6 +23,7 @@ import ParentChildVisualDashboard from "@/components/ParentChildVisualDashboard"
 import UserNotificationsBox from "@/components/UserNotificationsBox";
 import PushNotificationToggle from "@/components/PushNotificationToggle";
 import UserSurveyBox from "@/components/UserSurveyBox";
+import ReferralWalletCard from "@/components/ReferralWalletCard";
 import {
   LogOut,
   Users,
@@ -612,6 +613,10 @@ export default function DashboardPage() {
 
             {!user.is_demo && (
               <>
+                <div className="print:hidden">
+                  <ReferralWalletCard profileId={user.id} />
+                </div>
+
                 <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
@@ -810,6 +815,16 @@ export default function DashboardPage() {
                       />
                     </div>
 
+                    {/* ۲.۵ کیف پول طرح مشارکت و معرفی دوستان */}
+                    {!user.is_demo && (
+                      <div className="print:hidden">
+                        <ReferralWalletCard
+                          profileId={child.athlete_id}
+                          viewerLabel={`کیف پول معرفی دوستان — ${child.athlete_name}`}
+                        />
+                      </div>
+                    )}
+
                     {/* ۳. بخش‌های جزئیات و اداری — همگی جمع‌شونده و بدون تکرار */}
                     {!isChildRestricted && (
                       <div className="space-y-3">
@@ -989,6 +1004,7 @@ export default function DashboardPage() {
                     {!user.is_demo && (
                       <>
                         <AthleteEngagementHub athleteId={user.id} />
+                        <ReferralWalletCard profileId={user.id} />
                         <UserSurveyBox actorProfileId={user.id} />
                       </>
                     )}
