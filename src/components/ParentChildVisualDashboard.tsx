@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { resolveMediaUrl } from "@/lib/media";
+import ConditioningTestsTracker from "@/components/ConditioningTestsTracker";
 import {
   Flame,
   Trophy,
@@ -16,6 +17,8 @@ import {
   Star,
   BarChart3,
   CheckCircle2,
+  Activity,
+  ChevronDown,
 } from "lucide-react";
 
 export interface ParentChildSummary {
@@ -189,6 +192,7 @@ export default function ParentChildVisualDashboard({
   const [weeklyDrillChart, setWeeklyDrillChart] = useState<WeeklyChartPoint[]>(
     []
   );
+  const [showConditioning, setShowConditioning] = useState(false);
 
   const resolvedAvatar = resolveMediaUrl(avatarUrl);
 
@@ -970,6 +974,35 @@ export default function ParentChildVisualDashboard({
                 </span>
               ))}
             </div>
+          )}
+        </div>
+      )}
+
+      {/* بخش جمع‌شونده ارزیابی ۵ تست استاندارد بدنسازی */}
+      {!isDemo && actorProfileId && child.athlete_id && (
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => setShowConditioning((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 px-4 py-3 text-xs sm:text-sm font-black text-slate-900 shadow-sm transition"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Activity className="h-4 w-4 text-rose-800 shrink-0" />
+              <span>ارزیابی ۵ تست استاندارد بدنسازی و نمودار پیشرفت</span>
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 text-slate-500 transition-transform ${
+                showConditioning ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {showConditioning && (
+            <ConditioningTestsTracker
+              athleteId={child.athlete_id}
+              actorProfileId={actorProfileId}
+              athleteName={child.athlete_name}
+            />
           )}
         </div>
       )}
