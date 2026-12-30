@@ -359,7 +359,7 @@ export default function ParentChildVisualDashboard({
       dailyTargetCount: 0,
       compliancePct: pct,
       weeklyXpEarned: 0,
-      weeklyXpCap: 60,
+      weeklyXpCap: 150,
     };
   }, [drillSummary, drills]);
 
