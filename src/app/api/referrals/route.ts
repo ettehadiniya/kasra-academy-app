@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 function getAdminSupabase() {
   const url =
     process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || "";
@@ -19,7 +22,9 @@ function generateReferralCode(prefix: string, seed?: string): string {
     .toUpperCase()
     .slice(0, 4);
   const rand = Math.floor(1000 + Math.random() * 9000);
-  return `${prefix}-${cleanSeed || rand}${cleanSeed ? String(rand).slice(0, 2) : ""}`;
+  return `${prefix}-${cleanSeed || rand}${
+    cleanSeed ? String(rand).slice(0, 2) : ""
+  }`;
 }
 
 async function isAdminProfile(
@@ -56,22 +61,8 @@ async function syncAthleteXpRewards(
   const threshold = Math.max(1, Number(settings?.xp_threshold || 500));
   const rewardAmount = Math.max(0, Number(settings?.xp_reward_amount || 0));
 
-  const [topXpRes, parentViewRes, athProfRes, existingRes] = await Promise.all([
-    supabase
-      .from("top_xp_athletes_view")
-      .select("total_xp")
-      .eq("athlete_id", athleteId)
-      .maybeSingle(),
-    supabase
-      .from("parent_athlete_dashboard_view")
-      .select("total_xp")
-      .eq("athlete_id", athleteId)
-      .maybeSingle(),
-    supabase
-      .from("athlete_profiles")
-      .select("total_xp")
-      .eq("athlete_id", athleteId)
-      .maybeSingle(),
+  const [ledgerRes, existingRes] = await Promise.all([
+    supabase.from("xp_ledger").select("points").eq("athlete_id", athleteId),
     supabase
       .from("xp_wallet_rewards")
       .select("id, xp_spent, status")
@@ -79,12 +70,24 @@ async function syncAthleteXpRewards(
       .neq("status", "void"),
   ]);
 
-  const totalXp = Math.max(
-    0,
-    Number(topXpRes.data?.total_xp || 0),
-    Number(parentViewRes.data?.total_xp || 0),
-    Number(athProfRes.data?.total_xp || 0)
-  );
+  let totalXp = 0;
+  if (!ledgerRes.error && Array.isArray(ledgerRes.data)) {
+    totalXp = Math.max(
+      0,
+      ledgerRes.data.reduce(
+        (sum: number, r: { points?: number | null }) =>
+          sum + Number(r.points || 0),
+        0
+      )
+    );
+  } else {
+    const { data: viewRow } = await supabase
+      .from("athlete_xp_leaderboard_view")
+      .select("total_xp")
+      .eq("athlete_id", athleteId)
+      .maybeSingle();
+    totalXp = Math.max(0, Number(viewRow?.total_xp || 0));
+  }
 
   let convertedXp = 0;
   for (const row of existingRes.data || []) {
@@ -132,7 +135,10 @@ export async function GET(req: NextRequest) {
     if (action === "validate") {
       const code = (searchParams.get("code") || "").trim().toUpperCase();
       if (!code) {
-        return NextResponse.json({ valid: false });
+        return NextResponse.json(
+          { valid: false },
+          { headers: { "Cache-Control": "no-store" } }
+        );
       }
 
       const [settingsRes, partnerRes] = await Promise.all([
@@ -149,21 +155,27 @@ export async function GET(req: NextRequest) {
       const partner = partnerRes.data;
 
       if (!settings?.is_enabled || !partner) {
-        return NextResponse.json({ valid: false });
+        return NextResponse.json(
+          { valid: false },
+          { headers: { "Cache-Control": "no-store" } }
+        );
       }
 
-      return NextResponse.json({
-        valid: true,
-        partnerName: partner.full_name,
-        partnerType: partner.partner_type,
-        referralCode: partner.referral_code,
-        newMemberDiscount: settings.new_member_discount_enabled
-          ? {
-              type: settings.new_member_discount_type,
-              value: Number(settings.new_member_discount_value || 0),
-            }
-          : null,
-      });
+      return NextResponse.json(
+        {
+          valid: true,
+          partnerName: partner.full_name,
+          partnerType: partner.partner_type,
+          referralCode: partner.referral_code,
+          newMemberDiscount: settings.new_member_discount_enabled
+            ? {
+                type: settings.new_member_discount_type,
+                value: Number(settings.new_member_discount_value || 0),
+              }
+            : null,
+        },
+        { headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     // ۲. استعلام مزایای شهریه (تخفیف عضو جدید + اعتبار کیف پول معرفی + پاداش XP)
@@ -265,16 +277,19 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      return NextResponse.json({
-        enabled: isEnabled || Boolean(settings?.xp_reward_enabled),
-        walletCredit,
-        earnedCommissionIds,
-        earnedXpRewardIds,
-        maxCreditPercentPerTerm: Number(
-          settings?.max_credit_percent_per_term ?? 100
-        ),
-        newMemberDiscount,
-      });
+      return NextResponse.json(
+        {
+          enabled: isEnabled || Boolean(settings?.xp_reward_enabled),
+          walletCredit,
+          earnedCommissionIds,
+          earnedXpRewardIds,
+          maxCreditPercentPerTerm: Number(
+            settings?.max_credit_percent_per_term ?? 100
+          ),
+          newMemberDiscount,
+        },
+        { headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     // ۳. دریافت پورسانت‌های مربیان برای فیش حق‌الزحمه
@@ -295,7 +310,10 @@ export async function GET(req: NextRequest) {
       }
 
       if (partnerIds.length === 0) {
-        return NextResponse.json({ byCoach: {} });
+        return NextResponse.json(
+          { byCoach: {} },
+          { headers: { "Cache-Control": "no-store" } }
+        );
       }
 
       const { data: comms } = await supabase
@@ -309,7 +327,11 @@ export async function GET(req: NextRequest) {
         .order("created_at", { ascending: false });
 
       const referredIds = Array.from(
-        new Set((comms || []).map((c) => c.referred_profile_id).filter(Boolean))
+        new Set(
+          (comms || [])
+            .map((c: { referred_profile_id?: string | null }) => c.referred_profile_id)
+            .filter(Boolean)
+        )
       );
       const nameMap = new Map<string, string>();
       if (referredIds.length > 0) {
@@ -361,7 +383,10 @@ export async function GET(req: NextRequest) {
         });
       }
 
-      return NextResponse.json({ byCoach });
+      return NextResponse.json(
+        { byCoach },
+        { headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     // ۴. داده‌های کامل پنل مدیر
@@ -388,7 +413,11 @@ export async function GET(req: NextRequest) {
       const comms = commsRes.data || [];
 
       const referredIds = Array.from(
-        new Set(comms.map((c) => c.referred_profile_id).filter(Boolean))
+        new Set(
+          comms
+            .map((c: { referred_profile_id?: string | null }) => c.referred_profile_id)
+            .filter(Boolean)
+        )
       );
       const nameMap = new Map<string, string>();
       if (referredIds.length > 0) {
@@ -413,22 +442,33 @@ export async function GET(req: NextRequest) {
         });
       }
 
-      const enrichedComms = comms.map((c) => {
-        const p = partnerMap.get(c.partner_id);
-        return {
-          ...c,
-          partner_name: p?.full_name || "معرف",
-          partner_type: p?.partner_type || "athlete",
-          referral_code: p?.referral_code || "",
-          referred_name: nameMap.get(c.referred_profile_id) || "عضو جدید",
-        };
-      });
+      const enrichedComms = comms.map(
+        (c: {
+          partner_id: string;
+          referred_profile_id?: string | null;
+          [key: string]: unknown;
+        }) => {
+          const p = partnerMap.get(c.partner_id);
+          return {
+            ...c,
+            partner_name: p?.full_name || "معرف",
+            partner_type: p?.partner_type || "athlete",
+            referral_code: p?.referral_code || "",
+            referred_name:
+              (c.referred_profile_id && nameMap.get(c.referred_profile_id)) ||
+              "عضو جدید",
+          };
+        }
+      );
 
-      return NextResponse.json({
-        settings: settingsRes.data,
-        partners,
-        commissions: enrichedComms,
-      });
+      return NextResponse.json(
+        {
+          settings: settingsRes.data,
+          partners,
+          commissions: enrichedComms,
+        },
+        { headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     // ۵. کیف پول اختصاصی ورزشکار / والدین / مربی
@@ -531,7 +571,11 @@ export async function GET(req: NextRequest) {
     const xpRewards = xpRewardsRes.data || [];
 
     const referredIds = Array.from(
-      new Set(comms.map((c) => c.referred_profile_id).filter(Boolean))
+      new Set(
+        comms
+          .map((c: { referred_profile_id?: string | null }) => c.referred_profile_id)
+          .filter(Boolean)
+      )
     );
     const nameMap = new Map<string, string>();
     if (referredIds.length > 0) {
@@ -547,60 +591,89 @@ export async function GET(req: NextRequest) {
     let availableBalance = 0;
     let settledTotal = 0;
 
-    const referralTxs = comms.map((c) => {
-      const amt = Number(c.commission_amount || 0);
-      if (c.status === "earned") availableBalance += amt;
-      if (c.status === "applied" || c.status === "paid") settledTotal += amt;
-      return {
-        id: c.id,
-        source: "referral" as const,
-        referred_name: nameMap.get(c.referred_profile_id) || "عضو جدید",
-        base_tuition_amount: Number(c.base_tuition_amount || 0),
-        reward_type: c.reward_type,
-        reward_value: Number(c.reward_value || 0),
-        commission_amount: amt,
-        settlement_type: c.settlement_type,
-        status: c.status,
-        created_at: c.created_at,
-        settled_at: c.settled_at,
-      };
-    });
+    const referralTxs = comms.map(
+      (c: {
+        id: string;
+        referred_profile_id?: string | null;
+        base_tuition_amount?: number | null;
+        reward_type: string;
+        reward_value?: number | null;
+        commission_amount?: number | null;
+        settlement_type: string;
+        status: "earned" | "applied" | "paid" | "void";
+        created_at: string;
+        settled_at?: string | null;
+      }) => {
+        const amt = Number(c.commission_amount || 0);
+        if (c.status === "earned") availableBalance += amt;
+        if (c.status === "applied" || c.status === "paid") settledTotal += amt;
+        return {
+          id: c.id,
+          source: "referral" as const,
+          referred_name:
+            (c.referred_profile_id && nameMap.get(c.referred_profile_id)) ||
+            "عضو جدید",
+          base_tuition_amount: Number(c.base_tuition_amount || 0),
+          reward_type: c.reward_type,
+          reward_value: Number(c.reward_value || 0),
+          commission_amount: amt,
+          settlement_type: c.settlement_type,
+          status: c.status,
+          created_at: c.created_at,
+          settled_at: c.settled_at,
+        };
+      }
+    );
 
-    const xpTxs = xpRewards.map((x) => {
-      const amt = Number(x.reward_amount || 0);
-      if (x.status === "earned") availableBalance += amt;
-      if (x.status === "applied") settledTotal += amt;
-      return {
-        id: x.id,
-        source: "xp" as const,
-        referred_name: `پاداش تبدیل ${Number(x.xp_spent || 0).toLocaleString("fa-IR")} امتیاز XP`,
-        base_tuition_amount: 0,
-        reward_type: "fixed",
-        reward_value: amt,
-        commission_amount: amt,
-        settlement_type: "tuition_credit",
-        status: x.status,
-        created_at: x.created_at,
-        settled_at: x.settled_at,
-      };
-    });
+    const xpTxs = xpRewards.map(
+      (x: {
+        id: string;
+        xp_spent?: number | null;
+        reward_amount?: number | null;
+        status: "earned" | "applied" | "paid" | "void";
+        created_at: string;
+        settled_at?: string | null;
+      }) => {
+        const amt = Number(x.reward_amount || 0);
+        if (x.status === "earned") availableBalance += amt;
+        if (x.status === "applied") settledTotal += amt;
+        return {
+          id: x.id,
+          source: "xp" as const,
+          referred_name: `پاداش تبدیل ${Number(
+            x.xp_spent || 0
+          ).toLocaleString("fa-IR")} امتیاز XP`,
+          base_tuition_amount: 0,
+          reward_type: "fixed",
+          reward_value: amt,
+          commission_amount: amt,
+          settlement_type: "tuition_credit",
+          status: x.status,
+          created_at: x.created_at,
+          settled_at: x.settled_at,
+        };
+      }
+    );
 
     const transactions = [...referralTxs, ...xpTxs].sort(
       (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
     );
 
-    return NextResponse.json({
-      settings,
-      partner,
-      xpStatus,
-      summary: {
-        availableBalance,
-        settledTotal,
-        totalEarned: availableBalance + settledTotal,
-        totalReferrals: referralTxs.filter((t) => t.status !== "void").length,
+    return NextResponse.json(
+      {
+        settings,
+        partner,
+        xpStatus,
+        summary: {
+          availableBalance,
+          settledTotal,
+          totalEarned: availableBalance + settledTotal,
+          totalReferrals: referralTxs.filter((t) => t.status !== "void").length,
+        },
+        transactions,
       },
-      transactions,
-    });
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "خطای سرور" },
@@ -672,7 +745,10 @@ export async function POST(req: NextRequest) {
         is_enabled: Boolean(body.is_enabled),
         athlete_reward_type:
           body.athlete_reward_type === "fixed" ? "fixed" : "percent",
-        athlete_reward_value: Math.max(0, Number(body.athlete_reward_value) || 0),
+        athlete_reward_value: Math.max(
+          0,
+          Number(body.athlete_reward_value) || 0
+        ),
         coach_reward_type:
           body.coach_reward_type === "fixed" ? "fixed" : "percent",
         coach_reward_value: Math.max(0, Number(body.coach_reward_value) || 0),
