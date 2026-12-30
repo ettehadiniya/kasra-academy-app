@@ -10,6 +10,7 @@ import AdminFinancialLedger from "@/components/AdminFinancialLedger";
 import AdminReferralManager from "@/components/AdminReferralManager";
 import TargetedDrillAssigner from "@/components/TargetedDrillAssigner";
 import AdminHomeDrillManager from "@/components/AdminHomeDrillManager";
+import CoachBulkAssessmentForm from "@/components/CoachBulkAssessmentForm";
 import CoachPayrollPanel from "@/components/CoachPayrollPanel";
 import AdminTermsManager from "@/components/AdminTermsManager";
 import AdminSiteAssetsManager from "@/components/AdminSiteAssetsManager";
@@ -221,7 +222,6 @@ export default function AdminCommandCenter({
     setSubTab(defaultSubTab);
   }
 
-  // ۱۲ کاشی یکپارچه و متقارن (۳ ردیف ۴تایی در دسکتاپ)
   const tiles: Array<{
     id: string;
     title: string;
@@ -322,7 +322,7 @@ export default function AdminCommandCenter({
     {
       id: "education_hub",
       title: "آموزش، انگیزش و نظرسنجی",
-      subtitle: "تمرین خانگی، محتوای انگیزشی، نظرسنجی، پادکست",
+      subtitle: "تمرین خانگی، ثبت گروهی، انگیزشی و نظرسنجی",
       kpiLabel: "تمرین فعال",
       kpiValue: fmt(stats.activeDrills),
       icon: <Dumbbell className="h-5 w-5" />,
@@ -565,6 +565,7 @@ export default function AdminCommandCenter({
               <div className="flex flex-wrap items-center gap-2">
                 {[
                   { id: "drills", label: "تکالیف و تمرین خانگی" },
+                  { id: "bulk_assessment", label: "ثبت گروهی بدنسازی و شوت" },
                   { id: "engagement", label: "محتوای انگیزشی و بازخورد" },
                   { id: "surveys", label: "نظرسنجی و ارزیابی" },
                 ].map((t) => (
@@ -597,6 +598,9 @@ export default function AdminCommandCenter({
                   />
                   <AdminHomeDrillManager />
                 </div>
+              )}
+              {subTab === "bulk_assessment" && (
+                <CoachBulkAssessmentForm actorProfileId={actorProfileId} />
               )}
               {subTab === "engagement" && (
                 <AdminEngagementContentManager actorProfileId={actorProfileId} />
