@@ -688,7 +688,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const action = String(body?.action || "");
 
-    // اعمال کسر اعتبار کیف پول (معرفی + پاداش XP) پس از ثبت رسید شهریه
+    // اعمال کسر اعتبار کیف پول (معرفی + پاداش XP) با پشتیبانی از مصرف جزئی
     if (action === "apply_wallet_credit") {
       const commissionIds = Array.isArray(body.commissionIds)
         ? body.commissionIds.map(String)
@@ -697,41 +697,110 @@ export async function POST(req: NextRequest) {
         ? body.xpRewardIds.map(String)
         : [];
       const paymentId = body.paymentId ? String(body.paymentId) : null;
+      const rawMaxCredit = body.maxCreditToApply ?? body.appliedAmount;
+      const hasCap =
+        rawMaxCredit !== undefined &&
+        rawMaxCredit !== null &&
+        Number.isFinite(Number(rawMaxCredit));
+      let remainingBudget = hasCap
+        ? Math.max(0, Math.round(Number(rawMaxCredit)))
+        : Number.POSITIVE_INFINITY;
 
-      if (commissionIds.length > 0) {
-        const { error } = await supabase
+      const nowIso = new Date().toISOString();
+      let totalApplied = 0;
+      const appliedCommissionIds: string[] = [];
+      const appliedXpRewardIds: string[] = [];
+
+      // ۱. ابتدا پورسانت‌های معرفی (قدیمی‌تر به جدیدتر)
+      if (commissionIds.length > 0 && remainingBudget > 0) {
+        const { data: comms, error: fetchErr } = await supabase
           .from("referral_commissions")
-          .update({
-            status: "applied",
-            applied_payment_id: paymentId,
-            settled_at: new Date().toISOString(),
-            settlement_note: "کسر خودکار از شهریه ترم جدید",
-          })
+          .select("id, commission_amount")
           .in("id", commissionIds)
-          .eq("status", "earned");
+          .eq("status", "earned")
+          .order("created_at", { ascending: true });
 
-        if (error) {
-          return NextResponse.json({ error: error.message }, { status: 400 });
+        if (fetchErr) {
+          return NextResponse.json({ error: fetchErr.message }, { status: 400 });
+        }
+
+        for (const c of comms || []) {
+          if (remainingBudget <= 0) break;
+          const amt = Math.max(0, Math.round(Number(c.commission_amount || 0)));
+          if (amt <= remainingBudget) {
+            const { data: updated, error: updErr } = await supabase
+              .from("referral_commissions")
+              .update({
+                status: "applied",
+                applied_payment_id: paymentId,
+                settled_at: nowIso,
+                settlement_note: "کسر خودکار از شهریه ترم جدید",
+              })
+              .eq("id", c.id)
+              .eq("status", "earned")
+              .select("id");
+
+            if (updErr) {
+              return NextResponse.json({ error: updErr.message }, { status: 400 });
+            }
+            if (updated && updated.length > 0) {
+              remainingBudget -= amt;
+              totalApplied += amt;
+              appliedCommissionIds.push(String(c.id));
+            }
+          }
         }
       }
 
-      if (xpRewardIds.length > 0) {
-        const { error } = await supabase
+      // ۲. سپس پاداش‌های تبدیل XP (قدیمی‌تر به جدیدتر)
+      if (xpRewardIds.length > 0 && remainingBudget > 0) {
+        const { data: xpRows, error: xpFetchErr } = await supabase
           .from("xp_wallet_rewards")
-          .update({
-            status: "applied",
-            applied_payment_id: paymentId,
-            settled_at: new Date().toISOString(),
-          })
+          .select("id, reward_amount")
           .in("id", xpRewardIds)
-          .eq("status", "earned");
+          .eq("status", "earned")
+          .order("created_at", { ascending: true });
 
-        if (error) {
-          return NextResponse.json({ error: error.message }, { status: 400 });
+        if (xpFetchErr) {
+          return NextResponse.json(
+            { error: xpFetchErr.message },
+            { status: 400 }
+          );
+        }
+
+        for (const xr of xpRows || []) {
+          if (remainingBudget <= 0) break;
+          const amt = Math.max(0, Math.round(Number(xr.reward_amount || 0)));
+          if (amt <= remainingBudget) {
+            const { data: updated, error: updErr } = await supabase
+              .from("xp_wallet_rewards")
+              .update({
+                status: "applied",
+                applied_payment_id: paymentId,
+                settled_at: nowIso,
+              })
+              .eq("id", xr.id)
+              .eq("status", "earned")
+              .select("id");
+
+            if (updErr) {
+              return NextResponse.json({ error: updErr.message }, { status: 400 });
+            }
+            if (updated && updated.length > 0) {
+              remainingBudget -= amt;
+              totalApplied += amt;
+              appliedXpRewardIds.push(String(xr.id));
+            }
+          }
         }
       }
 
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({
+        ok: true,
+        appliedCreditTotal: totalApplied,
+        appliedCommissionIds,
+        appliedXpRewardIds,
+      });
     }
 
     const actorProfileId = String(body?.actorProfileId || "");
