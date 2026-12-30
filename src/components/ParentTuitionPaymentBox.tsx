@@ -14,6 +14,8 @@ import {
   Clock,
   ChevronDown,
   Wallet,
+  Gift,
+  Sparkles,
 } from "lucide-react";
 
 export interface ParentTuitionPaymentBoxProps {
@@ -45,6 +47,18 @@ interface AppliedDiscountState {
   code: string;
   amount: number;
   label: string;
+}
+
+interface ReferralBenefitsState {
+  enabled: boolean;
+  walletCredit: number;
+  earnedCommissionIds: string[];
+  maxCreditPercentPerTerm: number;
+  newMemberDiscount: {
+    code: string;
+    type: "percent" | "fixed";
+    value: number;
+  } | null;
 }
 
 function normalizeDigits(input: string): string {
@@ -111,13 +125,21 @@ export default function ParentTuitionPaymentBox({
   const [isOpen, setIsOpen] = useState<boolean>(defaultOpen);
   const [copiedCard, setCopiedCard] = useState(false);
 
-  // مجوز پرداخت دو مرحله‌ای فقط برای اعضای منتخب مدیر
   const [installmentAllowed, setInstallmentAllowed] = useState<boolean>(false);
-
-  // سوابق رسیدهای ثبت‌شده برای همین ورزشکار
   const [recentPayments, setRecentPayments] = useState<ExistingPaymentSummary[]>(
     []
   );
+
+  // مزایای اتوماتیک طرح مشارکت (تخفیف عضو جدید + اعتبار کیف پول)
+  const [referralBenefits, setReferralBenefits] =
+    useState<ReferralBenefitsState>({
+      enabled: false,
+      walletCredit: 0,
+      earnedCommissionIds: [],
+      maxCreditPercentPerTerm: 100,
+      newMemberDiscount: null,
+    });
+  const [useWalletCredit, setUseWalletCredit] = useState<boolean>(true);
 
   // کد تخفیف اختصاصی اعضای منتخب
   const [discountInput, setDiscountInput] = useState("");
@@ -126,14 +148,12 @@ export default function ParentTuitionPaymentBox({
   const [discountError, setDiscountError] = useState<string | null>(null);
   const [checkingDiscount, setCheckingDiscount] = useState(false);
 
-  // طرح پرداخت: پیش‌فرض روی پرداخت کامل (یک‌جا)
   const [paymentPlan, setPaymentPlan] = useState<PaymentPlan>("full");
   const [stage, setStage] = useState<InstallmentStage>("full");
   const [stage1Amount, setStage1Amount] = useState<string>("");
   const [stage2Amount, setStage2Amount] = useState<string>("");
   const [hasEditedAmount, setHasEditedAmount] = useState(false);
 
-  // اطلاعات رسید
   const [amountInput, setAmountInput] = useState<string>(
     outstandingAmount > 0 ? String(outstandingAmount) : ""
   );
@@ -165,9 +185,34 @@ export default function ParentTuitionPaymentBox({
     }
   }, [athleteId]);
 
+  const loadReferralBenefits = useCallback(async () => {
+    if (!athleteId) return;
+    try {
+      const res = await fetch(
+        `/api/referrals?action=tuition_benefits&athleteId=${encodeURIComponent(
+          athleteId
+        )}`,
+        { cache: "no-store" }
+      );
+      if (res.ok) {
+        const data = (await res.json()) as ReferralBenefitsState;
+        setReferralBenefits({
+          enabled: Boolean(data.enabled),
+          walletCredit: Number(data.walletCredit || 0),
+          earnedCommissionIds: Array.isArray(data.earnedCommissionIds)
+            ? data.earnedCommissionIds
+            : [],
+          maxCreditPercentPerTerm: Number(data.maxCreditPercentPerTerm || 100),
+          newMemberDiscount: data.newMemberDiscount || null,
+        });
+      }
+    } catch {}
+  }, [athleteId]);
+
   useEffect(() => {
     void loadPaymentHistory();
-  }, [loadPaymentHistory]);
+    void loadReferralBenefits();
+  }, [loadPaymentHistory, loadReferralBenefits]);
 
   useEffect(() => {
     if (!actorProfileId || !athleteId) {
@@ -211,21 +256,67 @@ export default function ParentTuitionPaymentBox({
     };
   }, [actorProfileId, athleteId]);
 
-  const effectiveOutstanding = useMemo(() => {
+  // محاسبه دقیق کسورات اتوماتیک (تخفیف عضو جدید + اعتبار کیف پول + کد تخفیف)
+  const {
+    newMemberDiscountAmount,
+    appliedWalletAmount,
+    effectiveOutstanding,
+  } = useMemo(() => {
     const base = Math.max(0, Number(outstandingAmount || 0));
-    const disc = appliedDiscount ? Math.max(0, appliedDiscount.amount) : 0;
-    return Math.max(0, base - disc);
-  }, [outstandingAmount, appliedDiscount]);
+
+    // ۱. تخفیف عضو جدید (اولین ثبت‌نام)
+    let nmDisc = 0;
+    if (referralBenefits.enabled && referralBenefits.newMemberDiscount && base > 0) {
+      const d = referralBenefits.newMemberDiscount;
+      nmDisc =
+        d.type === "fixed"
+          ? Math.min(base, Math.max(0, Math.round(d.value)))
+          : Math.round((base * Math.min(100, Math.max(0, d.value))) / 100);
+    }
+
+    // ۲. کد تخفیف اختصاصی
+    const manualDisc = appliedDiscount ? Math.max(0, appliedDiscount.amount) : 0;
+
+    const afterDiscounts = Math.max(0, base - nmDisc - manualDisc);
+
+    // ۳. اعتبار کیف پول معرفی دوستان (با رعایت سقف درصدی هر ترم)
+    let walletUse = 0;
+    if (
+      referralBenefits.enabled &&
+      useWalletCredit &&
+      referralBenefits.walletCredit > 0 &&
+      afterDiscounts > 0
+    ) {
+      const cap = Math.round(
+        (base * Math.min(100, Math.max(10, referralBenefits.maxCreditPercentPerTerm))) /
+          100
+      );
+      walletUse = Math.min(afterDiscounts, referralBenefits.walletCredit, cap);
+    }
+
+    return {
+      newMemberDiscountAmount: nmDisc,
+      appliedWalletAmount: walletUse,
+      effectiveOutstanding: Math.max(0, afterDiscounts - walletUse),
+    };
+  }, [outstandingAmount, referralBenefits, appliedDiscount, useWalletCredit]);
 
   useEffect(() => {
     if (
       (paymentPlan === "full" || !installmentAllowed) &&
       !hasEditedAmount &&
-      effectiveOutstanding > 0
+      effectiveOutstanding >= 0 &&
+      outstandingAmount > 0
     ) {
       setAmountInput(String(effectiveOutstanding));
     }
-  }, [effectiveOutstanding, paymentPlan, installmentAllowed, hasEditedAmount]);
+  }, [
+    effectiveOutstanding,
+    outstandingAmount,
+    paymentPlan,
+    installmentAllowed,
+    hasEditedAmount,
+  ]);
 
   const suggestedHalf = useMemo(
     () => Math.round(effectiveOutstanding / 2),
@@ -287,11 +378,14 @@ export default function ParentTuitionPaymentBox({
     }
     if (outstandingAmount > 0) {
       return {
-        label: `بدهکار (${effectiveOutstanding.toLocaleString("fa-IR")} تومان)`,
+        label: `قابل پرداخت (${effectiveOutstanding.toLocaleString("fa-IR")} تومان)`,
         cls: "bg-rose-100 text-rose-900 border border-rose-200",
-        sub: installmentAllowed
-          ? "آماده پرداخت کامل یا دو مرحله‌ای"
-          : "آماده تسویه کامل شهریه",
+        sub:
+          appliedWalletAmount > 0 || newMemberDiscountAmount > 0
+            ? "با احتساب کسر خودکار طرح مشارکت / کیف پول"
+            : installmentAllowed
+            ? "آماده پرداخت کامل یا دو مرحله‌ای"
+            : "آماده تسویه کامل شهریه",
       };
     }
     return {
@@ -306,6 +400,8 @@ export default function ParentTuitionPaymentBox({
     installmentAllowed,
     hasStage1Done,
     hasStage2Done,
+    appliedWalletAmount,
+    newMemberDiscountAmount,
   ]);
 
   async function handleCopyCard() {
@@ -393,18 +489,7 @@ export default function ParentTuitionPaymentBox({
             ? `${rawVal}% تخفیف`
             : `${calculatedDiscount.toLocaleString("fa-IR")} تومان تخفیف`,
       });
-
-      const afterDisc = Math.max(0, base - calculatedDiscount);
       setHasEditedAmount(false);
-      if (paymentPlan === "full" || !installmentAllowed) {
-        setAmountInput(String(afterDisc));
-      } else {
-        const half = Math.round(afterDisc / 2);
-        const rem = Math.max(0, afterDisc - half);
-        setStage1Amount(String(half));
-        setStage2Amount(String(rem));
-        setAmountInput(String(stage === "installment_1" ? half : rem));
-      }
     } catch {
       setDiscountError("خطا در بررسی کد تخفیف.");
     } finally {
@@ -463,6 +548,19 @@ export default function ParentTuitionPaymentBox({
     setFeedback(null);
 
     try {
+      const totalExtraDiscount =
+        (appliedDiscount?.amount || 0) +
+        newMemberDiscountAmount +
+        appliedWalletAmount;
+
+      const combinedCodeParts = [
+        appliedDiscount?.code,
+        newMemberDiscountAmount > 0 && referralBenefits.newMemberDiscount
+          ? `REF:${referralBenefits.newMemberDiscount.code}`
+          : null,
+        appliedWalletAmount > 0 ? "WALLET_CREDIT" : null,
+      ].filter(Boolean);
+
       const formData = new FormData();
       formData.append("athleteId", athleteId);
       formData.append("actorProfileId", actorProfileId);
@@ -474,9 +572,9 @@ export default function ParentTuitionPaymentBox({
         effectivePlan === "two_stage" ? "installment_2" : "full"
       );
       formData.append("installmentStage", effectiveStage);
-      if (appliedDiscount) {
-        formData.append("discountCode", appliedDiscount.code);
-        formData.append("discountAmount", String(appliedDiscount.amount));
+      if (totalExtraDiscount > 0) {
+        formData.append("discountCode", combinedCodeParts.join("+"));
+        formData.append("discountAmount", String(totalExtraDiscount));
       }
       formData.append("file", receiptFile);
 
@@ -502,6 +600,21 @@ export default function ParentTuitionPaymentBox({
           .eq("athlete_id", athleteId);
       }
 
+      if (
+        appliedWalletAmount > 0 &&
+        referralBenefits.earnedCommissionIds.length > 0
+      ) {
+        await fetch("/api/referrals", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "apply_wallet_credit",
+            commissionIds: referralBenefits.earnedCommissionIds,
+            paymentId: data?.payment?.id || data?.id || null,
+          }),
+        });
+      }
+
       setFeedback({
         type: "ok",
         text: "رسید شهریه با موفقیت ثبت شد و در انتظار تأیید مدیریت است.",
@@ -512,6 +625,7 @@ export default function ParentTuitionPaymentBox({
       setDiscountInput("");
       setHasEditedAmount(false);
       await loadPaymentHistory();
+      await loadReferralBenefits();
       onSuccess?.();
     } catch {
       setFeedback({ type: "err", text: "خطای ارتباط با سرور." });
@@ -610,6 +724,49 @@ export default function ParentTuitionPaymentBox({
             </button>
           </div>
 
+          {/* باکس مزایای اتوماتیک طرح مشارکت و کیف پول */}
+          {(newMemberDiscountAmount > 0 || referralBenefits.walletCredit > 0) && (
+            <div className="rounded-2xl bg-gradient-to-l from-emerald-50 to-amber-50 border border-emerald-200 p-3.5 space-y-2 text-xs">
+              {newMemberDiscountAmount > 0 && referralBenefits.newMemberDiscount && (
+                <div className="flex items-center justify-between gap-2 text-emerald-900">
+                  <span className="flex items-center gap-1.5 font-black">
+                    <Gift className="h-4 w-4 text-emerald-700 shrink-0" />
+                    تخفیف عضو جدید (کد معرف {referralBenefits.newMemberDiscount.code}):
+                  </span>
+                  <span className="font-black">
+                    − {newMemberDiscountAmount.toLocaleString("fa-IR")} تومان
+                  </span>
+                </div>
+              )}
+
+              {referralBenefits.walletCredit > 0 && (
+                <label className="flex items-center justify-between gap-2 cursor-pointer text-slate-900 pt-1 border-t border-emerald-200/60">
+                  <span className="flex items-center gap-2 font-black">
+                    <input
+                      type="checkbox"
+                      checked={useWalletCredit}
+                      onChange={(e) => {
+                        setUseWalletCredit(e.target.checked);
+                        setHasEditedAmount(false);
+                      }}
+                      className="h-4 w-4 accent-emerald-700"
+                    />
+                    <Sparkles className="h-4 w-4 text-amber-600 shrink-0" />
+                    <span>
+                      کسر خودکار از موجودی کیف پول معرفی دوستان (موجودی:{" "}
+                      {referralBenefits.walletCredit.toLocaleString("fa-IR")} تومان)
+                    </span>
+                  </span>
+                  <span className="font-black text-emerald-800 shrink-0">
+                    {useWalletCredit
+                      ? `− ${appliedWalletAmount.toLocaleString("fa-IR")} تومان`
+                      : "غیرفعال"}
+                  </span>
+                </label>
+              )}
+            </div>
+          )}
+
           {/* وضعیت اقساط ثبت‌شده */}
           {recentPayments.length > 0 && (
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs">
@@ -687,7 +844,7 @@ export default function ParentTuitionPaymentBox({
             )}
           </div>
 
-          {/* ۳. پرداخت دو مرحله‌ای فقط وقتی مدیر مجوز داده باشد (در غیر این صورت اصلاً در DOM نیست) */}
+          {/* ۳. پرداخت دو مرحله‌ای فقط وقتی مدیر مجوز داده باشد */}
           {installmentAllowed && (
             <div className="rounded-2xl bg-amber-50/60 border border-amber-200/80 p-3 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -823,12 +980,6 @@ export default function ParentTuitionPaymentBox({
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
                   مبلغ واریزی (تومان) *
-                  {adminDiscountPercent > 0 && (
-                    <span className="mr-1.5 text-[10px] font-black text-emerald-700">
-                      (با احتساب {adminDiscountPercent.toLocaleString("fa-IR")}{" "}
-                      درصد تخفیف مدیریت)
-                    </span>
-                  )}
                 </label>
                 <input
                   type="text"
