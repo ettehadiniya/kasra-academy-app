@@ -132,7 +132,7 @@ export default function CoachHomeDrillQuickBar({
   actorProfileId,
 }: Props) {
   const [termId, setTermId] = useState<string>(WINTER_1405_TERM_ID);
-  const [weeklyXpCap, setWeeklyXpCap] = useState<number>(200);
+  const [weeklyXpCap, setWeeklyXpCap] = useState<number>(150);
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [activeClassCode, setActiveClassCode] = useState<string>(
     selectedClassCode || ""
