@@ -37,6 +37,75 @@ async function isAdminProfile(
   return role === "admin" || role === "manager";
 }
 
+// تبدیل خودکار امتیاز XP ورزشکار به اعتبار کیف پول بدون کاهش رتبه در تالار ستارگان
+async function syncAthleteXpRewards(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any,
+  athleteId: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  settings: any
+): Promise<{
+  totalXp: number;
+  convertedXp: number;
+  currentProgressXp: number;
+  threshold: number;
+  rewardAmount: number;
+  enabled: boolean;
+}> {
+  const enabled = Boolean(settings?.xp_reward_enabled);
+  const threshold = Math.max(1, Number(settings?.xp_threshold || 500));
+  const rewardAmount = Math.max(0, Number(settings?.xp_reward_amount || 0));
+
+  const [xpRes, existingRes] = await Promise.all([
+    supabase
+      .from("top_xp_athletes_view")
+      .select("total_xp")
+      .eq("athlete_id", athleteId)
+      .maybeSingle(),
+    supabase
+      .from("xp_wallet_rewards")
+      .select("id, xp_spent, status")
+      .eq("athlete_id", athleteId)
+      .neq("status", "void"),
+  ]);
+
+  const totalXp = Math.max(0, Number(xpRes.data?.total_xp || 0));
+  let convertedXp = 0;
+  for (const row of existingRes.data || []) {
+    convertedXp += Number(row.xp_spent || 0);
+  }
+
+  let availableXp = Math.max(0, totalXp - convertedXp);
+
+  if (enabled && rewardAmount > 0 && availableXp >= threshold) {
+    const chunks = Math.floor(availableXp / threshold);
+    const xpToConvert = chunks * threshold;
+    const moneyToCredit = chunks * rewardAmount;
+
+    if (xpToConvert > 0 && moneyToCredit > 0) {
+      const { error } = await supabase.from("xp_wallet_rewards").insert({
+        athlete_id: athleteId,
+        xp_spent: xpToConvert,
+        reward_amount: moneyToCredit,
+        status: "earned",
+      });
+      if (!error) {
+        convertedXp += xpToConvert;
+        availableXp = Math.max(0, totalXp - convertedXp);
+      }
+    }
+  }
+
+  return {
+    totalXp,
+    convertedXp,
+    currentProgressXp: availableXp % threshold,
+    threshold,
+    rewardAmount,
+    enabled,
+  };
+}
+
 export async function GET(req: NextRequest) {
   try {
     const supabase = getAdminSupabase();
@@ -81,7 +150,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // ۲. استعلام مزایای شهریه (تخفیف عضو جدید + اعتبار کیف پول معرف برای کسر از شهریه)
+    // ۲. استعلام مزایای شهریه (تخفیف عضو جدید + اعتبار کیف پول معرفی + پاداش XP)
     if (action === "tuition_benefits") {
       const athleteId = (searchParams.get("athleteId") || "").trim();
       if (!athleteId) {
@@ -114,9 +183,13 @@ export async function GET(req: NextRequest) {
       const settings = settingsRes.data;
       const isEnabled = Boolean(settings?.is_enabled);
 
-      // اعتبار کیف پول ورزشکار (بابت معرفی دوستان)
+      // همگام‌سازی خودکار پاداش‌های XP
+      await syncAthleteXpRewards(supabase, athleteId, settings);
+
       let walletCredit = 0;
-      let earnedCommissionIds: string[] = [];
+      const earnedCommissionIds: string[] = [];
+      const earnedXpRewardIds: string[] = [];
+
       if (isEnabled && partnerRes.data?.id) {
         const { data: comms } = await supabase
           .from("referral_commissions")
@@ -125,15 +198,23 @@ export async function GET(req: NextRequest) {
           .eq("settlement_type", "tuition_credit")
           .eq("status", "earned");
 
-        if (Array.isArray(comms)) {
-          for (const c of comms) {
-            walletCredit += Number(c.commission_amount || 0);
-            earnedCommissionIds.push(String(c.id));
-          }
+        for (const c of comms || []) {
+          walletCredit += Number(c.commission_amount || 0);
+          earnedCommissionIds.push(String(c.id));
         }
       }
 
-      // تخفیف عضو جدید (فقط اولین ثبت‌نام)
+      const { data: xpRewards } = await supabase
+        .from("xp_wallet_rewards")
+        .select("id, reward_amount")
+        .eq("athlete_id", athleteId)
+        .eq("status", "earned");
+
+      for (const xr of xpRewards || []) {
+        walletCredit += Number(xr.reward_amount || 0);
+        earnedXpRewardIds.push(String(xr.id));
+      }
+
       let newMemberDiscount: {
         code: string;
         type: "percent" | "fixed";
@@ -169,9 +250,10 @@ export async function GET(req: NextRequest) {
       }
 
       return NextResponse.json({
-        enabled: isEnabled,
+        enabled: isEnabled || Boolean(settings?.xp_reward_enabled),
         walletCredit,
         earnedCommissionIds,
+        earnedXpRewardIds,
         maxCreditPercentPerTerm: Number(
           settings?.max_credit_percent_per_term ?? 100
         ),
@@ -361,7 +443,12 @@ export async function GET(req: NextRequest) {
     const partnerType: "coach" | "athlete" =
       roleLower === "coach" || roleLower === "instructor" ? "coach" : "athlete";
 
-    // یافتن یا ساخت خودکار کد معرف برای این کاربر
+    // همگام‌سازی پاداش XP برای ورزشکاران
+    const xpStatus =
+      partnerType === "athlete"
+        ? await syncAthleteXpRewards(supabase, profile.id, settings)
+        : null;
+
     let { data: partner } = await supabase
       .from("referral_partners")
       .select("*")
@@ -389,7 +476,6 @@ export async function GET(req: NextRequest) {
         .single();
 
       if (insErr) {
-        // اگر کد تکراری بود، با کد تصادفی جدید بساز
         const retry = await supabase
           .from("referral_partners")
           .insert({
@@ -408,16 +494,28 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const { data: comms } = partner
-      ? await supabase
-          .from("referral_commissions")
-          .select("*")
-          .eq("partner_id", partner.id)
-          .order("created_at", { ascending: false })
-      : { data: [] };
+    const [commsRes, xpRewardsRes] = await Promise.all([
+      partner
+        ? supabase
+            .from("referral_commissions")
+            .select("*")
+            .eq("partner_id", partner.id)
+            .order("created_at", { ascending: false })
+        : Promise.resolve({ data: [] }),
+      partnerType === "athlete"
+        ? supabase
+            .from("xp_wallet_rewards")
+            .select("*")
+            .eq("athlete_id", profile.id)
+            .order("created_at", { ascending: false })
+        : Promise.resolve({ data: [] }),
+    ]);
+
+    const comms = commsRes.data || [];
+    const xpRewards = xpRewardsRes.data || [];
 
     const referredIds = Array.from(
-      new Set((comms || []).map((c) => c.referred_profile_id).filter(Boolean))
+      new Set(comms.map((c) => c.referred_profile_id).filter(Boolean))
     );
     const nameMap = new Map<string, string>();
     if (referredIds.length > 0) {
@@ -432,12 +530,14 @@ export async function GET(req: NextRequest) {
 
     let availableBalance = 0;
     let settledTotal = 0;
-    const transactions = (comms || []).map((c) => {
+
+    const referralTxs = comms.map((c) => {
       const amt = Number(c.commission_amount || 0);
       if (c.status === "earned") availableBalance += amt;
       if (c.status === "applied" || c.status === "paid") settledTotal += amt;
       return {
         id: c.id,
+        source: "referral" as const,
         referred_name: nameMap.get(c.referred_profile_id) || "عضو جدید",
         base_tuition_amount: Number(c.base_tuition_amount || 0),
         reward_type: c.reward_type,
@@ -450,14 +550,38 @@ export async function GET(req: NextRequest) {
       };
     });
 
+    const xpTxs = xpRewards.map((x) => {
+      const amt = Number(x.reward_amount || 0);
+      if (x.status === "earned") availableBalance += amt;
+      if (x.status === "applied") settledTotal += amt;
+      return {
+        id: x.id,
+        source: "xp" as const,
+        referred_name: `پاداش تبدیل ${Number(x.xp_spent || 0).toLocaleString("fa-IR")} امتیاز XP`,
+        base_tuition_amount: 0,
+        reward_type: "fixed",
+        reward_value: amt,
+        commission_amount: amt,
+        settlement_type: "tuition_credit",
+        status: x.status,
+        created_at: x.created_at,
+        settled_at: x.settled_at,
+      };
+    });
+
+    const transactions = [...referralTxs, ...xpTxs].sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
+    );
+
     return NextResponse.json({
       settings,
       partner,
+      xpStatus,
       summary: {
         availableBalance,
         settledTotal,
         totalEarned: availableBalance + settledTotal,
-        totalReferrals: transactions.filter((t) => t.status !== "void").length,
+        totalReferrals: referralTxs.filter((t) => t.status !== "void").length,
       },
       transactions,
     });
@@ -475,35 +599,52 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const action = String(body?.action || "");
 
-    // اعمال کسر اعتبار کیف پول پس از ثبت رسید شهریه توسط ورزشکار/والدین
+    // اعمال کسر اعتبار کیف پول (معرفی + پاداش XP) پس از ثبت رسید شهریه
     if (action === "apply_wallet_credit") {
       const commissionIds = Array.isArray(body.commissionIds)
         ? body.commissionIds.map(String)
         : [];
+      const xpRewardIds = Array.isArray(body.xpRewardIds)
+        ? body.xpRewardIds.map(String)
+        : [];
       const paymentId = body.paymentId ? String(body.paymentId) : null;
 
-      if (commissionIds.length === 0) {
-        return NextResponse.json({ ok: true });
+      if (commissionIds.length > 0) {
+        const { error } = await supabase
+          .from("referral_commissions")
+          .update({
+            status: "applied",
+            applied_payment_id: paymentId,
+            settled_at: new Date().toISOString(),
+            settlement_note: "کسر خودکار از شهریه ترم جدید",
+          })
+          .in("id", commissionIds)
+          .eq("status", "earned");
+
+        if (error) {
+          return NextResponse.json({ error: error.message }, { status: 400 });
+        }
       }
 
-      const { error } = await supabase
-        .from("referral_commissions")
-        .update({
-          status: "applied",
-          applied_payment_id: paymentId,
-          settled_at: new Date().toISOString(),
-          settlement_note: "کسر خودکار از شهریه ترم جدید",
-        })
-        .in("id", commissionIds)
-        .eq("status", "earned");
+      if (xpRewardIds.length > 0) {
+        const { error } = await supabase
+          .from("xp_wallet_rewards")
+          .update({
+            status: "applied",
+            applied_payment_id: paymentId,
+            settled_at: new Date().toISOString(),
+          })
+          .in("id", xpRewardIds)
+          .eq("status", "earned");
 
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 400 });
+        if (error) {
+          return NextResponse.json({ error: error.message }, { status: 400 });
+        }
       }
+
       return NextResponse.json({ ok: true });
     }
 
-    // بقیه عملیات فقط مخصوص مدیر/ادمین است
     const actorProfileId = String(body?.actorProfileId || "");
     if (!(await isAdminProfile(supabase, actorProfileId))) {
       return NextResponse.json({ error: "دسترسی غیرمجاز" }, { status: 403 });
@@ -536,6 +677,9 @@ export async function POST(req: NextRequest) {
           100,
           Math.max(10, Number(body.max_credit_percent_per_term) || 100)
         ),
+        xp_reward_enabled: Boolean(body.xp_reward_enabled),
+        xp_threshold: Math.max(10, Number(body.xp_threshold) || 500),
+        xp_reward_amount: Math.max(0, Number(body.xp_reward_amount) || 0),
         updated_at: new Date().toISOString(),
       };
 
