@@ -11,10 +11,12 @@ import {
   Sparkles,
   ChevronDown,
   Loader2,
+  Trophy,
 } from "lucide-react";
 
 interface WalletTransaction {
   id: string;
+  source?: "referral" | "xp";
   referred_name: string;
   base_tuition_amount: number;
   reward_type: string;
@@ -23,6 +25,15 @@ interface WalletTransaction {
   settlement_type: string;
   status: "earned" | "applied" | "paid" | "void";
   created_at: string;
+}
+
+interface XpStatusInfo {
+  totalXp: number;
+  convertedXp: number;
+  currentProgressXp: number;
+  threshold: number;
+  rewardAmount: number;
+  enabled: boolean;
 }
 
 interface WalletResponse {
@@ -35,6 +46,7 @@ interface WalletResponse {
     new_member_discount_enabled: boolean;
     new_member_discount_type: "percent" | "fixed";
     new_member_discount_value: number;
+    xp_reward_enabled?: boolean;
   } | null;
   partner: {
     referral_code: string;
@@ -42,6 +54,7 @@ interface WalletResponse {
     full_name: string;
     is_active: boolean;
   } | null;
+  xpStatus?: XpStatusInfo | null;
   summary: {
     availableBalance: number;
     settledTotal: number;
@@ -58,12 +71,15 @@ function formatToman(n: number): string {
 export default function ReferralWalletCard({
   profileId,
   viewerLabel,
+  defaultCollapsed = false,
 }: {
   profileId: string;
   viewerLabel?: string;
+  defaultCollapsed?: boolean;
 }) {
   const [data, setData] = useState<WalletResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isOpen, setIsOpen] = useState(!defaultCollapsed);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -94,6 +110,7 @@ export default function ReferralWalletCard({
   }, [profileId]);
 
   if (loading) {
+    if (defaultCollapsed) return null;
     return (
       <div className="rounded-3xl bg-slate-900 p-5 text-white/70 flex items-center justify-center gap-2 text-xs">
         <Loader2 className="h-4 w-4 animate-spin text-amber-300" />
@@ -102,7 +119,10 @@ export default function ReferralWalletCard({
     );
   }
 
-  if (!data?.settings?.is_enabled || !data.partner) {
+  const anyEnabled =
+    Boolean(data?.settings?.is_enabled) || Boolean(data?.xpStatus?.enabled);
+
+  if (!anyEnabled || !data?.partner) {
     return null;
   }
 
@@ -114,18 +134,18 @@ export default function ReferralWalletCard({
       : `https://kasrasport.ir/?ref=${encodeURIComponent(code)}`;
 
   const rewardType = isCoach
-    ? data.settings.coach_reward_type
-    : data.settings.athlete_reward_type;
+    ? data.settings?.coach_reward_type
+    : data.settings?.athlete_reward_type;
   const rewardValue = isCoach
-    ? Number(data.settings.coach_reward_value || 0)
-    : Number(data.settings.athlete_reward_value || 0);
+    ? Number(data.settings?.coach_reward_value || 0)
+    : Number(data.settings?.athlete_reward_value || 0);
 
   const rewardBadgeText =
     rewardType === "fixed"
       ? `${formatToman(rewardValue)} پاداش هر معرفی`
       : `${rewardValue.toLocaleString("fa-IR")}٪ پورسانت از اولین شهریه`;
 
-  const newMemberText = data.settings.new_member_discount_enabled
+  const newMemberText = data.settings?.new_member_discount_enabled
     ? data.settings.new_member_discount_type === "fixed"
       ? `${formatToman(Number(data.settings.new_member_discount_value || 0))} تخفیف برای عضو جدید`
       : `${Number(
@@ -150,12 +170,48 @@ export default function ReferralWalletCard({
     } catch {}
   }
 
+  // حالت جمع‌شونده (مخصوص پنل ورزشکار در انتهای صفحه تا مسائل مالی پررنگ نباشد)
+  if (defaultCollapsed && !isOpen) {
+    return (
+      <section
+        dir="rtl"
+        className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden"
+      >
+        <button
+          type="button"
+          onClick={() => setIsOpen(true)}
+          aria-expanded={false}
+          className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="h-9 w-9 rounded-xl bg-amber-500/15 text-amber-800 flex items-center justify-center shrink-0">
+              <Wallet className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-extrabold text-slate-900 truncate">
+                {viewerLabel || "کیف پول پاداش XP و معرفی دوستان"}
+              </h2>
+              <p className="text-[11px] text-slate-500 truncate">
+                برای مشاهده کد معرف و پاداش‌های امتیازی، باز کنید
+              </p>
+            </div>
+          </div>
+          <ChevronDown className="h-4 w-4 text-slate-500 shrink-0" />
+        </button>
+      </section>
+    );
+  }
+
+  const xpInfo = !isCoach && data.xpStatus?.enabled ? data.xpStatus : null;
+  const xpPct = xpInfo
+    ? Math.min(100, Math.round((xpInfo.currentProgressXp / xpInfo.threshold) * 100))
+    : 0;
+
   return (
     <section
       dir="rtl"
       className="rounded-3xl overflow-hidden shadow-lg border border-amber-400/25 bg-gradient-to-br from-[#141923] via-[#1f1621] to-[#6b1420] text-white"
     >
-      {/* کارت اصلی کیف پول */}
       <div className="p-5 sm:p-6 space-y-5 relative">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -168,7 +224,7 @@ export default function ReferralWalletCard({
                   {viewerLabel ||
                     (isCoach
                       ? "کیف پول پورسانت جذب مربی"
-                      : "کیف پول و باشگاه معرفی دوستان")}
+                      : "کیف پول پاداش XP و معرفی دوستان")}
                 </h3>
                 <span className="rounded-full bg-amber-400/20 border border-amber-300/40 px-2 py-0.5 text-[10px] font-black text-amber-200">
                   فعال
@@ -177,21 +233,32 @@ export default function ReferralWalletCard({
               <p className="text-[11px] text-slate-300 mt-0.5">
                 {isCoach
                   ? "پورسانت جذب اعضای جدید به‌صورت خودکار به حق‌الزحمه شما اضافه می‌شود"
-                  : "اعتبار کیف پول شما به‌صورت خودکار از شهریه ترم بعدی کسر می‌شود"}
+                  : "اعتبار کیف پول به‌صورت خودکار از شهریه ترم بعدی کسر می‌شود"}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/10 border border-white/15 px-2.5 py-1 text-[10px] font-bold text-amber-200">
-              <Sparkles className="h-3 w-3" />
-              {rewardBadgeText}
-            </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {data.settings?.is_enabled && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/10 border border-white/15 px-2.5 py-1 text-[10px] font-bold text-amber-200">
+                <Sparkles className="h-3 w-3" />
+                {rewardBadgeText}
+              </span>
+            )}
             {newMemberText && (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 border border-emerald-300/30 px-2.5 py-1 text-[10px] font-bold text-emerald-200">
                 <Gift className="h-3 w-3" />
                 {newMemberText}
               </span>
+            )}
+            {defaultCollapsed && (
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                className="rounded-xl bg-white/15 hover:bg-white/25 px-2.5 py-1 text-[11px] font-bold text-white"
+              >
+                بستن
+              </button>
             )}
           </div>
         </div>
@@ -208,7 +275,7 @@ export default function ReferralWalletCard({
               {formatToman(data.summary.availableBalance)}
             </div>
             <div className="text-[10px] text-slate-300 mt-1">
-              کل درآمد ثبت‌شده تا امروز: {formatToman(data.summary.totalEarned)}
+              کل اعتبار کسب‌شده تا امروز: {formatToman(data.summary.totalEarned)}
             </div>
           </div>
 
@@ -227,58 +294,89 @@ export default function ReferralWalletCard({
           </div>
         </div>
 
-        {/* باکس کد معرف و اشتراک‌گذاری */}
-        <div className="rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
+        {/* نوار پیشرفت تبدیل XP به تخفیف پولی */}
+        {xpInfo && (
+          <div className="rounded-2xl bg-indigo-950/50 border border-indigo-400/25 p-3.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="flex items-center gap-1.5 font-black text-indigo-200">
+                <Trophy className="h-4 w-4 text-amber-300 shrink-0" />
+                <span>
+                  پاداش امتیاز XP ({formatToman(xpInfo.rewardAmount)} به ازای هر{" "}
+                  {xpInfo.threshold.toLocaleString("fa-IR")} XP)
+                </span>
+              </span>
+              <span className="text-[11px] font-bold text-amber-300">
+                {xpInfo.currentProgressXp.toLocaleString("fa-IR")} /{" "}
+                {xpInfo.threshold.toLocaleString("fa-IR")} XP
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-black/40 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-l from-amber-300 to-emerald-400 transition-all duration-500"
+                style={{ width: `${xpPct}%` }}
+              />
+            </div>
             <div className="text-[10px] text-slate-300">
-              کد معرف اختصاصی شما:
-            </div>
-            <div
-              dir="ltr"
-              className="text-lg font-black tracking-widest text-amber-300 font-mono"
-            >
-              {code}
+              {(xpInfo.threshold - xpInfo.currentProgressXp).toLocaleString("fa-IR")}{" "}
+              امتیاز XP دیگر تا دریافت خودکار پاداش بعدی (بدون کاهش رتبه در تالار ستارگان)
             </div>
           </div>
+        )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleCopy(code, "code")}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-3 py-2 text-xs font-black transition"
-            >
-              {copiedCode ? (
-                <Check className="h-3.5 w-3.5" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-              <span>{copiedCode ? "کپی شد" : "کپی کد"}</span>
-            </button>
+        {/* باکس کد معرف و اشتراک‌گذاری */}
+        {data.settings?.is_enabled && (
+          <div className="rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="text-[10px] text-slate-300">
+                کد معرف اختصاصی شما:
+              </div>
+              <div
+                dir="ltr"
+                className="text-lg font-black tracking-widest text-amber-300 font-mono"
+              >
+                {code}
+              </div>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => void handleCopy(inviteUrl, "link")}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white px-3 py-2 text-xs font-bold transition"
-            >
-              {copiedLink ? (
-                <Check className="h-3.5 w-3.5 text-emerald-300" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-              <span>{copiedLink ? "لینک کپی شد" : "کپی لینک دعوت"}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopy(code, "code")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-3 py-2 text-xs font-black transition"
+              >
+                {copiedCode ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                <span>{copiedCode ? "کپی شد" : "کپی کد"}</span>
+              </button>
 
-            <a
-              href={`https://wa.me/?text=${encodeURIComponent(waShareText)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 text-xs font-bold transition"
-            >
-              <Share2 className="h-3.5 w-3.5" />
-              <span>ارسال در واتساپ</span>
-            </a>
+              <button
+                type="button"
+                onClick={() => void handleCopy(inviteUrl, "link")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white px-3 py-2 text-xs font-bold transition"
+              >
+                {copiedLink ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-300" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                <span>{copiedLink ? "لینک کپی شد" : "کپی لینک دعوت"}</span>
+              </button>
+
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(waShareText)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 text-xs font-bold transition"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                <span>ارسال در واتساپ</span>
+              </a>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* دکمه نمایش تاریخچه تراکنش‌ها */}
         {data.transactions.length > 0 && (
@@ -289,8 +387,8 @@ export default function ReferralWalletCard({
               className="w-full flex items-center justify-between rounded-xl bg-black/25 hover:bg-black/35 px-3.5 py-2.5 text-xs font-bold text-slate-200 transition"
             >
               <span>
-                گردش حساب کیف پول ({data.transactions.length.toLocaleString("fa-IR")}{" "}
-                تراکنش)
+                گردش حساب کیف پول (
+                {data.transactions.length.toLocaleString("fa-IR")} تراکنش)
               </span>
               <ChevronDown
                 className={`h-4 w-4 transition-transform ${
@@ -308,13 +406,18 @@ export default function ReferralWalletCard({
                   >
                     <div className="min-w-0">
                       <div className="font-black text-white truncate">
-                        معرفی {t.referred_name}
+                        {t.source === "xp"
+                          ? t.referred_name
+                          : `معرفی ${t.referred_name}`}
                       </div>
                       <div className="text-[10px] text-slate-300 mt-0.5">
-                        اولین شهریه: {formatToman(t.base_tuition_amount)} •{" "}
-                        {t.reward_type === "fixed"
-                          ? "پاداش ثابت"
-                          : `${t.reward_value.toLocaleString("fa-IR")}٪`}
+                        {t.source === "xp"
+                          ? "تبدیل خودکار امتیاز XP به اعتبار شهریه"
+                          : `اولین شهریه: ${formatToman(t.base_tuition_amount)} • ${
+                              t.reward_type === "fixed"
+                                ? "پاداش ثابت"
+                                : `${t.reward_value.toLocaleString("fa-IR")}٪`
+                            }`}
                       </div>
                     </div>
 
