@@ -614,7 +614,7 @@ export async function GET(req: NextRequest) {
       !xpSettingsRes.error &&
       typeof xpSettingsRes.data?.weekly_xp_cap === "number"
         ? Math.max(0, Number(xpSettingsRes.data.weekly_xp_cap))
-        : 200;
+        : 150;
 
     return NextResponse.json(
       {
