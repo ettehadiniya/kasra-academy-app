@@ -40,10 +40,11 @@ export async function POST(req: NextRequest) {
         ? "installment_2"
         : "full";
     const rawStage = String(formData.get("installmentStage") || "full").trim();
-    const discountCode = String(formData.get("discountCode") || "").trim() || null;
-    const discountAmount = Math.max(
+    const requestedDiscountCode =
+      String(formData.get("discountCode") || "").trim() || null;
+    const requestedDiscountAmount = Math.max(
       0,
-      Number(formData.get("discountAmount") || 0)
+      Math.round(Number(formData.get("discountAmount") || 0))
     );
     const file = formData.get("file");
 
@@ -107,6 +108,66 @@ export async function POST(req: NextRequest) {
           : "installment_1";
     }
 
+    // کنترل سمت سرور برای سقف کل تخفیف ترم (جلوگیری از تخفیف بیش از حد)
+    let safeDiscountAmount = 0;
+    if (requestedDiscountAmount > 0) {
+      const [enrRes, refSettingsRes] = await Promise.all([
+        supabaseAdmin
+          .from("enrollments")
+          .select(
+            "tuition_amount, discount_amount, paid_amount, admin_discount_percent"
+          )
+          .eq("athlete_id", athleteId)
+          .eq("enrollment_status", "active")
+          .order("enrolled_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabaseAdmin
+          .from("referral_settings")
+          .select("max_credit_percent_per_term")
+          .eq("id", 1)
+          .maybeSingle(),
+      ]);
+
+      const tuition = Math.max(0, Number(enrRes.data?.tuition_amount || 0));
+      const existingDisc = Math.max(
+        0,
+        Number(enrRes.data?.discount_amount || 0)
+      );
+      const paid = Math.max(0, Number(enrRes.data?.paid_amount || 0));
+      const remainingTuition = Math.max(0, tuition - existingDisc - paid);
+
+      const adminPct = Math.min(
+        100,
+        Math.max(0, Number(enrRes.data?.admin_discount_percent || 0))
+      );
+      const maxCapPct = Math.min(
+        100,
+        Math.max(
+          0,
+          Number(refSettingsRes.data?.max_credit_percent_per_term ?? 100)
+        )
+      );
+
+      const effectiveCapPct =
+        adminPct > 0 ? Math.max(0, maxCapPct - adminPct) : maxCapPct;
+      const maxTotalDiscountCap = Math.round(
+        (remainingTuition * effectiveCapPct) / 100
+      );
+
+      safeDiscountAmount =
+        remainingTuition > 0
+          ? Math.min(
+              remainingTuition,
+              maxTotalDiscountCap,
+              requestedDiscountAmount
+            )
+          : 0;
+    }
+
+    const safeDiscountCode =
+      safeDiscountAmount > 0 ? requestedDiscountCode : null;
+
     // جلوگیری از ثبت تکراری رسید با مبلغ، تاریخ و کد پیگیری یکسان
     if (trackingCode) {
       const { data: dup } = await supabaseAdmin
@@ -160,11 +221,11 @@ export async function POST(req: NextRequest) {
         receipt_date_jalali: receiptDateJalali,
         receipt_path: objectPath,
         installment_stage: installmentStage,
-        discount_code: discountCode,
-        discount_amount: discountAmount,
+        discount_code: safeDiscountCode,
+        discount_amount: safeDiscountAmount,
         status: "pending",
       })
-      .select("id, status")
+      .select("id, status, discount_amount")
       .single();
 
     if (insertErr) {
