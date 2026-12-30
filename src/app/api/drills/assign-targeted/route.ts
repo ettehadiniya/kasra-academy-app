@@ -197,6 +197,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // بررسی فعال بودن تمرین قبل از تخصیص گروهی
+    const { data: drillRow, error: drillErr } = await supabaseAdmin
+      .from("home_drills")
+      .select("id, is_active, deleted_at")
+      .eq("id", drillId)
+      .maybeSingle();
+
+    if (drillErr) {
+      return NextResponse.json({ error: drillErr.message }, { status: 500 });
+    }
+
+    if (!drillRow || !drillRow.is_active || drillRow.deleted_at) {
+      return NextResponse.json(
+        { error: "این تمرین دیگر فعال نیست یا حذف شده است." },
+        { status: 404 }
+      );
+    }
+
     let assignedClassesCount = 0;
     let assignedAthletesCount = 0;
 
