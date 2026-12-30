@@ -58,6 +58,13 @@ interface SessionFeedbackApiResponse {
   evaluations?: SessionEvalRow[];
 }
 
+interface WalletApiResponse {
+  ok?: boolean;
+  xpStatus?: {
+    totalXp?: number | null;
+  } | null;
+}
+
 interface ProfileInfo {
   birth_date: string | null;
   height_cm: number | null;
@@ -251,7 +258,7 @@ export default function AthleteReportCard({
         enrRes,
         attRes,
         evalRes,
-        ledgerRes,
+        walletRes,
         fitRes,
         behRes,
         siteRes,
@@ -288,10 +295,14 @@ export default function AthleteReportCard({
             r.ok ? (r.json() as Promise<SessionFeedbackApiResponse>) : null
           )
           .catch(() => null),
-        supabase
-          .from("xp_ledger")
-          .select("points")
-          .eq("athlete_id", athleteId),
+        fetch(
+          `/api/referrals?action=wallet&profileId=${encodeURIComponent(
+            athleteId
+          )}`,
+          { cache: "no-store" }
+        )
+          .then((r) => (r.ok ? (r.json() as Promise<WalletApiResponse>) : null))
+          .catch(() => null),
         supabase
           .from("athlete_fitness_results")
           .select(
@@ -375,13 +386,24 @@ export default function AthleteReportCard({
         setSessionEvals([]);
       }
 
-      if (!ledgerRes.error && ledgerRes.data) {
-        const ledgerSum = (
-          ledgerRes.data as Array<{ points: number | null }>
-        ).reduce((sum, row) => sum + Number(row.points || 0), 0);
-        setTotalXp(ledgerSum);
+      const walletXpRaw = walletRes?.xpStatus?.totalXp;
+      const walletXp = Number(walletXpRaw);
+      if (walletXpRaw != null && Number.isFinite(walletXp)) {
+        setTotalXp(Math.max(0, walletXp));
       } else {
-        setTotalXp(0);
+        const { data: ledgerData, error: ledgerErr } = await supabase
+          .from("xp_ledger")
+          .select("points")
+          .eq("athlete_id", athleteId);
+        if (reqId !== requestIdRef.current) return;
+        if (!ledgerErr && ledgerData) {
+          const ledgerSum = (
+            ledgerData as Array<{ points: number | null }>
+          ).reduce((sum, row) => sum + Number(row.points || 0), 0);
+          setTotalXp(Math.max(0, ledgerSum));
+        } else {
+          setTotalXp(0);
+        }
       }
 
       if (!fitRes.error && fitRes.data) {
@@ -554,7 +576,6 @@ export default function AthleteReportCard({
 
   return (
     <div className="space-y-4">
-      {/* کارت عضویت رسمی */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-bl from-slate-950 via-rose-950 to-slate-900 p-4 sm:p-5 text-white shadow-lg border border-amber-400/30">
         {cardBgUrl && !cardBgFailed && (
           <>
@@ -648,7 +669,6 @@ export default function AthleteReportCard({
         </div>
       </section>
 
-      {/* سوییچر ۲ تبه برای جلوگیری از شلوغی صفحه */}
       <nav className="grid grid-cols-2 gap-1.5 rounded-2xl bg-white p-1.5 shadow-sm border border-slate-200">
         <button
           type="button"
@@ -677,12 +697,10 @@ export default function AthleteReportCard({
         </button>
       </nav>
 
-      {/* ================= تب ۱: تمرین، حضورغیاب و بازخورد مربی ================= */}
       {activeTab === "training" && (
         <div className="space-y-4">
           {topSlot}
 
-          {/* جدول حضورغیاب تعاملی ۲۴ جلسه همراه با نمره یادگیری مربی */}
           <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -766,7 +784,6 @@ export default function AthleteReportCard({
               })}
             </div>
 
-            {/* کارت جزئیات و بازخورد جلسه انتخاب‌شده */}
             {selectedSessionNum !== null && (
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -920,7 +937,6 @@ export default function AthleteReportCard({
         </div>
       )}
 
-      {/* ================= تب ۲: پرونده، نمودار رشد و مشخصات فردی ================= */}
       {activeTab === "profile" && (
         <div className="space-y-4">
           <AthleteExtrasPanel
@@ -933,7 +949,6 @@ export default function AthleteReportCard({
             hideCard={true}
           />
 
-          {/* فرم مشخصات فردی به صورت بازشونده (بسته در حالت پیش‌فرض) */}
           <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
             <button
               type="button"
