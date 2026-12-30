@@ -53,6 +53,7 @@ interface ReferralBenefitsState {
   enabled: boolean;
   walletCredit: number;
   earnedCommissionIds: string[];
+  earnedXpRewardIds: string[];
   maxCreditPercentPerTerm: number;
   newMemberDiscount: {
     code: string;
@@ -130,12 +131,13 @@ export default function ParentTuitionPaymentBox({
     []
   );
 
-  // مزایای اتوماتیک طرح مشارکت (تخفیف عضو جدید + اعتبار کیف پول)
+  // مزایای اتوماتیک طرح مشارکت و پاداش XP
   const [referralBenefits, setReferralBenefits] =
     useState<ReferralBenefitsState>({
       enabled: false,
       walletCredit: 0,
       earnedCommissionIds: [],
+      earnedXpRewardIds: [],
       maxCreditPercentPerTerm: 100,
       newMemberDiscount: null,
     });
@@ -201,6 +203,9 @@ export default function ParentTuitionPaymentBox({
           walletCredit: Number(data.walletCredit || 0),
           earnedCommissionIds: Array.isArray(data.earnedCommissionIds)
             ? data.earnedCommissionIds
+            : [],
+          earnedXpRewardIds: Array.isArray(data.earnedXpRewardIds)
+            ? data.earnedXpRewardIds
             : [],
           maxCreditPercentPerTerm: Number(data.maxCreditPercentPerTerm || 100),
           newMemberDiscount: data.newMemberDiscount || null,
@@ -279,7 +284,7 @@ export default function ParentTuitionPaymentBox({
 
     const afterDiscounts = Math.max(0, base - nmDisc - manualDisc);
 
-    // ۳. اعتبار کیف پول معرفی دوستان (با رعایت سقف درصدی هر ترم)
+    // ۳. اعتبار کیف پول (معرفی دوستان + پاداش XP) با رعایت سقف درصدی هر ترم
     let walletUse = 0;
     if (
       referralBenefits.enabled &&
@@ -602,7 +607,8 @@ export default function ParentTuitionPaymentBox({
 
       if (
         appliedWalletAmount > 0 &&
-        referralBenefits.earnedCommissionIds.length > 0
+        (referralBenefits.earnedCommissionIds.length > 0 ||
+          referralBenefits.earnedXpRewardIds.length > 0)
       ) {
         await fetch("/api/referrals", {
           method: "POST",
@@ -610,6 +616,7 @@ export default function ParentTuitionPaymentBox({
           body: JSON.stringify({
             action: "apply_wallet_credit",
             commissionIds: referralBenefits.earnedCommissionIds,
+            xpRewardIds: referralBenefits.earnedXpRewardIds,
             paymentId: data?.payment?.id || data?.id || null,
           }),
         });
@@ -724,7 +731,7 @@ export default function ParentTuitionPaymentBox({
             </button>
           </div>
 
-          {/* باکس مزایای اتوماتیک طرح مشارکت و کیف پول */}
+          {/* باکس مزایای اتوماتیک طرح مشارکت و پاداش XP */}
           {(newMemberDiscountAmount > 0 || referralBenefits.walletCredit > 0) && (
             <div className="rounded-2xl bg-gradient-to-l from-emerald-50 to-amber-50 border border-emerald-200 p-3.5 space-y-2 text-xs">
               {newMemberDiscountAmount > 0 && referralBenefits.newMemberDiscount && (
@@ -753,7 +760,7 @@ export default function ParentTuitionPaymentBox({
                     />
                     <Sparkles className="h-4 w-4 text-amber-600 shrink-0" />
                     <span>
-                      کسر خودکار از موجودی کیف پول معرفی دوستان (موجودی:{" "}
+                      کسر خودکار از موجودی کیف پول (معرفی دوستان و پاداش XP — موجودی:{" "}
                       {referralBenefits.walletCredit.toLocaleString("fa-IR")} تومان)
                     </span>
                   </span>
