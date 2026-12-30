@@ -56,9 +56,19 @@ async function syncAthleteXpRewards(
   const threshold = Math.max(1, Number(settings?.xp_threshold || 500));
   const rewardAmount = Math.max(0, Number(settings?.xp_reward_amount || 0));
 
-  const [xpRes, existingRes] = await Promise.all([
+  const [topXpRes, parentViewRes, athProfRes, existingRes] = await Promise.all([
     supabase
       .from("top_xp_athletes_view")
+      .select("total_xp")
+      .eq("athlete_id", athleteId)
+      .maybeSingle(),
+    supabase
+      .from("parent_athlete_dashboard_view")
+      .select("total_xp")
+      .eq("athlete_id", athleteId)
+      .maybeSingle(),
+    supabase
+      .from("athlete_profiles")
       .select("total_xp")
       .eq("athlete_id", athleteId)
       .maybeSingle(),
@@ -69,7 +79,13 @@ async function syncAthleteXpRewards(
       .neq("status", "void"),
   ]);
 
-  const totalXp = Math.max(0, Number(xpRes.data?.total_xp || 0));
+  const totalXp = Math.max(
+    0,
+    Number(topXpRes.data?.total_xp || 0),
+    Number(parentViewRes.data?.total_xp || 0),
+    Number(athProfRes.data?.total_xp || 0)
+  );
+
   let convertedXp = 0;
   for (const row of existingRes.data || []) {
     convertedXp += Number(row.xp_spent || 0);
