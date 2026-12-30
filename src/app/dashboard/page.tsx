@@ -815,12 +815,12 @@ export default function DashboardPage() {
                       />
                     </div>
 
-                    {/* ۲.۵ کیف پول طرح مشارکت و معرفی دوستان */}
+                    {/* ۲.۵ کیف پول طرح مشارکت و پاداش XP */}
                     {!user.is_demo && (
                       <div className="print:hidden">
                         <ReferralWalletCard
                           profileId={child.athlete_id}
-                          viewerLabel={`کیف پول معرفی دوستان — ${child.athlete_name}`}
+                          viewerLabel={`کیف پول پاداش XP و معرفی دوستان — ${child.athlete_name}`}
                         />
                       </div>
                     )}
@@ -877,7 +877,7 @@ export default function DashboardPage() {
                           )}
                         </section>
 
-                        {/* آکاردئون کارت عضویت، جدول ۲۴ جلسه و پرونده رشد فیزیکی (شامل پرونده استاندارد بدون تکرار) */}
+                        {/* آکاردئون کارت عضویت، جدول ۲۴ جلسه و پرونده رشد فیزیکی */}
                         <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden print:hidden">
                           <button
                             type="button"
@@ -992,106 +992,116 @@ export default function DashboardPage() {
                 </p>
               </section>
             ) : (
-              <AthleteReportCard
-                athleteId={user.id}
-                athleteName={user.full_name}
-                classCode={athleteMeta.classCode}
-                levelTitle={athleteMeta.levelTitle}
-                isAthleteView={true}
-                viewerRole="athlete"
-                topSlot={
-                  <div className="space-y-4">
-                    {!user.is_demo && (
-                      <>
-                        <AthleteEngagementHub athleteId={user.id} />
-                        <ReferralWalletCard profileId={user.id} />
-                        <UserSurveyBox actorProfileId={user.id} />
-                      </>
-                    )}
+              <>
+                <AthleteReportCard
+                  athleteId={user.id}
+                  athleteName={user.full_name}
+                  classCode={athleteMeta.classCode}
+                  levelTitle={athleteMeta.levelTitle}
+                  isAthleteView={true}
+                  viewerRole="athlete"
+                  topSlot={
+                    <div className="space-y-4">
+                      {!user.is_demo && (
+                        <>
+                          <AthleteEngagementHub athleteId={user.id} />
+                          <UserSurveyBox actorProfileId={user.id} />
+                        </>
+                      )}
 
-                    <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
-                      <button
-                        type="button"
-                        onClick={() => setShowWeeklyDrills((prev) => !prev)}
-                        aria-expanded={showWeeklyDrills}
-                        className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="h-9 w-9 rounded-xl bg-amber-500/15 text-amber-800 flex items-center justify-center shrink-0">
-                            <Dumbbell className="h-4 w-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <h2 className="text-sm font-extrabold text-slate-900 truncate">
-                                برنامه هفتگی تمرینات در خانه
-                              </h2>
-                              <span className="rounded-full bg-amber-100 text-amber-900 px-2.5 py-0.5 text-[11px] font-black shrink-0">
-                                {weeklyDrillsCount.toLocaleString("fa-IR")}
-                              </span>
+                      <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => setShowWeeklyDrills((prev) => !prev)}
+                          aria-expanded={showWeeklyDrills}
+                          className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="h-9 w-9 rounded-xl bg-amber-500/15 text-amber-800 flex items-center justify-center shrink-0">
+                              <Dumbbell className="h-4 w-4" />
                             </div>
-                            <p className="text-[11px] text-slate-500 truncate">
-                              برای مشاهده یا ارسال تمرین‌ها، باز کنید
-                            </p>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <h2 className="text-sm font-extrabold text-slate-900 truncate">
+                                  برنامه هفتگی تمرینات در خانه
+                                </h2>
+                                <span className="rounded-full bg-amber-100 text-amber-900 px-2.5 py-0.5 text-[11px] font-black shrink-0">
+                                  {weeklyDrillsCount.toLocaleString("fa-IR")}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-500 truncate">
+                                برای مشاهده یا ارسال تمرین‌ها، باز کنید
+                              </p>
+                            </div>
                           </div>
-                        </div>
 
-                        <ChevronDown
-                          className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
-                            showWeeklyDrills ? "rotate-180" : ""
-                          }`}
-                        />
-                      </button>
-
-                      {showWeeklyDrills && (
-                        <div className="border-t border-slate-100 p-3 sm:p-4">
-                          <WeeklyHomeDrillsBox
-                            athleteId={user.id}
-                            actorProfileId={user.id}
-                            canSubmit={true}
+                          <ChevronDown
+                            className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
+                              showWeeklyDrills ? "rotate-180" : ""
+                            }`}
                           />
-                        </div>
-                      )}
-                    </section>
+                        </button>
 
-                    <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
-                      <button
-                        type="button"
-                        onClick={() => setShowCurriculum((prev) => !prev)}
-                        aria-expanded={showCurriculum}
-                        className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="h-9 w-9 rounded-xl bg-rose-950/10 text-rose-900 flex items-center justify-center shrink-0">
-                            <BookOpen className="h-4 w-4" />
+                        {showWeeklyDrills && (
+                          <div className="border-t border-slate-100 p-3 sm:p-4">
+                            <WeeklyHomeDrillsBox
+                              athleteId={user.id}
+                              actorProfileId={user.id}
+                              canSubmit={true}
+                            />
                           </div>
-                          <div className="min-w-0">
-                            <h2 className="text-sm font-extrabold text-slate-900 truncate">
-                              سرفصل‌های آموزشی و آزمون‌های ترم
-                            </h2>
-                            <p className="text-[11px] text-slate-500 truncate">
-                              برای مشاهده سرفصل‌ها و شرکت در آزمون، باز کنید
-                            </p>
+                        )}
+                      </section>
+
+                      <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => setShowCurriculum((prev) => !prev)}
+                          aria-expanded={showCurriculum}
+                          className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="h-9 w-9 rounded-xl bg-rose-950/10 text-rose-900 flex items-center justify-center shrink-0">
+                              <BookOpen className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <h2 className="text-sm font-extrabold text-slate-900 truncate">
+                                سرفصل‌های آموزشی و آزمون‌های ترم
+                              </h2>
+                              <p className="text-[11px] text-slate-500 truncate">
+                                برای مشاهده سرفصل‌ها و شرکت در آزمون، باز کنید
+                              </p>
+                            </div>
                           </div>
-                        </div>
 
-                        <ChevronDown
-                          className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
-                            showCurriculum ? "rotate-180" : ""
-                          }`}
-                        />
-                      </button>
+                          <ChevronDown
+                            className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
+                              showCurriculum ? "rotate-180" : ""
+                            }`}
+                          />
+                        </button>
 
-                      {showCurriculum && (
-                        <div className="border-t border-slate-100 p-3 sm:p-4">
-                          <AthleteCurriculumView athleteId={user.id} />
-                        </div>
-                      )}
-                    </section>
+                        {showCurriculum && (
+                          <div className="border-t border-slate-100 p-3 sm:p-4">
+                            <AthleteCurriculumView athleteId={user.id} />
+                          </div>
+                        )}
+                      </section>
 
-                    <AthleteInsuranceCard athleteId={user.id} />
+                      <AthleteInsuranceCard athleteId={user.id} />
+                    </div>
+                  }
+                />
+
+                {!user.is_demo && (
+                  <div className="print:hidden">
+                    <ReferralWalletCard
+                      profileId={user.id}
+                      defaultCollapsed={true}
+                    />
                   </div>
-                }
-              />
+                )}
+              </>
             )}
           </div>
         )}
