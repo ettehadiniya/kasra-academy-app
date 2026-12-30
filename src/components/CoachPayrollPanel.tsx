@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Calculator, Loader2, Save, Printer } from "lucide-react";
+import { Calculator, Loader2, Save, Printer, CheckCircle2 } from "lucide-react";
 
 const FALLBACK_TERM_ID = "0a446fac-ab7e-47c0-b21e-38a62aab3226";
 const UUID_REGEX =
@@ -29,6 +29,21 @@ interface PayrollRow {
   class_breakdown: ClassBreakdown[];
 }
 
+interface CoachCommissionSummary {
+  earnedTotal: number;
+  paidTotal: number;
+  items: Array<{
+    id: string;
+    referred_name: string;
+    base_tuition_amount: number;
+    reward_type: string;
+    reward_value: number;
+    commission_amount: number;
+    status: string;
+    created_at: string;
+  }>;
+}
+
 interface RateDraft {
   base: string;
   fixed: string;
@@ -39,19 +54,36 @@ function formatToman(n: number): string {
   return `${Math.round(n).toLocaleString("fa-IR")} تومان`;
 }
 
-export default function CoachPayrollPanel() {
+export default function CoachPayrollPanel({
+  actorProfileId: propActorId,
+  role: propRole,
+}: {
+  actorProfileId?: string;
+  role?: string;
+} = {}) {
   const [termId, setTermId] = useState<string>(FALLBACK_TERM_ID);
   const [assistantRatio, setAssistantRatio] = useState<number>(1);
   const [rows, setRows] = useState<PayrollRow[]>([]);
+  const [commissionsByCoach, setCommissionsByCoach] = useState<
+    Record<string, CoachCommissionSummary>
+  >({});
   const [drafts, setDrafts] = useState<Record<string, RateDraft>>({});
   const [loading, setLoading] = useState<boolean>(true);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [settlingCoachId, setSettlingCoachId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     text: string;
     type: "ok" | "err";
   } | null>(null);
 
   const { actorProfileId, isAdmin } = useMemo(() => {
+    if (propActorId && UUID_REGEX.test(propActorId)) {
+      const r = String(propRole || "").toLowerCase();
+      return {
+        actorProfileId: propActorId,
+        isAdmin: r === "admin" || r === "manager",
+      };
+    }
     if (typeof window === "undefined") {
       return { actorProfileId: "", isAdmin: false };
     }
@@ -70,7 +102,7 @@ export default function CoachPayrollPanel() {
     } catch {
       return { actorProfileId: "", isAdmin: false };
     }
-  }, []);
+  }, [propActorId, propRole]);
 
   const loadPayroll = useCallback(async () => {
     if (!actorProfileId) {
@@ -90,12 +122,19 @@ export default function CoachPayrollPanel() {
         term_id: termId,
         assistantRatio: String(assistantRatio),
       });
-      const res = await fetch(`/api/coach-payroll?${qs.toString()}`, {
-        cache: "no-store",
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
+      const [payRes, commRes] = await Promise.all([
+        fetch(`/api/coach-payroll?${qs.toString()}`, { cache: "no-store" }),
+        fetch("/api/referrals?action=coach_commissions", { cache: "no-store" }),
+      ]);
+
+      const data = await payRes.json().catch(() => ({}));
+      if (!payRes.ok) {
         throw new Error(data?.error || "خطا در دریافت گزارش حق‌الزحمه");
+      }
+
+      if (commRes.ok) {
+        const commJson = await commRes.json().catch(() => ({}));
+        setCommissionsByCoach(commJson?.byCoach || {});
       }
 
       if (data.term_id) setTermId(String(data.term_id));
@@ -158,6 +197,36 @@ export default function CoachPayrollPanel() {
     }
   }
 
+  async function settleCoachCommissions(coachId: string) {
+    if (!actorProfileId || !isAdmin) return;
+    setSettlingCoachId(coachId);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/referrals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "settle_coach_all",
+          actorProfileId,
+          coachId,
+        }),
+      });
+      if (!res.ok) throw new Error("خطا در تسویه پورسانت مربی");
+      setFeedback({
+        text: "پورسانت جذب مربی با موفقیت به عنوان تسویه‌شده ثبت شد.",
+        type: "ok",
+      });
+      await loadPayroll();
+    } catch (err: unknown) {
+      setFeedback({
+        text: err instanceof Error ? err.message : "خطا در تسویه پورسانت.",
+        type: "err",
+      });
+    } finally {
+      setSettlingCoachId(null);
+    }
+  }
+
   const computedRows = useMemo(() => {
     return rows.map((r) => {
       const d = drafts[r.coach_id];
@@ -169,10 +238,17 @@ export default function CoachPayrollPanel() {
         : r.monthly_fixed_allowance;
       const bonus = d ? Number(d.bonus) || 0 : 0;
 
+      const comm = commissionsByCoach[r.coach_id] || {
+        earnedTotal: 0,
+        paidTotal: 0,
+        items: [],
+      };
+
       const primaryPay = r.primary_sessions * baseRate;
       const assistantRate = Math.round(baseRate * assistantRatio);
       const assistantPay = r.assistant_sessions * assistantRate;
-      const netTotal = primaryPay + assistantPay + fixed + bonus;
+      const netTotal =
+        primaryPay + assistantPay + fixed + bonus + comm.earnedTotal;
 
       return {
         ...r,
@@ -182,10 +258,11 @@ export default function CoachPayrollPanel() {
         liveBonus: bonus,
         livePrimaryPay: primaryPay,
         liveAssistantPay: assistantPay,
+        referralCommission: comm,
         liveNetTotal: netTotal,
       };
     });
-  }, [rows, drafts, assistantRatio]);
+  }, [rows, drafts, assistantRatio, commissionsByCoach]);
 
   const grandTotal = useMemo(
     () => computedRows.reduce((sum, r) => sum + r.liveNetTotal, 0),
@@ -202,10 +279,12 @@ export default function CoachPayrollPanel() {
           <Calculator className="h-5 w-5 text-rose-800" />
           <div>
             <h2 className="text-base font-black text-slate-900">
-              {isAdmin ? "محاسبه دقیق حق‌الزحمه مربیان" : "گزارش جلسات و حق‌الزحمه من"}
+              {isAdmin
+                ? "محاسبه دقیق حق‌الزحمه و پورسانت جذب مربیان"
+                : "گزارش جلسات، پورسانت جذب و حق‌الزحمه من"}
             </h2>
             <p className="text-[11px] text-slate-500">
-              بر اساس جلسات یکتای ثبت‌شده در حضورغیاب (سرمربی + کمک‌مربی + ثابت)
+              بر اساس جلسات یکتای حضورغیاب + پورسانت اتوماتیک معرفی اعضای جدید
             </p>
           </div>
         </div>
@@ -254,7 +333,7 @@ export default function CoachPayrollPanel() {
       {loading ? (
         <div className="flex items-center justify-center gap-2 py-8 text-xs font-bold text-slate-500">
           <Loader2 className="h-4 w-4 animate-spin" />
-          <span>در حال محاسبه جلسات و حق‌الزحمه...</span>
+          <span>در حال محاسبه جلسات و پورسانت‌ها...</span>
         </div>
       ) : computedRows.length === 0 ? (
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs font-bold text-amber-900">
@@ -268,11 +347,12 @@ export default function CoachPayrollPanel() {
                 <th className="p-3">مربی و کلاس‌ها</th>
                 <th className="p-3">جلسات سرمربی</th>
                 <th className="p-3">جلسات کمک‌مربی</th>
+                <th className="p-3">پورسانت جذب عضو</th>
                 <th className="p-3">نرخ هر جلسه</th>
                 <th className="p-3">کمک‌هزینه ثابت</th>
                 {isAdmin && <th className="p-3">پاداش / کسورات</th>}
                 <th className="p-3">جمع قابل پرداخت</th>
-                {isAdmin && <th className="p-3 print:hidden">ذخیره نرخ</th>}
+                {isAdmin && <th className="p-3 print:hidden">عملیات</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -282,6 +362,9 @@ export default function CoachPayrollPanel() {
                   fixed: "0",
                   bonus: "0",
                 };
+                const earnedItems = r.referralCommission.items.filter(
+                  (x) => x.status === "earned"
+                );
                 return (
                   <tr key={r.coach_id} className="hover:bg-slate-50/70">
                     <td className="p-3">
@@ -325,6 +408,29 @@ export default function CoachPayrollPanel() {
                     </td>
 
                     <td className="p-3">
+                      <div className="font-black text-amber-800">
+                        {formatToman(r.referralCommission.earnedTotal)}
+                      </div>
+                      {earnedItems.length > 0 ? (
+                        <div className="mt-1 space-y-0.5">
+                          {earnedItems.map((it) => (
+                            <div
+                              key={it.id}
+                              className="text-[10px] text-slate-600"
+                            >
+                              • جذب {it.referred_name} (
+                              {formatToman(it.commission_amount)})
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-[10px] text-slate-400">
+                          بدون پورسانت تسویه‌نشده
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="p-3">
                       {isAdmin ? (
                         <input
                           type="number"
@@ -337,7 +443,7 @@ export default function CoachPayrollPanel() {
                               [r.coach_id]: { ...d, base: e.target.value },
                             }))
                           }
-                          className="w-28 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
+                          className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
                         />
                       ) : (
                         <span className="font-bold text-slate-800">
@@ -359,7 +465,7 @@ export default function CoachPayrollPanel() {
                               [r.coach_id]: { ...d, fixed: e.target.value },
                             }))
                           }
-                          className="w-28 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
+                          className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
                         />
                       ) : (
                         <span className="font-bold text-slate-800">
@@ -380,7 +486,7 @@ export default function CoachPayrollPanel() {
                               [r.coach_id]: { ...d, bonus: e.target.value },
                             }))
                           }
-                          className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
+                          className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
                           title="عدد منفی برای کسورات"
                         />
                       </td>
@@ -391,12 +497,12 @@ export default function CoachPayrollPanel() {
                     </td>
 
                     {isAdmin && (
-                      <td className="p-3 print:hidden">
+                      <td className="p-3 print:hidden space-y-1">
                         <button
                           type="button"
                           disabled={savingId === r.coach_id}
-                          onClick={() => saveRates(r.coach_id)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-rose-900 hover:bg-rose-800 text-white px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50"
+                          onClick={() => void saveRates(r.coach_id)}
+                          className="w-full inline-flex items-center justify-center gap-1 rounded-lg bg-rose-900 hover:bg-rose-800 text-white px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50"
                         >
                           {savingId === r.coach_id ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -405,6 +511,19 @@ export default function CoachPayrollPanel() {
                           )}
                           <span>ذخیره</span>
                         </button>
+                        {r.referralCommission.earnedTotal > 0 && (
+                          <button
+                            type="button"
+                            disabled={settlingCoachId === r.coach_id}
+                            onClick={() =>
+                              void settleCoachCommissions(r.coach_id)
+                            }
+                            className="w-full inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[10px] font-bold transition disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-3 w-3" />
+                            <span>تسویه پورسانت</span>
+                          </button>
+                        )}
                       </td>
                     )}
                   </tr>
@@ -414,8 +533,8 @@ export default function CoachPayrollPanel() {
             {isAdmin && (
               <tfoot className="bg-slate-900 text-white">
                 <tr>
-                  <td colSpan={6} className="p-3 font-black text-left">
-                    جمع کل حق‌الزحمه مربیان در این ترم:
+                  <td colSpan={7} className="p-3 font-black text-left">
+                    جمع کل حق‌الزحمه و پورسانت مربیان در این ترم:
                   </td>
                   <td
                     colSpan={2}
