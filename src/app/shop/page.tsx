@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import QuickOrderBox from "@/components/QuickOrderBox";
 import { ShoppingBag, ArrowRight, Loader2, Package } from "lucide-react";
 
 interface ProductRow {
@@ -15,11 +16,12 @@ interface ProductRow {
   image_url?: string | null;
 }
 
-export default function ShopPage() {
+function ShopContent() {
   const searchParams = useSearchParams();
   const athleteId = searchParams.get("athleteId") || "";
 
   const [products, setProducts] = useState<ProductRow[]>([]);
+  const [selectedProduct, setSelectedProduct] = useState<ProductRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -91,32 +93,55 @@ export default function ShopPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {products.map((p) => (
-              <div
-                key={p.id}
-                className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden flex flex-col justify-between p-4 space-y-3"
-              >
-                <div className="space-y-1.5">
-                  <h2 className="text-sm font-black text-slate-900">
-                    {p.title}
-                  </h2>
-                  {p.description && (
-                    <p className="text-xs text-slate-500 line-clamp-2">
-                      {p.description}
-                    </p>
-                  )}
-                </div>
+            {products.map((p) => {
+              const inStock = Number(p.stock || 0) > 0;
+              return (
+                <div
+                  key={p.id}
+                  className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden flex flex-col justify-between p-4 space-y-3"
+                >
+                  <div className="space-y-2">
+                    {p.image_url && (
+                      <div className="aspect-[4/3] w-full overflow-hidden rounded-xl bg-slate-100">
+                        <img
+                          src={p.image_url}
+                          alt={p.title}
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                    )}
+                    <h2 className="text-sm font-black text-slate-900">
+                      {p.title}
+                    </h2>
+                    {p.description && (
+                      <p className="text-xs text-slate-500 line-clamp-2">
+                        {p.description}
+                      </p>
+                    )}
+                  </div>
 
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <span className="text-sm font-black text-emerald-700">
-                    {Number(p.price || 0).toLocaleString("fa-IR")} تومان
-                  </span>
-                  <span className="text-[11px] font-bold text-slate-500">
-                    موجودی: {Number(p.stock || 0).toLocaleString("fa-IR")}
-                  </span>
+                  <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-black text-emerald-700">
+                        {Number(p.price || 0).toLocaleString("fa-IR")} تومان
+                      </span>
+                      <span className="text-[11px] font-bold text-slate-500">
+                        موجودی: {Number(p.stock || 0).toLocaleString("fa-IR")}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!inStock}
+                      onClick={() => setSelectedProduct(p)}
+                      className="w-full min-h-[42px] rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-500 text-white py-2 text-xs font-black transition"
+                    >
+                      {inStock ? "خرید و پرداخت با کیف پول" : "ناموجود"}
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -126,6 +151,44 @@ export default function ShopPage() {
           </p>
         )}
       </div>
+
+      {selectedProduct && (
+        <QuickOrderBox
+          product={selectedProduct}
+          initialAthleteId={athleteId}
+          onClose={() => setSelectedProduct(null)}
+          onOrderCompleted={() => {
+            setProducts((prev) =>
+              prev.map((item) =>
+                item.id === selectedProduct.id
+                  ? {
+                      ...item,
+                      stock: Math.max(0, Number(item.stock || 0) - 1),
+                    }
+                  : item
+              )
+            );
+          }}
+        />
+      )}
     </main>
+  );
+}
+
+export default function ShopPage() {
+  return (
+    <Suspense
+      fallback={
+        <div
+          dir="rtl"
+          className="flex min-h-screen items-center justify-center bg-slate-50 text-xs font-bold text-slate-500"
+        >
+          <Loader2 className="ml-2 h-5 w-5 animate-spin" />
+          در حال بارگذاری فروشگاه...
+        </div>
+      }
+    >
+      <ShopContent />
+    </Suspense>
   );
 }
