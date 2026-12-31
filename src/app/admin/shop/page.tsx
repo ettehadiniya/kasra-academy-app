@@ -39,6 +39,7 @@ interface OrderRow {
   delivery_address: string | null;
   total_amount: number;
   payment_status: string;
+  payment_method?: string | null;
   order_status: string;
   receipt_ref: string | null;
   created_at: string;
@@ -331,8 +332,16 @@ export default function AdminShopDashboardPage() {
                     className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                   >
                     <div className="space-y-1">
-                      <div className="font-black text-slate-900">
-                        {o.order_code} • {o.customer_name} ({o.customer_phone})
+                      <div className="flex flex-wrap items-center gap-2 font-black text-slate-900">
+                        <span>
+                          {o.order_code} • {o.customer_name} ({o.customer_phone})
+                        </span>
+                        {o.payment_method === "wallet" && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-black">
+                            <Wallet className="h-3 w-3" />
+                            کیف پول
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-slate-600">
                         مبلغ: {Number(o.total_amount).toLocaleString("fa-IR")} تومان
