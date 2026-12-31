@@ -1,105 +1,126 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
-export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function getAdminSupabase() {
+  const url =
+    process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || "";
+  const serviceKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SERVICE_KEY ||
+    "";
 
-function getServiceClient() {
-  const url = (
-    process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    process.env.SUPABASE_URL ||
-    ""
-  ).trim();
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
-  if (!url || !key) return null;
-  return createClient(url, key, {
+  if (!url || !serviceKey) {
+    throw new Error("تنظیمات اتصال سرور به Supabase یافت نشد.");
+  }
+
+  return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
 
 export async function GET(req: NextRequest) {
   try {
-    const supabase = getServiceClient();
-    if (!supabase) {
-      return NextResponse.json(
-        { error: "تنظیمات SUPABASE_SERVICE_ROLE_KEY در سرور ناقص است." },
-        { status: 500 }
-      );
-    }
+    const { searchParams } = new URL(req.url);
+    const profileId = (searchParams.get("profileId") || "").trim();
+    const athleteId = (searchParams.get("athleteId") || "").trim();
 
-    const actorProfileId = String(
-      req.nextUrl.searchParams.get("actorProfileId") || ""
-    ).trim();
-
-    if (!UUID_REGEX.test(actorProfileId)) {
+    if (!profileId && !athleteId) {
       return NextResponse.json(
-        { error: "شناسه کاربر معتبر نیست." },
+        { ok: false, error: "شناسه کاربر ارسال نشده است." },
         { status: 400 }
       );
     }
 
+    const supabase = getAdminSupabase();
+
+    // ۱. تشخیص اینکه کاربر والد است یا ورزشکار
+    const lookupId = profileId || athleteId;
     const { data: actor, error: actorErr } = await supabase
       .from("profiles")
-      .select("id, role, is_active")
-      .eq("id", actorProfileId)
+      .select("id, full_name, role, is_active")
+      .eq("id", lookupId)
       .maybeSingle();
 
-    if (actorErr) {
+    if (actorErr || !actor) {
       return NextResponse.json(
-        { error: "خطا در بررسی حساب کاربری: " + actorErr.message },
-        { status: 500 }
+        { ok: false, error: "حساب کاربری یافت نشد." },
+        { status: 404 }
       );
     }
 
-    if (!actor || actor.is_active === false) {
-      return NextResponse.json(
-        { error: "حساب کاربری یافت نشد یا غیرفعال است." },
-        { status: 403 }
-      );
+    let targets: Array<{ id: string; full_name: string }> = [];
+
+    if (actor.role === "parent") {
+      const { data: children, error: childErr } = await supabase
+        .from("profiles")
+        .select("id, full_name")
+        .eq("parent_id", actor.id)
+        .eq("is_active", true)
+        .order("full_name", { ascending: true });
+
+      if (childErr) {
+        throw childErr;
+      }
+      targets = (children || []) as Array<{ id: string; full_name: string }>;
+    } else if (actor.role === "athlete") {
+      targets = [{ id: actor.id, full_name: actor.full_name }];
+    } else if (athleteId) {
+      const { data: ath } = await supabase
+        .from("profiles")
+        .select("id, full_name")
+        .eq("id", athleteId)
+        .maybeSingle();
+      if (ath) targets = [{ id: ath.id, full_name: ath.full_name }];
     }
 
-    const role = String(actor.role || "").trim().toLowerCase();
-    if (role !== "parent") {
-      return NextResponse.json(
-        { error: "این مسیر فقط برای حساب والدین قابل استفاده است." },
-        { status: 403 }
-      );
+    if (targets.length === 0) {
+      return NextResponse.json({
+        ok: true,
+        role: actor.role,
+        items: [],
+      });
     }
 
-    const { data: kids, error: kidsErr } = await supabase
-      .from("profiles")
-      .select("id, full_name, member_code, is_active")
-      .eq("parent_id", actorProfileId)
-      .order("full_name", { ascending: true });
+    // ۲. محاسبه موجودی کیف پول هر ورزشکار از جدول wallet_transactions
+    const targetIds = targets.map((t) => t.id);
+    const { data: txRows, error: txErr } = await supabase
+      .from("wallet_transactions")
+      .select("profile_id, amount")
+      .in("profile_id", targetIds);
 
-    if (kidsErr) {
-      return NextResponse.json(
-        { error: "خطا در دریافت لیست فرزندان: " + kidsErr.message },
-        { status: 500 }
-      );
+    const balanceMap: Record<string, number> = {};
+    if (!txErr && txRows) {
+      for (const row of txRows as Array<{
+        profile_id: string;
+        amount: number | string | null;
+      }>) {
+        const pid = row.profile_id;
+        balanceMap[pid] = (balanceMap[pid] || 0) + Number(row.amount || 0);
+      }
     }
 
-    const activeKids = (Array.isArray(kids) ? kids : [])
-      .filter(
-        (row) =>
-          row.is_active !== false && UUID_REGEX.test(String(row.id || ""))
-      )
-      .map((row) => ({
-        id: String(row.id),
-        full_name: String(row.full_name || "ورزشکار"),
-        member_code: row.member_code ? String(row.member_code) : null,
-      }));
+    const items = targets.map((t) => ({
+      athlete_id: t.id,
+      full_name: t.full_name,
+      balance: Math.max(0, Math.round(balanceMap[t.id] || 0)),
+    }));
 
-    return NextResponse.json(
-      { ok: true, children: activeKids },
-      { headers: { "Cache-Control": "no-store" } }
-    );
+    return NextResponse.json({
+      ok: true,
+      role: actor.role,
+      items,
+    });
   } catch (err: unknown) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "خطای غیرمنتظره در سرور." },
+      {
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : "خطا در دریافت اطلاعات کیف پول و فرزندان.",
+      },
       { status: 500 }
     );
   }
