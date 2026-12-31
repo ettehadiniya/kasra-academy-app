@@ -7,10 +7,11 @@ export const dynamic = "force-dynamic";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-// ضریب XP به ازای هر امتیاز یادگیری (مثلاً نمره ۵ = ۲۵ XP)
-const XP_PER_SCORE_POINT = 5;
+// استاندارد جدید: هر نمره یادگیری ۱۰ امتیاز XP (سقف ۵۰ XP)
+const XP_PER_SCORE_POINT = 10;
+const MAX_SESSION_EVAL_XP = 50;
 
-// مطابق با قید xp_ledger_source_type_check (در صورت تمایل قابل تغییر به "coach_bonus")
+// مطابق با قید xp_ledger_source_type_check
 const XP_SOURCE_TYPE = "assessment";
 
 function getServiceClient() {
@@ -280,7 +281,7 @@ export async function POST(req: NextRequest) {
       : existing?.learning_score ?? null;
     const nextXp = hasScore
       ? parsedScore !== null
-        ? parsedScore * XP_PER_SCORE_POINT
+        ? Math.min(MAX_SESSION_EVAL_XP, parsedScore * XP_PER_SCORE_POINT)
         : 0
       : Number(existing?.xp_awarded ?? 0);
     const nextNote = hasNote
