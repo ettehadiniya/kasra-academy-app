@@ -12,6 +12,7 @@ import TargetedDrillAssigner from "@/components/TargetedDrillAssigner";
 import AdminHomeDrillManager from "@/components/AdminHomeDrillManager";
 import CoachBulkAssessmentForm from "@/components/CoachBulkAssessmentForm";
 import AdminAttendanceMatrix from "@/components/AdminAttendanceMatrix";
+import WalletTopupManager from "@/components/WalletTopupManager";
 import CoachPayrollPanel from "@/components/CoachPayrollPanel";
 import AdminTermsManager from "@/components/AdminTermsManager";
 import AdminSiteAssetsManager from "@/components/AdminSiteAssetsManager";
@@ -487,7 +488,6 @@ export default function AdminCommandCenter({
             </button>
           </div>
 
-          {/* ۱. مرکز مالی و حسابداری */}
           {activeModule === "finance_hub" && (
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
@@ -525,7 +525,6 @@ export default function AdminCommandCenter({
             </div>
           )}
 
-          {/* ۲. طرح مشارکت، تخفیف و اقساط */}
           {activeModule === "referral_hub" && (
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
@@ -559,31 +558,35 @@ export default function AdminCommandCenter({
                 <AdminInstallmentManager actorProfileId={actorProfileId} />
               )}
               {subTab === "shop_wallet" && (
-                <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-2 text-xs text-slate-800">
-                  <div className="font-black text-slate-900">
-                    اتصال کیف پول امتیاز (تبدیل‌شده) به فروشگاه
-                  </div>
-                  <p className="leading-6">
-                    پس از اجرای اسکریپت SQL بخش ۲ و افزودن مسیر{" "}
-                    <code className="font-mono">/api/shop/wallet-checkout</code>،
-                    ورزشکاران می‌توانند موجودی تبدیل‌شدهٔ کیف پول خود را در
-                    صفحه پرداخت فروشگاه استفاده کنند.
-                  </p>
-                  <div className="pt-1">
-                    <Link
-                      href="/admin/shop"
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 text-amber-300 px-3.5 py-2 font-black"
-                    >
-                      <ShoppingBag className="h-3.5 w-3.5" />
-                      <span>ورود به پنل فروشگاه</span>
-                    </Link>
+                <div className="space-y-4">
+                  <WalletTopupManager
+                    actorProfileId={actorProfileId}
+                    mode="admin"
+                  />
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-2 text-xs text-slate-800">
+                    <div className="font-black text-slate-900">
+                      اتصال کیف پول امتیاز (تبدیل‌شده) به فروشگاه
+                    </div>
+                    <p className="leading-6">
+                      شارژ کارت‌به‌کارت کیف پول در سود و زیان ترم ثبت نمی‌شود و
+                      پس از تأیید، برای خرید از فروشگاه یا تسویه ترم قابل
+                      استفاده است.
+                    </p>
+                    <div className="pt-1">
+                      <Link
+                        href="/admin/shop"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 text-amber-300 px-3.5 py-2 font-black"
+                      >
+                        <ShoppingBag className="h-3.5 w-3.5" />
+                        <span>ورود به پنل فروشگاه</span>
+                      </Link>
+                    </div>
                   </div>
                 </div>
               )}
             </div>
           )}
 
-          {/* ۳. آموزش، انگیزش و نظرسنجی */}
           {activeModule === "education_hub" && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
@@ -635,7 +638,6 @@ export default function AdminCommandCenter({
             </div>
           )}
 
-          {/* ۴. گزارش ۳۶۰، حضور و بیمه */}
           {activeModule === "health_report_hub" && (
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
@@ -713,7 +715,6 @@ export default function AdminCommandCenter({
             </div>
           )}
 
-          {/* ۵. تنظیمات، ترم‌ها و اعلان گوشی */}
           {activeModule === "system_hub" && (
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
