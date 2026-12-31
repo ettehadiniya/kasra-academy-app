@@ -71,6 +71,16 @@ const DEFAULT_SETTINGS: ShopSettings = {
   support_phone: "09150100935",
 };
 
+function formatDeliveryText(method: string, address: string | null): string {
+  if (method === "post") {
+    return `ارسال پستی: ${address || "ثبت نشده"}`;
+  }
+  if (method === "neyshabur_courier" || method === "courier") {
+    return `پیک نیشابور: ${address || "ثبت نشده"}`;
+  }
+  return "تحویل حضوری در سالن";
+}
+
 export default function AdminShopDashboardPage() {
   const router = useRouter();
   const [actorId, setActorId] = useState<string>("");
@@ -273,3 +283,226 @@ export default function AdminShopDashboardPage() {
               </div>
               <div className="mt-1.5 text-lg font-black text-slate-900">
                 {stats.totalOrders.toLocaleString("fa-IR")}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm">
+              <div className="text-[11px] font-bold text-slate-500">
+                سفارش‌های جدید
+              </div>
+              <div className="mt-1.5 text-lg font-black text-rose-700">
+                {stats.newOrdersCount.toLocaleString("fa-IR")}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm">
+              <div className="text-[11px] font-bold text-slate-500">
+                در انتظار پرداخت
+              </div>
+              <div className="mt-1.5 text-lg font-black text-amber-700">
+                {stats.pendingPaymentCount.toLocaleString("fa-IR")}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* تب ۲: محصولات (لود تنبل) */}
+        {activeTab === "products" && (
+          <AdminShopManager actorProfileId={actorId} />
+        )}
+
+        {/* تب ۳: سفارش‌ها */}
+        {activeTab === "orders" && (
+          <section className="rounded-2xl bg-white p-4 sm:p-5 border border-slate-200 shadow-sm space-y-3">
+            <h2 className="text-sm font-black text-slate-900">
+              لیست سفارش‌های مشتریان
+            </h2>
+            {loadingOrders ? (
+              <p className="text-center text-xs text-slate-500 py-6">
+                در حال دریافت سفارش‌ها...
+              </p>
+            ) : orders.length === 0 ? (
+              <p className="rounded-xl bg-slate-50 border border-slate-200 p-5 text-center text-xs text-slate-500">
+                هنوز سفارشی ثبت نشده است.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {orders.map((o) => (
+                  <div
+                    key={o.id}
+                    className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="space-y-1">
+                      <div className="font-black text-slate-900">
+                        {o.order_code} • {o.customer_name} ({o.customer_phone})
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        مبلغ: {Number(o.total_amount).toLocaleString("fa-IR")} تومان
+                        {" • "}
+                        {formatDeliveryText(
+                          o.delivery_method,
+                          o.delivery_address
+                        )}
+                      </div>
+                      {o.receipt_ref && (
+                        <div className="text-[11px] font-bold text-emerald-800">
+                          مرجع پرداخت: {o.receipt_ref}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={o.payment_status}
+                        onChange={(e) =>
+                          void updateOrder(o.id, {
+                            payment_status: e.target.value,
+                          })
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold"
+                      >
+                        <option value="pending">پرداخت نشده</option>
+                        <option value="paid">پرداخت شده</option>
+                        <option value="refunded">عودت‌شده</option>
+                      </select>
+
+                      <select
+                        value={o.order_status}
+                        onChange={(e) =>
+                          void updateOrder(o.id, {
+                            order_status: e.target.value,
+                          })
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold"
+                      >
+                        <option value="new">جدید</option>
+                        <option value="processing">در حال آماده‌سازی</option>
+                        <option value="ready">آماده تحویل</option>
+                        <option value="completed">تحویل‌شده</option>
+                        <option value="cancelled">لغو‌شده</option>
+                      </select>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* تب ۴: بررسی شارژهای کیف پول */}
+        {activeTab === "wallet" && (
+          <WalletTopupManager actorProfileId={actorId} mode="admin" />
+        )}
+
+        {/* تب ۵: تنظیمات */}
+        {activeTab === "settings" && (
+          <form
+            onSubmit={handleSaveSettings}
+            className="rounded-2xl bg-white p-4 sm:p-5 border border-slate-200 shadow-sm space-y-3.5 text-xs"
+          >
+            <h2 className="text-sm font-black text-slate-900">
+              تنظیمات پرداخت و تحویل فروشگاه
+            </h2>
+
+            <label className="inline-flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.shop_enabled}
+                onChange={(e) =>
+                  setSettings((s) => ({ ...s, shop_enabled: e.target.checked }))
+                }
+              />
+              <span>فروشگاه فعال باشد</span>
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1 block">
+                <span className="font-bold text-slate-700">شماره کارت فروشگاه</span>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={settings.card_number}
+                  onChange={(e) =>
+                    setSettings((s) => ({ ...s, card_number: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-left"
+                />
+              </label>
+              <label className="space-y-1 block">
+                <span className="font-bold text-slate-700">نام صاحب کارت</span>
+                <input
+                  type="text"
+                  value={settings.card_holder}
+                  onChange={(e) =>
+                    setSettings((s) => ({ ...s, card_holder: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                />
+              </label>
+              <label className="space-y-1 block">
+                <span className="font-bold text-slate-700">نام بانک</span>
+                <input
+                  type="text"
+                  value={settings.bank_name}
+                  onChange={(e) =>
+                    setSettings((s) => ({ ...s, bank_name: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                />
+              </label>
+              <label className="space-y-1 block">
+                <span className="font-bold text-slate-700">هزینه ارسال پیک (تومان)</span>
+                <input
+                  type="number"
+                  min={0}
+                  dir="ltr"
+                  value={settings.courier_fee}
+                  onChange={(e) =>
+                    setSettings((s) => ({
+                      ...s,
+                      courier_fee: Number(e.target.value || 0),
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-left"
+                />
+              </label>
+            </div>
+
+            <label className="space-y-1 block">
+              <span className="font-bold text-slate-700">تلفن پشتیبانی فروشگاه</span>
+              <input
+                type="text"
+                dir="ltr"
+                value={settings.support_phone}
+                onChange={(e) =>
+                  setSettings((s) => ({ ...s, support_phone: e.target.value }))
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-left"
+              />
+            </label>
+
+            <label className="space-y-1 block">
+              <span className="font-bold text-slate-700">
+                متن راهنمای تحویل حضوری
+              </span>
+              <input
+                type="text"
+                value={settings.pickup_note}
+                onChange={(e) =>
+                  setSettings((s) => ({ ...s, pickup_note: e.target.value }))
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2"
+              />
+            </label>
+
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-5 py-2.5 font-black disabled:opacity-60"
+            >
+              {savingSettings ? "در حال ذخیره..." : "ذخیره تنظیمات فروشگاه"}
+            </button>
+          </form>
+        )}
+      </div>
+    </main>
+  );
+}
