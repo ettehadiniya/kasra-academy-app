@@ -7,6 +7,7 @@ import ConditioningTestsTracker from "@/components/ConditioningTestsTracker";
 import AthleteShootingTracker from "@/components/AthleteShootingTracker";
 import WalletTopupManager from "@/components/WalletTopupManager";
 import WalletTuitionSettlementBox from "@/components/WalletTuitionSettlementBox";
+import WalletXpConverterBox from "@/components/WalletXpConverterBox";
 import {
   Flame,
   Trophy,
@@ -974,7 +975,7 @@ export default function ParentChildVisualDashboard({
         </div>
       )}
 
-      {/* بخش جمع‌شونده شارژ کارت‌به‌کارت و تسویه شهریه از کیف پول */}
+      {/* بخش جمع‌شونده تبدیل XP، شارژ کارت‌به‌کارت و تسویه شهریه از کیف پول */}
       {!isDemo && actorProfileId && child.athlete_id && (
         <div className="space-y-2">
           <button
@@ -984,7 +985,7 @@ export default function ParentChildVisualDashboard({
           >
             <span className="inline-flex items-center gap-2">
               <Wallet className="h-4 w-4 text-emerald-700 shrink-0" />
-              <span>شارژ کارت‌به‌کارت کیف پول و تسویه شهریه ترم</span>
+              <span>تبدیل XP، شارژ کارت‌به‌کارت و تسویه شهریه ترم</span>
             </span>
             <ChevronDown
               className={`h-4 w-4 text-slate-500 transition-transform ${
@@ -995,6 +996,12 @@ export default function ParentChildVisualDashboard({
 
           {showWalletHub && (
             <div className="space-y-3">
+              <WalletXpConverterBox
+                actorProfileId={actorProfileId}
+                athleteId={child.athlete_id}
+                athleteName={child.athlete_name}
+                onConverted={() => setRefreshTick((t) => t + 1)}
+              />
               <WalletTopupManager
                 actorProfileId={actorProfileId}
                 athleteId={child.athlete_id}
