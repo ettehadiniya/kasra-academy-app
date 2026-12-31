@@ -74,6 +74,14 @@ function getTodayIso(): string {
   }
 }
 
+function findFirstOpenSession(locked: number[]): number {
+  const lockedSet = new Set(locked);
+  for (let n = 1; n <= 24; n += 1) {
+    if (!lockedSet.has(n)) return n;
+  }
+  return 24;
+}
+
 function toJalaliReadable(isoDate: string): string {
   if (!isoDate) return "—";
   try {
@@ -225,6 +233,7 @@ export default function CoachCourtPanel({
   const [savingAssistantAtt, setSavingAssistantAtt] = useState(false);
 
   const contextKeyRef = useRef<string>("");
+  const autoJumpedClassIdRef = useRef<string>("");
 
   const isCurrentLocked = useMemo(
     () => lockedSessions.includes(sessionNumber),
@@ -534,7 +543,17 @@ export default function CoachCourtPanel({
         if (!mounted || controller.signal.aborted) return;
 
         if (Array.isArray(lockData?.lockedSessions)) {
-          setLockedSessions(lockData.lockedSessions as number[]);
+          const nextLocked = lockData.lockedSessions as number[];
+          setLockedSessions(nextLocked);
+
+          // فقط یک‌بار هنگام ورود به این کلاس، خودکار به اولین جلسه باز برو
+          if (autoJumpedClassIdRef.current !== selectedClassId) {
+            autoJumpedClassIdRef.current = selectedClassId;
+            const firstOpen = findFirstOpenSession(nextLocked);
+            if (firstOpen !== sessionNumber) {
+              setSessionNumber(firstOpen);
+            }
+          }
         }
 
         const nextScores: Record<string, number> = {};
@@ -1052,20 +1071,19 @@ export default function CoachCourtPanel({
         throw new Error(data?.error || "خطا در بستن پرونده جلسه.");
       }
 
-      setCloseWarnings([]);
-      setLockedSessions((prev) =>
-        prev.includes(sessionNumber) ? prev : [...prev, sessionNumber]
-      );
+      const updatedLocked = lockedSessions.includes(sessionNumber)
+        ? lockedSessions
+        : [...lockedSessions, sessionNumber];
 
-      const nextNum = Math.min(
-        24,
-        Number(data?.nextSessionNumber || sessionNumber + 1)
-      );
+      setCloseWarnings([]);
+      setLockedSessions(updatedLocked);
+
+      const firstOpen = findFirstOpenSession(updatedLocked);
       setInfoMsg(
         `پرونده جلسه ${sessionNumber.toLocaleString("fa-IR")} بسته و قفل شد.`
       );
-      if (nextNum !== sessionNumber) {
-        setSessionNumber(nextNum);
+      if (firstOpen !== sessionNumber) {
+        setSessionNumber(firstOpen);
       }
     } catch (err: unknown) {
       setErrorMsg(
@@ -1189,7 +1207,10 @@ export default function CoachCourtPanel({
           {coachClasses.length > 1 && (
             <button
               type="button"
-              onClick={() => setSelectedClassId("")}
+              onClick={() => {
+                autoJumpedClassIdRef.current = "";
+                setSelectedClassId("");
+              }}
               className="min-h-[44px] shrink-0 inline-flex items-center gap-1 rounded-xl bg-white/15 hover:bg-white/25 px-3.5 text-xs font-black text-white transition"
             >
               <ChevronRight className="h-4 w-4" />
