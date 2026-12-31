@@ -11,6 +11,7 @@ import AdminReferralManager from "@/components/AdminReferralManager";
 import TargetedDrillAssigner from "@/components/TargetedDrillAssigner";
 import AdminHomeDrillManager from "@/components/AdminHomeDrillManager";
 import CoachBulkAssessmentForm from "@/components/CoachBulkAssessmentForm";
+import AdminAttendanceMatrix from "@/components/AdminAttendanceMatrix";
 import CoachPayrollPanel from "@/components/CoachPayrollPanel";
 import AdminTermsManager from "@/components/AdminTermsManager";
 import AdminSiteAssetsManager from "@/components/AdminSiteAssetsManager";
@@ -250,7 +251,7 @@ export default function AdminCommandCenter({
     {
       id: "referral_hub",
       title: "طرح مشارکت، تخفیف و اقساط",
-      subtitle: "پورسانت معرفی، کد تخفیف و دو مرحله‌ای",
+      subtitle: "پورسانت معرفی، کد تخفیف و خرید با کیف پول",
       kpiLabel: "طرح مشارکت",
       kpiValue: "اتوماتیک",
       icon: <Gift className="h-5 w-5" />,
@@ -282,7 +283,7 @@ export default function AdminCommandCenter({
     {
       id: "shop",
       title: "فروشگاه تجهیزات",
-      subtitle: "محصولات، سفارش‌ها و تنظیمات فروش",
+      subtitle: "محصولات، سفارش‌ها و تسویه با کیف پول",
       kpiLabel: "پنل مستقل",
       kpiValue: "مدیریت",
       icon: <ShoppingBag className="h-5 w-5" />,
@@ -332,8 +333,8 @@ export default function AdminCommandCenter({
     },
     {
       id: "health_report_hub",
-      title: "گزارش ۳۶۰ و پایش بیمه",
-      subtitle: "پرونده فنی، کارنامه چاپی و وضعیت بیمه",
+      title: "گزارش ۳۶۰، حضور و بیمه",
+      subtitle: "ماتریس حضورغیاب، پرونده فنی و وضعیت بیمه",
       kpiLabel: "پرونده فعال",
       kpiValue: fmt(stats.activeAthletes),
       icon: <FileText className="h-5 w-5" />,
@@ -532,6 +533,7 @@ export default function AdminCommandCenter({
                   { id: "referrals", label: "طرح مشارکت و پورسانت" },
                   { id: "discounts", label: "کدهای تخفیف" },
                   { id: "installments", label: "پرداخت دو مرحله‌ای" },
+                  { id: "shop_wallet", label: "کیف پول در فروشگاه" },
                 ].map((t) => (
                   <button
                     key={t.id}
@@ -555,6 +557,28 @@ export default function AdminCommandCenter({
               )}
               {subTab === "installments" && (
                 <AdminInstallmentManager actorProfileId={actorProfileId} />
+              )}
+              {subTab === "shop_wallet" && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-2 text-xs text-slate-800">
+                  <div className="font-black text-slate-900">
+                    اتصال کیف پول امتیاز (تبدیل‌شده) به فروشگاه
+                  </div>
+                  <p className="leading-6">
+                    پس از اجرای اسکریپت SQL بخش ۲ و افزودن مسیر{" "}
+                    <code className="font-mono">/api/shop/wallet-checkout</code>،
+                    ورزشکاران می‌توانند موجودی تبدیل‌شدهٔ کیف پول خود را در
+                    صفحه پرداخت فروشگاه استفاده کنند.
+                  </p>
+                  <div className="pt-1">
+                    <Link
+                      href="/admin/shop"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 text-amber-300 px-3.5 py-2 font-black"
+                    >
+                      <ShoppingBag className="h-3.5 w-3.5" />
+                      <span>ورود به پنل فروشگاه</span>
+                    </Link>
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -611,12 +635,13 @@ export default function AdminCommandCenter({
             </div>
           )}
 
-          {/* ۴. گزارش ۳۶۰ و پایش بیمه */}
+          {/* ۴. گزارش ۳۶۰، حضور و بیمه */}
           {activeModule === "health_report_hub" && (
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
                 {[
                   { id: "report360", label: "گزارش ۳۶۰ درجه ورزشکاران" },
+                  { id: "attendance", label: "ماتریس حضور و غیاب" },
                   { id: "insurance", label: "پایش بیمه ورزشی" },
                 ].map((t) => (
                   <button
@@ -680,6 +705,9 @@ export default function AdminCommandCenter({
                     </div>
                   )}
                 </div>
+              )}
+              {subTab === "attendance" && (
+                <AdminAttendanceMatrix actorProfileId={actorProfileId} />
               )}
               {subTab === "insurance" && <AdminInsuranceAlert />}
             </div>
