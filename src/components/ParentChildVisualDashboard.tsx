@@ -5,6 +5,8 @@ import { supabase } from "@/lib/supabase";
 import { resolveMediaUrl } from "@/lib/media";
 import ConditioningTestsTracker from "@/components/ConditioningTestsTracker";
 import AthleteShootingTracker from "@/components/AthleteShootingTracker";
+import WalletTopupManager from "@/components/WalletTopupManager";
+import WalletTuitionSettlementBox from "@/components/WalletTuitionSettlementBox";
 import {
   Flame,
   Trophy,
@@ -196,6 +198,8 @@ export default function ParentChildVisualDashboard({
   );
   const [showConditioning, setShowConditioning] = useState(false);
   const [showShooting, setShowShooting] = useState(false);
+  const [showWalletHub, setShowWalletHub] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   const resolvedAvatar = resolveMediaUrl(avatarUrl);
 
@@ -291,9 +295,8 @@ export default function ParentChildVisualDashboard({
     return () => {
       cancelled = true;
     };
-  }, [child.athlete_id, actorProfileId, isDemo]);
+  }, [child.athlete_id, actorProfileId, isDemo, refreshTick]);
 
-  // محاسبه آمار حضور برای نمودار حلقه‌ای
   const attStats = useMemo(() => {
     let present = 0;
     let late = 0;
@@ -309,7 +312,6 @@ export default function ParentChildVisualDashboard({
     return { present, late, absent, total, rate };
   }, [attendanceRows]);
 
-  // محاسبه روند نمره یادگیری جلسات اخیر (مرتب‌شده از قدیم به جدید)
   const scoreSeries = useMemo(() => {
     const raw = Array.isArray(feedback?.evaluations) ? feedback.evaluations : [];
     const scored = raw
@@ -342,7 +344,6 @@ export default function ParentChildVisualDashboard({
     return { scored, avg, trendLabel };
   }, [feedback?.evaluations]);
 
-  // آمار دقیق تمرینات خانگی (اولویت با summary سروری تا بعد از محو شدن تمرین تأییدشده عددها دقیق بماند)
   const drillStats = useMemo(() => {
     if (drillSummary) {
       return drillSummary;
@@ -378,7 +379,6 @@ export default function ParentChildVisualDashboard({
     [weeklyDrillChart]
   );
 
-  // آخرین یادداشت یا تگ رفتاری مربی
   const latestNote = useMemo(() => {
     const raw = Array.isArray(feedback?.evaluations) ? feedback.evaluations : [];
     const withNote = raw
@@ -397,13 +397,11 @@ export default function ParentChildVisualDashboard({
     [feedback?.badges]
   );
 
-  // عدد XP واحد (اولویت با مقدار زندهٔ API سروری که جمع دقیق xp_ledger است)
   const unifiedXp =
     typeof feedback?.total_xp === "number"
       ? feedback.total_xp
       : Number(child.total_xp ?? 0);
 
-  // محاسبه نوار وضعیت مالی شهریه
   const tuitionAmount = Number(child.tuition_amount || 0);
   const discountAmount = Number(child.discount_amount || 0);
   const paidAmount = Number(child.paid_amount || 0);
@@ -420,7 +418,6 @@ export default function ParentChildVisualDashboard({
       ? Math.min(100, Math.round((paidAmount / netTuition) * 100))
       : 0;
 
-  // محاسبه کمان‌های نمودار حلقه‌ای SVG
   const radius = 38;
   const circumference = 2 * Math.PI * radius;
   const presentArc =
@@ -472,7 +469,6 @@ export default function ParentChildVisualDashboard({
             </div>
           </div>
 
-          {/* بج‌های کلیدی XP، رتبه و زنجیره */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <div className="rounded-xl bg-amber-400/15 border border-amber-300/30 px-3 py-1.5 text-center">
               <div className="text-[10px] text-amber-200 font-bold">
@@ -575,7 +571,6 @@ export default function ParentChildVisualDashboard({
 
       {/* ردیف نمودارهای گرافیکی عملکرد فرزند */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {/* نمودار ۱: نمودار حلقه‌ای نظم و حضور */}
         <div className="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-1.5 text-xs sm:text-sm font-black text-slate-900">
@@ -678,7 +673,6 @@ export default function ParentChildVisualDashboard({
             </div>
           </div>
 
-          {/* پیشرفت تمرینات خانگی در پایین کارت */}
           <div className="pt-2.5 border-t border-slate-100 space-y-1.5">
             <div className="flex items-center justify-between text-[11px]">
               <span className="flex items-center gap-1 font-bold text-slate-700">
@@ -712,7 +706,6 @@ export default function ParentChildVisualDashboard({
           </div>
         </div>
 
-        {/* نمودار ۲: نمودار ستونی روند نمره یادگیری جلسات مربی */}
         <div className="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm flex flex-col justify-between gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-1.5 text-xs sm:text-sm font-black text-slate-900">
@@ -935,7 +928,7 @@ export default function ParentChildVisualDashboard({
         )}
       </div>
 
-      {/* کارت خلاصه آخرین بازخورد مربی و تگ‌های رفتاری (فقط اگر موردی ثبت شده باشد) */}
+      {/* کارت خلاصه آخرین بازخورد مربی و تگ‌های رفتاری */}
       {(latestNote || behaviors.length > 0) && (
         <div className="rounded-2xl bg-white border border-slate-200 p-3.5 shadow-sm space-y-2.5">
           <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
@@ -976,6 +969,43 @@ export default function ParentChildVisualDashboard({
                   {b.tag}
                 </span>
               ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* بخش جمع‌شونده شارژ کارت‌به‌کارت و تسویه شهریه از کیف پول */}
+      {!isDemo && actorProfileId && child.athlete_id && (
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => setShowWalletHub((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 px-4 py-3 text-xs sm:text-sm font-black text-slate-900 shadow-sm transition"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Wallet className="h-4 w-4 text-emerald-700 shrink-0" />
+              <span>شارژ کارت‌به‌کارت کیف پول و تسویه شهریه ترم</span>
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 text-slate-500 transition-transform ${
+                showWalletHub ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {showWalletHub && (
+            <div className="space-y-3">
+              <WalletTopupManager
+                actorProfileId={actorProfileId}
+                athleteId={child.athlete_id}
+                mode="submit"
+              />
+              <WalletTuitionSettlementBox
+                actorProfileId={actorProfileId}
+                athleteId={child.athlete_id}
+                athleteName={child.athlete_name}
+                onSettled={() => setRefreshTick((t) => t + 1)}
+              />
             </div>
           )}
         </div>
