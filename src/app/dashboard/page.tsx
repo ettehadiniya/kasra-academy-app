@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { uploadProfileAvatar } from "@/lib/avatar";
@@ -37,6 +38,7 @@ import {
   Lock,
   IdCard,
   FileText,
+  ShoppingBag,
 } from "lucide-react";
 
 type UserSession = {
@@ -175,6 +177,7 @@ export default function DashboardPage() {
   const [showWeeklyDrills, setShowWeeklyDrills] = useState(false);
   const [showCurriculum, setShowCurriculum] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [showShop, setShowShop] = useState(false);
 
   function toggleParentSection(key: string) {
     setParentOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -764,6 +767,9 @@ export default function DashboardPage() {
                 const report360Open = Boolean(
                   parentOpenSections[`report360-${child.athlete_id}`]
                 );
+                const shopOpen = Boolean(
+                  parentOpenSections[`shop-${child.athlete_id}`]
+                );
 
                 return (
                   <div key={child.athlete_id} className="space-y-3.5">
@@ -825,6 +831,58 @@ export default function DashboardPage() {
                           viewerLabel={`کیف پول پاداش XP و معرفی دوستان — ${child.athlete_name}`}
                         />
                       </div>
+                    )}
+
+                    {!user.is_demo && (
+                      <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden print:hidden">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleParentSection(`shop-${child.athlete_id}`)
+                          }
+                          aria-expanded={shopOpen}
+                          className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="h-9 w-9 rounded-xl bg-emerald-500/15 text-emerald-800 flex items-center justify-center shrink-0">
+                              <ShoppingBag className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <h3 className="text-sm font-extrabold text-slate-900 truncate">
+                                فروشگاه آکادمی (خرید با کیف پول)
+                              </h3>
+                              <p className="text-[11px] text-slate-500 truncate">
+                                خرید لباس، توپ و تجهیزات با موجودی کیف پول{" "}
+                                {child.athlete_name}
+                              </p>
+                            </div>
+                          </div>
+                          <ChevronDown
+                            className={`h-4 w-4 text-slate-500 transition-transform shrink-0 ${
+                              shopOpen ? "rotate-180" : ""
+                            }`}
+                          />
+                        </button>
+
+                        {shopOpen && (
+                          <div className="border-t border-slate-100 p-4 flex flex-wrap items-center justify-between gap-3 bg-emerald-50/40">
+                            <p className="text-xs text-slate-700 leading-6">
+                              برای مشاهده محصولات و پرداخت مستقیم از موجودی کیف
+                              پول <strong>{child.athlete_name}</strong>، وارد
+                              فروشگاه شوید.
+                            </p>
+                            <Link
+                              href={`/shop?athleteId=${encodeURIComponent(
+                                child.athlete_id
+                              )}`}
+                              className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 text-xs font-black transition shrink-0"
+                            >
+                              <ShoppingBag className="h-4 w-4" />
+                              <span>ورود به فروشگاه آکادمی</span>
+                            </Link>
+                          </div>
+                        )}
+                      </section>
                     )}
 
                     {!isChildRestricted && (
@@ -1100,6 +1158,52 @@ export default function DashboardPage() {
                       defaultCollapsed={true}
                     />
                   </div>
+                )}
+
+                {!user.is_demo && (
+                  <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden print:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowShop((prev) => !prev)}
+                      aria-expanded={showShop}
+                      className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="h-9 w-9 rounded-xl bg-emerald-500/15 text-emerald-800 flex items-center justify-center shrink-0">
+                          <ShoppingBag className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-extrabold text-slate-900 truncate">
+                            فروشگاه آکادمی (خرید با کیف پول)
+                          </h3>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            خرید محصولات با موجودی کیف پول آکادمی
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronDown
+                        className={`h-4 w-4 text-slate-500 transition-transform shrink-0 ${
+                          showShop ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {showShop && (
+                      <div className="border-t border-slate-100 p-4 flex flex-wrap items-center justify-between gap-3 bg-emerald-50/40">
+                        <p className="text-xs text-slate-700 leading-6">
+                          برای مشاهده محصولات و استفاده از موجودی کیف پول خود، وارد
+                          فروشگاه شوید.
+                        </p>
+                        <Link
+                          href={`/shop?athleteId=${encodeURIComponent(user.id)}`}
+                          className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 text-xs font-black transition shrink-0"
+                        >
+                          <ShoppingBag className="h-4 w-4" />
+                          <span>ورود به فروشگاه آکادمی</span>
+                        </Link>
+                      </div>
+                    )}
+                  </section>
                 )}
               </>
             )}
