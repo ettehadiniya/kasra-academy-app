@@ -53,6 +53,14 @@ interface FeedbackPresetItem {
 
 type AttendanceStatus = "present" | "late" | "absent";
 
+const XP_RULES = {
+  present: 20,
+  late: 10,
+  absent: 0,
+  evalPerPoint: 10,
+  evalMax: 50,
+} as const;
+
 interface CoachCourtPanelProps {
   coachClasses: CoachClassItem[];
   briefing: CoachBriefingRow[];
@@ -577,9 +585,13 @@ export default function CoachCourtPanel({
             ev.learning_score <= 5
           ) {
             nextScores[ev.athlete_id] = ev.learning_score;
-            if (typeof ev.xp_awarded === "number") {
-              nextXp[ev.athlete_id] = ev.xp_awarded;
-            }
+            const normalizedXp = Math.min(
+              XP_RULES.evalMax,
+              typeof ev.xp_awarded === "number"
+                ? ev.xp_awarded
+                : ev.learning_score * XP_RULES.evalPerPoint
+            );
+            nextXp[ev.athlete_id] = normalizedXp;
           }
           if (typeof ev.note === "string" && ev.note.trim()) {
             nextNotes[ev.athlete_id] = ev.note.trim();
@@ -723,6 +735,7 @@ export default function CoachCourtPanel({
           session_date: sessionDate || getTodayIso(),
           session_date_jalali: toJalaliNumeric(sessionDate || getTodayIso()),
           status,
+          xp_points: XP_RULES[status],
         }),
       });
 
@@ -777,11 +790,13 @@ export default function CoachCourtPanel({
 
     const previousScore = scoreMap[row.athlete_id];
     const previousXp = xpMap[row.athlete_id];
+    const targetXp = Math.min(XP_RULES.evalMax, score * XP_RULES.evalPerPoint);
     const requestKey = `${selectedClassId}::${sessionNumber}::${actorId}`;
 
     setErrorMsg(null);
     setInfoMsg(null);
     setScoreMap((prev) => ({ ...prev, [row.athlete_id]: score }));
+    setXpMap((prev) => ({ ...prev, [row.athlete_id]: targetXp }));
     setSavingScoreMap((prev) => ({ ...prev, [row.athlete_id]: true }));
 
     try {
@@ -795,6 +810,7 @@ export default function CoachCourtPanel({
           sessionNumber,
           evalDate: sessionDate || getTodayIso(),
           score,
+          xpAwarded: targetXp,
         }),
       });
 
@@ -807,7 +823,10 @@ export default function CoachCourtPanel({
 
       if (contextKeyRef.current !== requestKey) return;
 
-      const xpAwarded = Number(data?.xpAwarded || 0);
+      const xpAwarded = Math.min(
+        XP_RULES.evalMax,
+        Number(data?.xpAwarded ?? targetXp)
+      );
       setXpMap((prev) => ({ ...prev, [row.athlete_id]: xpAwarded }));
       if (data?.xpLedgerWarning) {
         setErrorMsg(String(data.xpLedgerWarning));
@@ -993,6 +1012,7 @@ export default function CoachCourtPanel({
           records: unmarkedRows.map((a) => ({
             athlete_id: a.athlete_id,
             status: "present",
+            xp_points: XP_RULES.present,
           })),
         }),
       });
@@ -1019,7 +1039,7 @@ export default function CoachCourtPanel({
       });
       setShowOnlyUnmarked(false);
       setInfoMsg(
-        `${savedIds.length.toLocaleString("fa-IR")} بازیکن ثبت‌نشده با وضعیت «حاضر» ذخیره شدند.`
+        `${savedIds.length.toLocaleString("fa-IR")} بازیکن ثبت‌نشده با وضعیت «حاضر» (+${XP_RULES.present.toLocaleString("fa-IR")} XP) ذخیره شدند.`
       );
     } catch (err: unknown) {
       if (contextKeyRef.current === requestKey) {
@@ -1576,42 +1596,57 @@ export default function CoachCourtPanel({
                     type="button"
                     disabled={isCurrentLocked || isSaving || bulkSaving}
                     onClick={() => handleSetAttendance(row, "present")}
-                    className={`min-h-[54px] rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 border transition active:scale-[0.98] disabled:opacity-60 ${
+                    className={`min-h-[54px] rounded-xl text-xs sm:text-sm font-black flex flex-col items-center justify-center gap-0.5 border transition active:scale-[0.98] disabled:opacity-60 ${
                       currentStatus === "present"
                         ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
                         : "bg-emerald-50/70 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
                     }`}
                   >
-                    <Check className="h-4 w-4 shrink-0" />
-                    <span>حاضر</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Check className="h-4 w-4 shrink-0" />
+                      <span>حاضر</span>
+                    </span>
+                    <span className="text-[10px] font-bold opacity-85">
+                      +{XP_RULES.present.toLocaleString("fa-IR")} XP
+                    </span>
                   </button>
 
                   <button
                     type="button"
                     disabled={isCurrentLocked || isSaving || bulkSaving}
                     onClick={() => handleSetAttendance(row, "late")}
-                    className={`min-h-[54px] rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 border transition active:scale-[0.98] disabled:opacity-60 ${
+                    className={`min-h-[54px] rounded-xl text-xs sm:text-sm font-black flex flex-col items-center justify-center gap-0.5 border transition active:scale-[0.98] disabled:opacity-60 ${
                       currentStatus === "late"
                         ? "bg-amber-500 text-white border-amber-500 shadow-sm"
                         : "bg-amber-50/70 text-amber-800 border-amber-200 hover:bg-amber-100"
                     }`}
                   >
-                    <Clock className="h-4 w-4 shrink-0" />
-                    <span>تأخیر</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-4 w-4 shrink-0" />
+                      <span>تأخیر</span>
+                    </span>
+                    <span className="text-[10px] font-bold opacity-85">
+                      +{XP_RULES.late.toLocaleString("fa-IR")} XP
+                    </span>
                   </button>
 
                   <button
                     type="button"
                     disabled={isCurrentLocked || isSaving || bulkSaving}
                     onClick={() => handleSetAttendance(row, "absent")}
-                    className={`min-h-[54px] rounded-xl text-sm font-black inline-flex items-center justify-center gap-1.5 border transition active:scale-[0.98] disabled:opacity-60 ${
+                    className={`min-h-[54px] rounded-xl text-xs sm:text-sm font-black flex flex-col items-center justify-center gap-0.5 border transition active:scale-[0.98] disabled:opacity-60 ${
                       currentStatus === "absent"
                         ? "bg-rose-600 text-white border-rose-600 shadow-sm"
                         : "bg-rose-50/70 text-rose-800 border-rose-200 hover:bg-rose-100"
                     }`}
                   >
-                    <X className="h-4 w-4 shrink-0" />
-                    <span>غایب</span>
+                    <span className="inline-flex items-center gap-1">
+                      <X className="h-4 w-4 shrink-0" />
+                      <span>غایب</span>
+                    </span>
+                    <span className="text-[10px] font-bold opacity-85">
+                      {XP_RULES.absent.toLocaleString("fa-IR")} XP
+                    </span>
                   </button>
                 </div>
 
@@ -1619,7 +1654,7 @@ export default function CoachCourtPanel({
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
                   <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-slate-700">
                     <Sparkles className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                    <span>یادگیری محتوای جلسه (۱ تا ۵):</span>
+                    <span>یادگیری جلسه (هر نمره ۱۰ XP • سقف ۵۰):</span>
                     {currentXp !== undefined && (
                       <span className="rounded-md bg-amber-100 text-amber-900 px-1.5 py-0.5 text-[10px] font-black">
                         +{currentXp.toLocaleString("fa-IR")} XP
