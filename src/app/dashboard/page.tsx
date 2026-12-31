@@ -739,6 +739,9 @@ export default function DashboardPage() {
                 const adminDiscountPct = Number(
                   child.admin_discount_percent || 0
                 );
+                const homeDrillsOpen = Boolean(
+                  parentOpenSections[`drills-${child.athlete_id}`]
+                );
                 const reportCardOpen = Boolean(
                   parentOpenSections[`card-${child.athlete_id}`]
                 );
@@ -866,6 +869,42 @@ export default function DashboardPage() {
 
                     {!isChildRestricted && (
                       <div className="space-y-3">
+                        <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden print:hidden">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              toggleParentSection(`drills-${child.athlete_id}`)
+                            }
+                            aria-expanded={homeDrillsOpen}
+                            className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="h-9 w-9 rounded-xl bg-amber-500/15 text-amber-800 flex items-center justify-center shrink-0">
+                                <Dumbbell className="h-4 w-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <h3 className="text-sm font-extrabold text-slate-900 truncate">
+                                  تمرینات خانگی — {child.athlete_name}
+                                </h3>
+                                <p className="text-[11px] text-slate-500 truncate">
+                                  مشاهده تمرین‌های اختصاص‌داده‌شده توسط مربی و وضعیت تیک هفته
+                                </p>
+                              </div>
+                            </div>
+                            <ChevronDown
+                              className={`h-4 w-4 text-slate-500 transition-transform shrink-0 ${
+                                homeDrillsOpen ? "rotate-180" : ""
+                              }`}
+                            />
+                          </button>
+
+                          {homeDrillsOpen && (
+                            <div className="border-t border-slate-100 p-3 sm:p-4 bg-amber-50/30">
+                              <AthleteEngagementHub athleteId={child.athlete_id} />
+                            </div>
+                          )}
+                        </section>
+
                         <div className="print:hidden">
                           <AthleteInsuranceCard
                             athleteId={child.athlete_id}
