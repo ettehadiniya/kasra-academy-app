@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
 import {
   TrendingUp,
   TrendingDown,
@@ -16,6 +17,7 @@ import {
   Building2,
   UserCheck,
   Package,
+  Landmark,
 } from "lucide-react";
 
 interface TermItem {
@@ -69,6 +71,22 @@ interface FinancialSummary {
   netProfit: number;
 }
 
+interface WalletEscrowSummary {
+  total_topup_inflow: number;
+  total_xp_converted: number;
+  total_spent_on_tuition: number;
+  total_spent_on_shop: number;
+  current_escrow_liability: number;
+}
+
+const INITIAL_ESCROW: WalletEscrowSummary = {
+  total_topup_inflow: 0,
+  total_xp_converted: 0,
+  total_spent_on_tuition: 0,
+  total_spent_on_shop: 0,
+  current_escrow_liability: 0,
+};
+
 const INCOME_CATEGORIES = [
   "اسپانسر",
   "کمک مالی / حمایت",
@@ -113,6 +131,8 @@ export default function AdminFinancialLedger({
     totalExpenses: 0,
     netProfit: 0,
   });
+  const [walletEscrow, setWalletEscrow] =
+    useState<WalletEscrowSummary>(INITIAL_ESCROW);
   const [classesFinance, setClassesFinance] = useState<ClassFinanceItem[]>([]);
   const [classDrafts, setClassDrafts] = useState<
     Record<string, ClassFinanceItem>
@@ -152,10 +172,34 @@ export default function AdminFinancialLedger({
         const targetTerm = termIdOverride ?? selectedTermId;
         if (targetTerm) qs.set("termId", targetTerm);
 
-        const res = await fetch(
-          `/api/admin/financial-summary?${qs.toString()}`,
-          { cache: "no-store" }
-        );
+        const [res, escrowRes] = await Promise.all([
+          fetch(`/api/admin/financial-summary?${qs.toString()}`, {
+            cache: "no-store",
+          }),
+          supabase
+            .from("academy_wallet_escrow_view")
+            .select(
+              "total_topup_inflow, total_xp_converted, total_spent_on_tuition, total_spent_on_shop, current_escrow_liability"
+            )
+            .maybeSingle(),
+        ]);
+
+        if (!escrowRes.error && escrowRes.data) {
+          setWalletEscrow({
+            total_topup_inflow: Number(escrowRes.data.total_topup_inflow || 0),
+            total_xp_converted: Number(escrowRes.data.total_xp_converted || 0),
+            total_spent_on_tuition: Number(
+              escrowRes.data.total_spent_on_tuition || 0
+            ),
+            total_spent_on_shop: Number(
+              escrowRes.data.total_spent_on_shop || 0
+            ),
+            current_escrow_liability: Number(
+              escrowRes.data.current_escrow_liability || 0
+            ),
+          });
+        }
+
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           setFeedback({
@@ -461,6 +505,47 @@ export default function AdminFinancialLedger({
           </div>
           <div className="text-[10px] text-amber-800 mt-0.5">
             محاسبه خودکار پس از کسر تعطیلی و غیبت
+          </div>
+        </div>
+      </div>
+
+      {/* نوار تفکیکی بدهی امانی کیف پول (خارج از سود و زیان ترم) */}
+      <div className="rounded-2xl bg-indigo-50/80 border border-indigo-200 p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-1.5 text-xs font-black text-indigo-950">
+            <Landmark className="h-4 w-4 text-indigo-700 shrink-0" />
+            <span>بدهی امانی کیف پول اعضا (خارج از سود و زیان ترم)</span>
+          </div>
+          <p className="text-[10px] text-indigo-800">
+            شارژهای کارت‌به‌کارت و تبدیل XP تا زمان مصرف در شهریه یا فروشگاه،
+            بدهی امانی محسوب شده و در سود خالص ترم لحاظ نمی‌شوند.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="rounded-xl bg-white border border-indigo-200 px-3 py-1.5 text-center">
+            <div className="text-[10px] text-slate-500 font-bold">
+              مانده امانی فعلی
+            </div>
+            <div className="text-sm font-black text-indigo-950">
+              {loading
+                ? "..."
+                : walletEscrow.current_escrow_liability.toLocaleString("fa-IR")}{" "}
+              تومان
+            </div>
+          </div>
+          <div className="text-[10px] text-indigo-900 space-y-0.5 font-bold">
+            <div>
+              شارژ کارت‌به‌کارت:{" "}
+              {walletEscrow.total_topup_inflow.toLocaleString("fa-IR")} | تبدیل
+              XP: {walletEscrow.total_xp_converted.toLocaleString("fa-IR")}
+            </div>
+            <div>
+              مصرف در شهریه:{" "}
+              {walletEscrow.total_spent_on_tuition.toLocaleString("fa-IR")} |
+              مصرف در فروشگاه:{" "}
+              {walletEscrow.total_spent_on_shop.toLocaleString("fa-IR")}
+            </div>
           </div>
         </div>
       </div>
