@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
 import ShopWalletPayButton from "@/components/ShopWalletPayButton";
 import { CheckCircle2, AlertCircle, ShoppingBag, Wallet } from "lucide-react";
 
@@ -18,6 +17,7 @@ interface StoredUser {
 interface ChildProfile {
   id: string;
   full_name: string;
+  member_code?: string | null;
 }
 
 interface QuickOrderResult {
@@ -47,6 +47,7 @@ export default function QuickOrderBox({
   const [childrenList, setChildrenList] = useState<ChildProfile[]>([]);
   const [selectedAthleteId, setSelectedAthleteId] = useState<string>("");
   const [loadingChildren, setLoadingChildren] = useState<boolean>(false);
+  const [childrenError, setChildrenError] = useState<string | null>(null);
 
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -97,24 +98,41 @@ export default function QuickOrderBox({
 
         if (role === "parent") {
           setLoadingChildren(true);
+          setChildrenError(null);
           try {
-            const { data, error: childErr } = await supabase
-              .from("profiles")
-              .select("id, full_name")
-              .eq("parent_id", id)
-              .order("full_name", { ascending: true });
+            const qs = new URLSearchParams({ actorProfileId: id });
+            const res = await fetch(`/api/wallet/children?${qs.toString()}`, {
+              cache: "no-store",
+            });
+            const data = (await res.json().catch(() => ({}))) as {
+              children?: ChildProfile[];
+              error?: string;
+            };
 
-            if (!cancelled && !childErr && Array.isArray(data)) {
-              const kids: ChildProfile[] = data
-                .filter((row) => UUID_REGEX.test(String(row?.id || "")))
-                .map((row) => ({
-                  id: String(row.id),
-                  full_name: String(row.full_name || "ورزشکار"),
-                }));
-              setChildrenList(kids);
-              if (kids.length > 0) {
-                setSelectedAthleteId(kids[0].id);
-              }
+            if (cancelled) return;
+
+            if (!res.ok) {
+              setChildrenError(
+                data?.error || "خطا در دریافت لیست فرزندان از سرور."
+              );
+              return;
+            }
+
+            const kids = (Array.isArray(data?.children) ? data.children : [])
+              .filter((row) => UUID_REGEX.test(String(row?.id || "")))
+              .map((row) => ({
+                id: String(row.id),
+                full_name: String(row.full_name || "ورزشکار"),
+                member_code: row.member_code ? String(row.member_code) : null,
+              }));
+
+            setChildrenList(kids);
+            if (kids.length > 0) {
+              setSelectedAthleteId(kids[0].id);
+            }
+          } catch {
+            if (!cancelled) {
+              setChildrenError("ارتباط با سرور برای دریافت کیف پول برقرار نشد.");
             }
           } finally {
             if (!cancelled) setLoadingChildren(false);
@@ -140,6 +158,7 @@ export default function QuickOrderBox({
         UUID_REGEX.test(result.order_id) &&
         !paidWithWallet
     );
+    const activeChild = childrenList.find((k) => k.id === selectedAthleteId);
 
     return (
       <div dir="rtl" className="space-y-3 text-xs">
@@ -224,12 +243,36 @@ export default function QuickOrderBox({
           </p>
         </div>
 
-        {/* گزینه پرداخت سریع از کیف پول برای کاربران واردشده */}
-        {!paidWithWallet && actorUser && loadingChildren && (
+        {/* وضعیت دریافت کیف پول فرزندان برای حساب والد */}
+        {!paidWithWallet && actorUser?.role === "parent" && loadingChildren && (
           <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-center text-[11px] text-slate-500">
             در حال بررسی کیف پول فرزندان...
           </div>
         )}
+
+        {!paidWithWallet &&
+          actorUser?.role === "parent" &&
+          !loadingChildren &&
+          childrenError && (
+            <div className="flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>
+                پرداخت از کیف پول موقتاً در دسترس نیست ({childrenError}). لطفاً
+                از روش کارت‌به‌کارت استفاده کنید.
+              </span>
+            </div>
+          )}
+
+        {!paidWithWallet &&
+          actorUser?.role === "parent" &&
+          !loadingChildren &&
+          !childrenError &&
+          childrenList.length === 0 && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-bold text-slate-700">
+              هنوز ورزشکاری به حساب کاربری والد شما متصل نشده است؛ پرداخت را از
+              طریق کارت‌به‌کارت انجام دهید یا با مدیریت هماهنگ کنید.
+            </div>
+          )}
 
         {canUseWallet && actorUser && (
           <div className="space-y-2">
@@ -247,11 +290,26 @@ export default function QuickOrderBox({
                   {childrenList.map((kid) => (
                     <option key={kid.id} value={kid.id}>
                       {kid.full_name}
+                      {kid.member_code ? ` (${kid.member_code})` : ""}
                     </option>
                   ))}
                 </select>
               </div>
             )}
+
+            {actorUser.role === "parent" &&
+              childrenList.length === 1 &&
+              activeChild && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2 flex items-center gap-1.5 text-[11px] font-bold text-emerald-900">
+                  <Wallet className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                  <span>
+                    کیف پول متصل: {activeChild.full_name}
+                    {activeChild.member_code
+                      ? ` (${activeChild.member_code})`
+                      : ""}
+                  </span>
+                </div>
+              )}
 
             <ShopWalletPayButton
               key={`${result.order_id}-${selectedAthleteId}`}
