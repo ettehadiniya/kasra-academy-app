@@ -11,7 +11,7 @@ interface ProductRow {
   id: string;
   title: string;
   price: number;
-  stock: number;
+  stock_qty: number;
   description?: string | null;
   image_url?: string | null;
 }
@@ -31,7 +31,7 @@ function ShopContent() {
       setErrorMsg(null);
       const { data, error } = await supabase
         .from("products")
-        .select("id, title, price, stock, description, image_url")
+        .select("id, title, price, stock_qty, description, image_url")
         .eq("is_active", true)
         .order("created_at", { ascending: false });
 
@@ -94,7 +94,7 @@ function ShopContent() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {products.map((p) => {
-              const inStock = Number(p.stock || 0) > 0;
+              const inStock = Number(p.stock_qty || 0) > 0;
               return (
                 <div
                   key={p.id}
@@ -126,7 +126,7 @@ function ShopContent() {
                         {Number(p.price || 0).toLocaleString("fa-IR")} تومان
                       </span>
                       <span className="text-[11px] font-bold text-slate-500">
-                        موجودی: {Number(p.stock || 0).toLocaleString("fa-IR")}
+                        موجودی: {Number(p.stock_qty || 0).toLocaleString("fa-IR")}
                       </span>
                     </div>
 
@@ -154,7 +154,12 @@ function ShopContent() {
 
       {selectedProduct && (
         <QuickOrderBox
-          product={selectedProduct}
+          product={{
+            id: selectedProduct.id,
+            title: selectedProduct.title,
+            price: selectedProduct.price,
+            stock: selectedProduct.stock_qty,
+          }}
           initialAthleteId={athleteId}
           onClose={() => setSelectedProduct(null)}
           onOrderCompleted={() => {
@@ -163,7 +168,7 @@ function ShopContent() {
                 item.id === selectedProduct.id
                   ? {
                       ...item,
-                      stock: Math.max(0, Number(item.stock || 0) - 1),
+                      stock_qty: Math.max(0, Number(item.stock_qty || 0) - 1),
                     }
                   : item
               )
