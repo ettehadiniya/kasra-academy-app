@@ -11,6 +11,7 @@ import CoachCourtPanel, { CoachClassItem } from "@/components/CoachCourtPanel";
 import CoachHomeDrillQuickBar from "@/components/CoachHomeDrillQuickBar";
 import TargetedDrillAssigner from "@/components/TargetedDrillAssigner";
 import CoachPayrollPanel from "@/components/CoachPayrollPanel";
+import CoachPortalHub from "@/components/CoachPortalHub";
 import AthleteEngagementHub from "@/components/AthleteEngagementHub";
 import AthletePortalHub from "@/components/AthletePortalHub";
 import ParentPortalHub from "@/components/ParentPortalHub";
@@ -33,10 +34,8 @@ import {
   LogOut,
   Users,
   CheckCircle2,
-  Wallet,
   Award,
   Camera,
-  Dumbbell,
   Lock,
   ShoppingBag,
   Activity,
@@ -172,9 +171,7 @@ export default function DashboardPage() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [uploadingSelfAvatar, setUploadingSelfAvatar] = useState(false);
 
-  const [showHomeDrills, setShowHomeDrills] = useState(false);
   const [showMotionAnalysis, setShowMotionAnalysis] = useState(false);
-  const [showPayroll, setShowPayroll] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
 
   useEffect(() => {
@@ -626,97 +623,55 @@ export default function DashboardPage() {
 
         {isCoach && (
           <div className="space-y-4">
-            <CoachCourtPanel
-              coachClasses={coachClasses}
-              briefing={briefing}
-              avatarsById={avatarsById}
-              recordedBy={user.is_demo ? null : user.id}
-              onOpenAthlete={(athlete) => setSelectedAthlete(athlete)}
-            />
-
-            {!user.is_demo && (
-              <>
-                <div className="print:hidden">
+            <CoachPortalHub
+              coachId={user.id}
+              coachName={user.full_name}
+              classesCount={coachClasses.length}
+              athletesCount={coachAthletes.length}
+              isDemo={Boolean(user.is_demo)}
+              sections={{
+                court: (
+                  <CoachCourtPanel
+                    coachClasses={coachClasses}
+                    briefing={briefing}
+                    avatarsById={avatarsById}
+                    recordedBy={user.is_demo ? null : user.id}
+                    onOpenAthlete={(athlete) => setSelectedAthlete(athlete)}
+                  />
+                ),
+                home_drills: !user.is_demo ? (
+                  <div className="space-y-4">
+                    <TargetedDrillAssigner
+                      actorProfileId={user.id}
+                      role={user.role as "coach" | "instructor"}
+                    />
+                    <CoachHomeDrillQuickBar
+                      selectedClassCode={coachClasses[0]?.class_code}
+                      classIdMap={coachClassIdMap}
+                      actorProfileId={user.id}
+                    />
+                  </div>
+                ) : undefined,
+                motion_analysis: !user.is_demo ? (
+                  <MotionAnalysisManager
+                    actorProfileId={user.id}
+                    athletes={coachAthletes}
+                  />
+                ) : undefined,
+                payroll: !user.is_demo ? (
+                  <CoachPayrollPanel
+                    actorProfileId={user.id}
+                    role={user.role as "coach" | "instructor"}
+                  />
+                ) : undefined,
+                wallet: !user.is_demo ? (
                   <ReferralWalletCard
                     key={`coach-wallet-${user.id}-${walletRefreshKey}`}
                     profileId={user.id}
                   />
-                </div>
-
-                <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                      <Activity className="h-4 w-4 text-rose-800" />
-                      <span>آنالیز حرکتی و بیومکانیک (Canvas و گزارش دوگانه)</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowMotionAnalysis((prev) => !prev)}
-                      className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 text-xs font-bold transition"
-                    >
-                      {showMotionAnalysis ? "بستن" : "باز کردن آنالیز حرکتی"}
-                    </button>
-                  </div>
-                  {showMotionAnalysis && (
-                    <MotionAnalysisManager
-                      actorProfileId={user.id}
-                      athletes={coachAthletes}
-                    />
-                  )}
-                </section>
-
-                <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                      <Dumbbell className="h-4 w-4 text-rose-800" />
-                      <span>تکالیف خانگی و تأیید ارسال‌ها</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowHomeDrills((prev) => !prev)}
-                      className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 text-xs font-bold transition"
-                    >
-                      {showHomeDrills ? "بستن" : "مدیریت تکالیف"}
-                    </button>
-                  </div>
-                  {showHomeDrills && (
-                    <div className="space-y-4">
-                      <TargetedDrillAssigner
-                        actorProfileId={user.id}
-                        role={user.role as "coach" | "instructor"}
-                      />
-                      <CoachHomeDrillQuickBar
-                        selectedClassCode={coachClasses[0]?.class_code}
-                        classIdMap={coachClassIdMap}
-                        actorProfileId={user.id}
-                      />
-                    </div>
-                  )}
-                </section>
-
-                <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                      <Wallet className="h-4 w-4 text-rose-800" />
-                      <span>جلسات و حق‌الزحمه من</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowPayroll((prev) => !prev)}
-                      className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 text-xs font-bold transition"
-                    >
-                      {showPayroll ? "بستن" : "مشاهده حق‌الزحمه"}
-                    </button>
-                  </div>
-                  {showPayroll && (
-                    <CoachPayrollPanel
-                      actorProfileId={user.id}
-                      role={user.role as "coach" | "instructor"}
-                    />
-                  )}
-                </section>
-              </>
-            )}
+                ) : undefined,
+              }}
+            />
 
             {selectedAthlete && (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm print:static print:bg-white print:p-0 print:block">
