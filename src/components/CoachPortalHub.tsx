@@ -2,6 +2,9 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import BasketballTileBackdrop, {
+  BasketballBackdropVariant,
+} from "@/components/BasketballTileBackdrop";
 import {
   Dumbbell,
   Activity,
@@ -26,6 +29,7 @@ interface CoachPortalHubProps {
   classesCount: number;
   athletesCount: number;
   isDemo?: boolean;
+  darkMode?: boolean;
   sections: Partial<Record<CoachSectionId, React.ReactNode>>;
 }
 
@@ -37,6 +41,7 @@ interface TileConfig {
   gradient: string;
   border: string;
   iconBg: string;
+  backdrop: BasketballBackdropVariant;
   alertCount: number;
   alertText?: string;
 }
@@ -47,6 +52,7 @@ export default function CoachPortalHub({
   classesCount,
   athletesCount,
   isDemo = false,
+  darkMode = false,
   sections,
 }: CoachPortalHubProps) {
   const [activeSection, setActiveSection] = useState<CoachSectionId | null>(
@@ -59,14 +65,65 @@ export default function CoachPortalHub({
       setPendingDrillApprovals(0);
       return;
     }
+
     try {
-      const { count, error } = await supabase
+      const { data: myClasses, error: clsErr } = await supabase
+        .from("classes")
+        .select("id")
+        .or(`coach_id.eq.${coachId},assistant_coach_id.eq.${coachId}`);
+
+      if (clsErr) {
+        setPendingDrillApprovals(0);
+        return;
+      }
+
+      const classIds = Array.from(
+        new Set(
+          ((myClasses ?? []) as Array<{ id: string | null }>)
+            .map((c) => c.id)
+            .filter((id): id is string => Boolean(id))
+        )
+      );
+
+      if (classIds.length === 0) {
+        setPendingDrillApprovals(0);
+        return;
+      }
+
+      const { data: enrollments, error: enrErr } = await supabase
+        .from("enrollments")
+        .select("athlete_id")
+        .in("class_id", classIds)
+        .eq("enrollment_status", "active");
+
+      if (enrErr) {
+        setPendingDrillApprovals(0);
+        return;
+      }
+
+      const athleteIds = Array.from(
+        new Set(
+          ((enrollments ?? []) as Array<{ athlete_id: string | null }>)
+            .map((e) => e.athlete_id)
+            .filter((id): id is string => Boolean(id))
+        )
+      );
+
+      if (athleteIds.length === 0) {
+        setPendingDrillApprovals(0);
+        return;
+      }
+
+      const { count, error: subErr } = await supabase
         .from("athlete_drill_submissions")
         .select("id", { count: "exact", head: true })
+        .in("athlete_id", athleteIds)
         .eq("status", "completed_by_athlete");
 
-      if (!error && typeof count === "number") {
+      if (!subErr && typeof count === "number") {
         setPendingDrillApprovals(count);
+      } else {
+        setPendingDrillApprovals(0);
       }
     } catch {
       // خطای شبکه پنل را متوقف نکند
@@ -91,6 +148,7 @@ export default function CoachPortalHub({
       gradient: "from-slate-800 to-slate-950",
       border: "border-amber-400/50",
       iconBg: "bg-amber-400/20 text-amber-300",
+      backdrop: "court",
       alertCount: 0,
     },
     {
@@ -98,9 +156,12 @@ export default function CoachPortalHub({
       title: "تکالیف خانگی و تأیید",
       subtitle: "تخصیص هفتگی و بررسی ارسال‌ها",
       icon: Dumbbell,
-      gradient: "from-rose-600 to-rose-800",
+      gradient: darkMode
+        ? "from-rose-900 to-rose-950"
+        : "from-rose-600 to-rose-800",
       border: "border-rose-400/50",
       iconBg: "bg-white/20 text-white",
+      backdrop: "ball",
       alertCount: pendingDrillApprovals,
       alertText: "در انتظار تأیید",
     },
@@ -109,9 +170,12 @@ export default function CoachPortalHub({
       title: "آنالیز حرکتی و بیومکانیک",
       subtitle: "Canvas، زوایا و گزارش دوگانه",
       icon: Activity,
-      gradient: "from-sky-600 to-blue-800",
+      gradient: darkMode
+        ? "from-sky-900 to-slate-950"
+        : "from-sky-600 to-blue-800",
       border: "border-sky-400/50",
       iconBg: "bg-white/20 text-white",
+      backdrop: "hoop",
       alertCount: 0,
     },
     {
@@ -119,9 +183,12 @@ export default function CoachPortalHub({
       title: "جلسات و حق‌الزحمه من",
       subtitle: "گزارش جلسات و تسویه مربی",
       icon: Wallet,
-      gradient: "from-emerald-600 to-teal-800",
+      gradient: darkMode
+        ? "from-emerald-900 to-teal-950"
+        : "from-emerald-600 to-teal-800",
       border: "border-emerald-400/50",
       iconBg: "bg-white/20 text-white",
+      backdrop: "arc",
       alertCount: 0,
     },
     {
@@ -129,9 +196,12 @@ export default function CoachPortalHub({
       title: "کیف پول و معرفی دوستان",
       subtitle: "پاداش XP و دعوت شاگردان",
       icon: Gift,
-      gradient: "from-amber-500 to-orange-600",
+      gradient: darkMode
+        ? "from-amber-700 to-orange-950"
+        : "from-amber-500 to-orange-600",
       border: "border-amber-300/60",
       iconBg: "bg-white/20 text-white",
+      backdrop: "arc",
       alertCount: 0,
     },
   ];
@@ -142,7 +212,6 @@ export default function CoachPortalHub({
 
   return (
     <div dir="rtl" className="space-y-4">
-      {/* نوار خلاصه مربی */}
       <div className="rounded-2xl bg-gradient-to-l from-slate-950 via-rose-950 to-slate-900 border border-amber-400/40 p-4 text-white shadow-md">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -190,8 +259,10 @@ export default function CoachPortalHub({
                     : tile.border
                 } p-4 sm:p-5 text-right text-white shadow-md hover:shadow-xl active:scale-[0.98] transition-all flex flex-col justify-between min-h-[144px] sm:min-h-[158px]`}
               >
+                <BasketballTileBackdrop variant={tile.backdrop} />
+
                 {hasAlert && (
-                  <div className="absolute top-3 left-3 flex items-center gap-1.5 rounded-full bg-amber-400 text-slate-950 px-2.5 py-1 text-[10px] font-black shadow-lg">
+                  <div className="relative z-10 self-start flex items-center gap-1.5 rounded-full bg-amber-400 text-slate-950 px-2.5 py-1 text-[10px] font-black shadow-lg">
                     <span className="relative flex h-2.5 w-2.5">
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-600 opacity-90" />
                       <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-600" />
@@ -205,12 +276,12 @@ export default function CoachPortalHub({
                 )}
 
                 <div
-                  className={`h-12 w-12 sm:h-14 sm:w-14 rounded-2xl ${tile.iconBg} flex items-center justify-center shadow-inner group-hover:scale-105 transition-transform`}
+                  className={`relative z-10 h-12 w-12 sm:h-14 sm:w-14 rounded-2xl ${tile.iconBg} flex items-center justify-center shadow-inner group-hover:scale-105 transition-transform`}
                 >
                   <Icon className="h-7 w-7 sm:h-8 sm:w-8" />
                 </div>
 
-                <div className="mt-4">
+                <div className="relative z-10 mt-4">
                   <div className="text-sm sm:text-base font-black leading-snug">
                     {tile.title}
                   </div>
