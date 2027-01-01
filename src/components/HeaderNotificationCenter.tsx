@@ -39,8 +39,7 @@ function playAlertChime() {
     const ctx = new AudioCtx();
     const now = ctx.currentTime;
 
-    const notes = [784, 1046.5];
-    notes.forEach((freq, idx) => {
+    [784, 1046.5].forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = "triangle";
@@ -61,7 +60,7 @@ function playAlertChime() {
       void ctx.close().catch(() => {});
     }, 900);
   } catch {
-    // اگر مرورگر پخش خودکار را مسدود کرده باشد خطا ندهد
+    // نادیده گرفتن خطای پخش خودکار
   }
 }
 
@@ -72,22 +71,19 @@ function isNotificationForUser(
   classIds: Set<string>
 ): boolean {
   if (row.is_active === false) return false;
+  const mode = (
+    row.target_user_id
+      ? "user"
+      : row.target_type || row.target_scope || "all"
+  ).toLowerCase();
 
-  const mode = (row.target_user_id ? "user" : row.target_type || row.target_scope || "all").toLowerCase();
-
-  if (row.target_user_id) {
-    return row.target_user_id === userId;
-  }
+  if (row.target_user_id) return row.target_user_id === userId;
   if (mode === "all") return true;
-  if (mode === "role") {
-    return !row.target_role || row.target_role === role;
-  }
+  if (mode === "role") return !row.target_role || row.target_role === role;
   if (mode === "class") {
     return Boolean(row.target_class_id && classIds.has(row.target_class_id));
   }
-  if (row.target_role) {
-    return row.target_role === role;
-  }
+  if (row.target_role) return row.target_role === role;
   return true;
 }
 
@@ -158,10 +154,8 @@ export default function HeaderNotificationCenter({
 
   const loadUnreadCount = useCallback(async () => {
     if (!userId || isDemo) return;
-
     try {
       const classIds = new Set<string>();
-
       if (role === "coach" || role === "instructor") {
         const { data: cls } = await supabase
           .from("classes")
@@ -231,22 +225,19 @@ export default function HeaderNotificationCenter({
 
       if (prevUnreadRef.current !== null && unread > prevUnreadRef.current) {
         setFreshPulse(true);
-        if (soundEnabledRef.current) {
-          playAlertChime();
-        }
+        if (soundEnabledRef.current) playAlertChime();
         window.setTimeout(() => setFreshPulse(false), 5000);
       }
 
       prevUnreadRef.current = unread;
       setUnreadCount(unread);
     } catch {
-      // خطای شبکه باعث از کار افتادن هدر نشود
+      // خطای شبکه هدر را متوقف نکند
     }
   }, [userId, role, isDemo, seenStorageKey]);
 
   useEffect(() => {
     if (!userId || isDemo) return;
-
     checkPushPermission();
     void loadUnreadCount();
 
@@ -254,21 +245,12 @@ export default function HeaderNotificationCenter({
       .channel(`kasra-header-notif-${userId}`)
       .on(
         "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "notifications",
-        },
-        () => {
-          void loadUnreadCount();
-        }
+        { event: "*", schema: "public", table: "notifications" },
+        () => void loadUnreadCount()
       )
       .subscribe();
 
-    const intervalId = window.setInterval(() => {
-      void loadUnreadCount();
-    }, 15000);
-
+    const intervalId = window.setInterval(() => void loadUnreadCount(), 15000);
     const onFocus = () => {
       checkPushPermission();
       void loadUnreadCount();
@@ -294,11 +276,8 @@ export default function HeaderNotificationCenter({
           const nextOpen = !open;
           setOpen(nextOpen);
           checkPushPermission();
-          if (nextOpen) {
-            markAllSeenNow();
-          } else {
-            void loadUnreadCount();
-          }
+          if (nextOpen) markAllSeenNow();
+          else void loadUnreadCount();
         }}
         aria-label="اعلان‌ها"
         className={`relative flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black border transition ${
