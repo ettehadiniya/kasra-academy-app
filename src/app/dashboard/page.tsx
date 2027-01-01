@@ -565,15 +565,15 @@ export default function DashboardPage() {
         darkMode ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900"
       }`}
     >
-      <section className="bg-gradient-to-l from-slate-900 via-slate-900 to-rose-950 grid grid-cols-[auto_1fr_auto] items-center gap-3 p-5 text-white shadow-sm print:hidden">
-        <div className="flex items-center gap-3.5 min-w-0">
+      <section className="bg-gradient-to-l from-slate-900 via-slate-900 to-rose-950 flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5 sm:py-5 text-white shadow-sm print:hidden">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <UserAvatar
             name={user.full_name}
             avatarUrl={user.avatar_url}
             size="lg"
           />
           <div className="min-w-0">
-            <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+            <span className="inline-block rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300 whitespace-nowrap">
               {isAdmin
                 ? "پنل مدیر آکادمی"
                 : isCoach
@@ -582,13 +582,13 @@ export default function DashboardPage() {
                 ? "پنل ورزشکار"
                 : "پنل ولی / والدین"}
             </span>
-            <h1 className="mt-1 text-lg font-black truncate">
+            <h1 className="mt-1 text-base sm:text-lg font-black leading-snug break-words">
               {user.full_name}
             </h1>
           </div>
         </div>
 
-        <div className="flex items-center justify-center px-2">
+        <div className="flex items-center gap-2 shrink-0">
           {!user.is_demo && !isAdmin && (
             <HeaderNotificationCenter
               userId={user.id}
@@ -598,9 +598,7 @@ export default function DashboardPage() {
               onPushStatusChange={(needsAlert) => setPushAlertActive(needsAlert)}
             />
           )}
-        </div>
 
-        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={toggleTheme}
