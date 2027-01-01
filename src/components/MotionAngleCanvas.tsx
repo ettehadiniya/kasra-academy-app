@@ -8,6 +8,7 @@ import {
   Download,
   Check,
   Video,
+  Camera,
   Image as ImageIcon,
 } from "lucide-react";
 
@@ -44,7 +45,8 @@ export default function MotionAngleCanvas({
 }: MotionAngleCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const [mediaType, setMediaType] = useState<"none" | "image" | "video">("none");
   const [imageObj, setImageObj] = useState<HTMLImageElement | null>(null);
@@ -73,7 +75,7 @@ export default function MotionAngleCanvas({
       ctx.font = "bold 14px sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(
-        "ابتدا یک عکس یا فریم ویدیو بارگذاری کنید",
+        "با دوربین فیلم بگیرید یا یک عکس/ویدیو از گالری انتخاب کنید",
         canvas.width / 2,
         canvas.height / 2
       );
@@ -150,6 +152,13 @@ export default function MotionAngleCanvas({
     redraw();
   }, [redraw, canvasSize]);
 
+  // آزادسازی حافظه آدرس ویدیو هنگام تغییر یا بسته شدن کامپوننت
+  useEffect(() => {
+    return () => {
+      if (videoUrl) URL.revokeObjectURL(videoUrl);
+    };
+  }, [videoUrl]);
+
   function fitDimensions(naturalW: number, naturalH: number) {
     const maxW = 720;
     const ratio = naturalW > maxW ? maxW / naturalW : 1;
@@ -159,9 +168,10 @@ export default function MotionAngleCanvas({
     };
   }
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  function processSelectedFile(file: File) {
+    if (videoUrl) {
+      URL.revokeObjectURL(videoUrl);
+    }
 
     const url = URL.createObjectURL(file);
     setPoints([]);
@@ -180,6 +190,13 @@ export default function MotionAngleCanvas({
         setImageObj(img);
       };
       img.src = url;
+    }
+  }
+
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (file) {
+      processSelectedFile(file);
     }
     e.target.value = "";
   }
@@ -238,7 +255,9 @@ export default function MotionAngleCanvas({
     const pos = getCanvasCoords(e);
     if (!pos) return;
 
-    const hitIdx = points.findIndex((p) => Math.hypot(p.x - pos.x, p.y - pos.y) <= 18);
+    const hitIdx = points.findIndex(
+      (p) => Math.hypot(p.x - pos.x, p.y - pos.y) <= 18
+    );
     if (hitIdx !== -1) {
       setDraggingIdx(hitIdx);
       return;
@@ -292,16 +311,35 @@ export default function MotionAngleCanvas({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {/* دکمه فیلم‌برداری مستقیم با دوربین گوشی */}
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1 rounded-xl bg-slate-800 hover:bg-slate-700 px-3 py-1.5 font-bold transition"
+            onClick={() => cameraInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-800 hover:bg-rose-700 text-white px-3 py-1.5 font-black transition"
           >
-            <Upload className="h-3.5 w-3.5" />
-            <span>انتخاب عکس/ویدیو</span>
+            <Camera className="h-3.5 w-3.5" />
+            <span>فیلم‌برداری مستقیم</span>
           </button>
           <input
-            ref={fileInputRef}
+            ref={cameraInputRef}
+            type="file"
+            accept="video/*"
+            capture="environment"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+
+          {/* دکمه بارگذاری از گالری موبایل یا سیستم */}
+          <button
+            type="button"
+            onClick={() => galleryInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 px-3 py-1.5 font-bold transition"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            <span>آپلود عکس/ویدیو</span>
+          </button>
+          <input
+            ref={galleryInputRef}
             type="file"
             accept="image/*,video/*"
             onChange={handleFileChange}
@@ -315,7 +353,7 @@ export default function MotionAngleCanvas({
                 setPoints([]);
                 setAngleDeg(null);
               }}
-              className="inline-flex items-center gap-1 rounded-xl bg-rose-900/70 hover:bg-rose-800 px-3 py-1.5 font-bold transition"
+              className="inline-flex items-center gap-1 rounded-xl bg-slate-700 hover:bg-slate-600 px-3 py-1.5 font-bold transition"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>پاک کردن نقاط</span>
@@ -331,7 +369,8 @@ export default function MotionAngleCanvas({
             src={videoUrl}
             controls
             playsInline
-            className="w-full max-h-60 rounded-lg bg-black"
+            muted
+            className="w-full max-h-64 rounded-lg bg-black"
           />
           <button
             type="button"
@@ -364,9 +403,12 @@ export default function MotionAngleCanvas({
         <div className="text-[11px] text-slate-300 inline-flex items-center gap-1.5">
           <ImageIcon className="h-3.5 w-3.5 text-slate-400" />
           <span>
-            {points.length === 0 && "نقطه اول (A) را روی یکی از استخوان‌ها کلیک کنید."}
-            {points.length === 1 && "نقطه دوم (B — مرکز مفصل/رأس زاویه) را کلیک کنید."}
-            {points.length === 2 && "نقطه سوم (C) را کلیک کنید تا زاویه محاسبه شود."}
+            {points.length === 0 &&
+              "نقطه اول (A) را روی یکی از استخوان‌ها کلیک کنید."}
+            {points.length === 1 &&
+              "نقطه دوم (B — مرکز مفصل/رأس زاویه) را کلیک کنید."}
+            {points.length === 2 &&
+              "نقطه سوم (C) را کلیک کنید تا زاویه محاسبه شود."}
             {points.length === 3 &&
               `زاویه محاسبه‌شده: ${angleDeg}° (می‌توانید نقاط را بکشید و دقیق‌تر کنید)`}
           </span>
