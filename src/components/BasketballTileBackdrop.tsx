@@ -2,8 +2,10 @@
 
 import React from "react";
 
+export type BasketballBackdropVariant = "court" | "ball" | "hoop" | "arc";
+
 interface BasketballTileBackdropProps {
-  variant?: "court" | "ball" | "hoop" | "arc";
+  variant?: BasketballBackdropVariant;
 }
 
 export default function BasketballTileBackdrop({
@@ -14,7 +16,6 @@ export default function BasketballTileBackdrop({
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 overflow-hidden select-none"
     >
-      {/* درخشش ملایم گوشه */}
       <div className="absolute -bottom-10 -left-10 h-36 w-36 rounded-full bg-amber-300/15 blur-2xl" />
 
       {variant === "ball" && (
@@ -51,7 +52,7 @@ export default function BasketballTileBackdrop({
       {variant === "arc" && (
         <svg
           viewBox="0 0 200 160"
-          className="absolute -bottom-8 -left-6 h-36 w-48 text-white/15"
+          className="absolute -bottom-8 -left-6 h-36 w-48 text-white/15 transition-transform duration-300 group-hover:scale-105"
           fill="none"
           stroke="currentColor"
           strokeWidth="2.5"
@@ -65,7 +66,7 @@ export default function BasketballTileBackdrop({
       {variant === "court" && (
         <svg
           viewBox="0 0 200 160"
-          className="absolute -bottom-6 -left-6 h-36 w-48 text-white/12"
+          className="absolute -bottom-6 -left-6 h-36 w-48 text-white/12 transition-transform duration-300 group-hover:scale-105"
           fill="none"
           stroke="currentColor"
           strokeWidth="2"
