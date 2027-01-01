@@ -14,6 +14,7 @@ import {
   FileText,
   ShoppingBag,
   ClipboardCheck,
+  MessageCircle,
   ArrowRight,
   BellRing,
   Flame,
@@ -29,7 +30,8 @@ export type ParentSectionId =
   | "surveys"
   | "report_card"
   | "report_360"
-  | "wallet_shop";
+  | "wallet_shop"
+  | "chat";
 
 interface ParentPortalHubProps {
   parentId: string;
@@ -80,12 +82,14 @@ export default function ParentPortalHub({
   const [unverifiedDrillDays, setUnverifiedDrillDays] = useState(0);
   const [unreadMotionReports, setUnreadMotionReports] = useState(0);
   const [openSurveysCount, setOpenSurveysCount] = useState(0);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
 
   const loadParentAlerts = useCallback(async () => {
     if (!parentId || !athleteId || isDemo) {
       setUnverifiedDrillDays(0);
       setUnreadMotionReports(0);
       setOpenSurveysCount(0);
+      setUnreadChatCount(0);
       return;
     }
 
@@ -109,17 +113,22 @@ export default function ParentPortalHub({
       ? supabase.from("surveys").select("id").eq("is_active", true).limit(20)
       : Promise.resolve({ data: null, error: null });
 
-    const [drillsData, motionRes, surveysRes] = await Promise.all([
+    const chatPromise = supabase
+      .from("support_messages")
+      .select("id", { count: "exact", head: true })
+      .eq("recipient_id", parentId)
+      .eq("is_read", false);
+
+    const [drillsData, motionRes, surveysRes, chatRes] = await Promise.all([
       drillsPromise,
       motionPromise,
       surveysPromise,
+      chatPromise,
     ]);
 
     if (drillsData) {
-      const items: Array<{
-        daily_logs?: Array<{ parent_verified?: boolean }>;
-      }> = Array.isArray(drillsData?.items) ? drillsData.items : [];
-
+      const items: Array<{ daily_logs?: Array<{ parent_verified?: boolean }> }> =
+        Array.isArray(drillsData?.items) ? drillsData.items : [];
       let pendingVerify = 0;
       for (const item of items) {
         for (const log of item.daily_logs ?? []) {
@@ -138,19 +147,17 @@ export default function ParentPortalHub({
       } catch {
         lastSeenMs = 0;
       }
-
       const cutoffMs =
         lastSeenMs > 0 ? lastSeenMs : Date.now() - 14 * 24 * 60 * 60 * 1000;
-
-      const unreadCount = (
-        motionRes.data as Array<{ id: string; created_at: string | null }>
-      ).filter((r) => {
-        if (!r.created_at) return false;
-        const createdMs = Date.parse(r.created_at);
-        return !Number.isNaN(createdMs) && createdMs > cutoffMs;
-      }).length;
-
-      setUnreadMotionReports(unreadCount);
+      setUnreadMotionReports(
+        (
+          motionRes.data as Array<{ id: string; created_at: string | null }>
+        ).filter((r) => {
+          if (!r.created_at) return false;
+          const t = Date.parse(r.created_at);
+          return !Number.isNaN(t) && t > cutoffMs;
+        }).length
+      );
     }
 
     if (!surveysRes.error && Array.isArray(surveysRes.data)) {
@@ -173,6 +180,10 @@ export default function ParentPortalHub({
         setOpenSurveysCount(surveyIds.filter((id) => !answered.has(id)).length);
       }
     }
+
+    if (!chatRes.error && typeof chatRes.count === "number") {
+      setUnreadChatCount(chatRes.count);
+    }
   }, [parentId, athleteId, isDemo, sections.surveys]);
 
   useEffect(() => {
@@ -188,9 +199,17 @@ export default function ParentPortalHub({
           new Date().toISOString()
         );
       } catch {
-        // نادیده گرفتن خطای حافظه مرورگر
+        // نادیده گرفتن خطای حافظه
       }
       setUnreadMotionReports(0);
+    }
+    if (sectionId === "chat") {
+      setUnreadChatCount(0);
+      void supabase
+        .from("support_messages")
+        .update({ is_read: true })
+        .eq("recipient_id", parentId)
+        .eq("is_read", false);
     }
     setActiveSection(sectionId);
   }
@@ -235,19 +254,34 @@ export default function ParentPortalHub({
       priority: 2,
     },
     {
-      id: "surveys",
-      title: "نظرسنجی‌های فعال",
-      subtitle: "ثبت نظر والدین درباره ترم",
-      icon: ClipboardCheck,
+      id: "chat",
+      title: "چت با مربی و مدیر",
+      subtitle: "پشتیبانی هوشمند و پیام زنده",
+      icon: MessageCircle,
       gradient: darkMode
         ? "from-fuchsia-900 to-purple-950"
         : "from-fuchsia-600 to-purple-800",
       border: "border-fuchsia-400/50",
       iconBg: "bg-white/20 text-white",
       backdrop: "arc",
+      alertCount: unreadChatCount,
+      alertText: "پیام جدید",
+      priority: 3,
+    },
+    {
+      id: "surveys",
+      title: "نظرسنجی‌های فعال",
+      subtitle: "ثبت نظر والدین درباره ترم",
+      icon: ClipboardCheck,
+      gradient: darkMode
+        ? "from-violet-900 to-purple-950"
+        : "from-violet-600 to-purple-800",
+      border: "border-violet-400/50",
+      iconBg: "bg-white/20 text-white",
+      backdrop: "arc",
       alertCount: openSurveysCount,
       alertText: "پاسخ‌نشده",
-      priority: 3,
+      priority: 4,
     },
     {
       id: "motion_reports",
@@ -262,7 +296,7 @@ export default function ParentPortalHub({
       backdrop: "hoop",
       alertCount: unreadMotionReports,
       alertText: "گزارش جدید",
-      priority: 4,
+      priority: 5,
     },
     {
       id: "overview",
@@ -274,7 +308,7 @@ export default function ParentPortalHub({
       iconBg: "bg-amber-400/20 text-amber-300",
       backdrop: "court",
       alertCount: 0,
-      priority: 5,
+      priority: 6,
     },
     {
       id: "report_card",
@@ -288,7 +322,7 @@ export default function ParentPortalHub({
       iconBg: "bg-white/20 text-white",
       backdrop: "court",
       alertCount: 0,
-      priority: 6,
+      priority: 7,
     },
     {
       id: "report_360",
@@ -302,7 +336,7 @@ export default function ParentPortalHub({
       iconBg: "bg-white/20 text-white",
       backdrop: "arc",
       alertCount: 0,
-      priority: 7,
+      priority: 8,
     },
     {
       id: "wallet_shop",
@@ -316,7 +350,7 @@ export default function ParentPortalHub({
       iconBg: "bg-emerald-400/20 text-emerald-200",
       backdrop: "court",
       alertCount: 0,
-      priority: 8,
+      priority: 9,
     },
   ];
 
@@ -360,7 +394,6 @@ export default function ParentPortalHub({
                 </span>
               </button>
             )}
-
             {remainingTuition !== null && (
               <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-xs font-bold text-slate-100">
                 <Wallet className="h-3.5 w-3.5 text-amber-300" />
@@ -385,11 +418,10 @@ export default function ParentPortalHub({
       </div>
 
       {!activeSection ? (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
           {visibleTiles.map((tile) => {
             const Icon = tile.icon;
             const hasAlert = tile.alertCount > 0;
-
             return (
               <button
                 key={tile.id}
@@ -402,7 +434,6 @@ export default function ParentPortalHub({
                 } p-4 sm:p-5 text-right text-white shadow-md hover:shadow-xl active:scale-[0.98] transition-all flex flex-col justify-between min-h-[144px] sm:min-h-[162px]`}
               >
                 <BasketballTileBackdrop variant={tile.backdrop} />
-
                 {hasAlert && (
                   <div className="relative z-10 self-start flex items-center gap-1 rounded-full bg-amber-400 text-slate-950 px-2.5 py-1 text-[10px] font-black shadow-lg">
                     <span className="relative flex h-2 w-2">
@@ -416,14 +447,12 @@ export default function ParentPortalHub({
                     </span>
                   </div>
                 )}
-
                 <div
                   className={`relative z-10 h-12 w-12 rounded-2xl ${tile.iconBg} flex items-center justify-center shadow-inner group-hover:scale-105 transition-transform`}
                 >
                   <Icon className="h-6 w-6 sm:h-7 sm:w-7" />
                 </div>
-
-                <div className="relative z-10 mt-4">
+                <div className="relative z-10 mt-4 drop-shadow-sm">
                   <div className="text-sm font-black leading-snug">
                     {tile.title}
                   </div>
@@ -446,7 +475,6 @@ export default function ParentPortalHub({
               <ArrowRight className="h-4 w-4" />
               <span>بازگشت به میز مدیریت والد</span>
             </button>
-
             {currentTile && (
               <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-black text-amber-300">
                 <Flame className="h-4 w-4" />
@@ -454,7 +482,6 @@ export default function ParentPortalHub({
               </div>
             )}
           </div>
-
           <div>{sections[activeSection]}</div>
         </div>
       )}
