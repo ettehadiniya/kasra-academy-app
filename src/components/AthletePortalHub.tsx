@@ -12,6 +12,7 @@ import {
   IdCard,
   BookOpen,
   ShoppingBag,
+  MessageCircle,
   ArrowRight,
   BellRing,
   Sparkles,
@@ -24,7 +25,8 @@ export type AthleteSectionId =
   | "engagement"
   | "report_card"
   | "curriculum"
-  | "wallet_shop";
+  | "wallet_shop"
+  | "chat";
 
 interface AthletePortalHubProps {
   athleteId: string;
@@ -57,8 +59,7 @@ function formatAthleteGreetingName(fullName: string): string {
     .replace(/\(.*?\)/g, " ")
     .replace(/\b(آقای|خانم|ورزشکار|بازیکن)\b/g, " ")
     .trim();
-  const firstPart = cleaned.split(/\s+/)[0];
-  return firstPart || "ورزشکار";
+  return cleaned.split(/\s+/)[0] || "ورزشکار";
 }
 
 export default function AthletePortalHub({
@@ -76,6 +77,7 @@ export default function AthletePortalHub({
   );
   const [todayPendingDrills, setTodayPendingDrills] = useState(0);
   const [unreadMotionReports, setUnreadMotionReports] = useState(0);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [weeklyXp, setWeeklyXp] = useState(0);
 
   const loadLiveAlerts = useCallback(async () => {
@@ -97,23 +99,29 @@ export default function AthletePortalHub({
       .order("created_at", { ascending: false })
       .limit(20);
 
-    const [drillsData, motionRes] = await Promise.all([
+    const chatPromise = supabase
+      .from("support_messages")
+      .select("id", { count: "exact", head: true })
+      .eq("recipient_id", athleteId)
+      .eq("is_read", false);
+
+    const [drillsData, motionRes, chatRes] = await Promise.all([
       drillsPromise,
       motionPromise,
+      chatPromise,
     ]);
 
     if (drillsData) {
       const todayDate: string = drillsData?.today?.tehranDate ?? "";
-      const items: Array<{
-        daily_logs?: Array<{ log_date: string }>;
-      }> = Array.isArray(drillsData?.items) ? drillsData.items : [];
-
+      const items: Array<{ daily_logs?: Array<{ log_date: string }> }> =
+        Array.isArray(drillsData?.items) ? drillsData.items : [];
       if (todayDate) {
-        const pending = items.filter(
-          (item) =>
-            !(item.daily_logs ?? []).some((l) => l.log_date === todayDate)
-        ).length;
-        setTodayPendingDrills(pending);
+        setTodayPendingDrills(
+          items.filter(
+            (item) =>
+              !(item.daily_logs ?? []).some((l) => l.log_date === todayDate)
+          ).length
+        );
       }
       setWeeklyXp(Number(drillsData?.summary?.weeklyXpEarned ?? 0));
     }
@@ -127,19 +135,21 @@ export default function AthletePortalHub({
       } catch {
         lastSeenMs = 0;
       }
-
       const cutoffMs =
         lastSeenMs > 0 ? lastSeenMs : Date.now() - 14 * 24 * 60 * 60 * 1000;
+      setUnreadMotionReports(
+        (
+          motionRes.data as Array<{ id: string; created_at: string | null }>
+        ).filter((r) => {
+          if (!r.created_at) return false;
+          const t = Date.parse(r.created_at);
+          return !Number.isNaN(t) && t > cutoffMs;
+        }).length
+      );
+    }
 
-      const unreadCount = (
-        motionRes.data as Array<{ id: string; created_at: string | null }>
-      ).filter((r) => {
-        if (!r.created_at) return false;
-        const createdMs = Date.parse(r.created_at);
-        return !Number.isNaN(createdMs) && createdMs > cutoffMs;
-      }).length;
-
-      setUnreadMotionReports(unreadCount);
+    if (!chatRes.error && typeof chatRes.count === "number") {
+      setUnreadChatCount(chatRes.count);
     }
   }, [athleteId, isDemo]);
 
@@ -155,9 +165,17 @@ export default function AthletePortalHub({
           new Date().toISOString()
         );
       } catch {
-        // نادیده گرفتن خطای حافظه مرورگر
+        // نادیده گرفتن خطای حافظه
       }
       setUnreadMotionReports(0);
+    }
+    if (sectionId === "chat" && athleteId) {
+      setUnreadChatCount(0);
+      void supabase
+        .from("support_messages")
+        .update({ is_read: true })
+        .eq("recipient_id", athleteId)
+        .eq("is_read", false);
     }
     setActiveSection(sectionId);
   }
@@ -195,6 +213,20 @@ export default function AthletePortalHub({
       backdrop: "hoop",
       alertCount: unreadMotionReports,
       alertText: "گزارش جدید",
+    },
+    {
+      id: "chat",
+      title: "چت با مربی و مدیر",
+      subtitle: "پشتیبانی هوشمند و پیام زنده",
+      icon: MessageCircle,
+      gradient: darkMode
+        ? "from-fuchsia-900 to-purple-950"
+        : "from-fuchsia-600 to-purple-800",
+      border: "border-fuchsia-400/50",
+      iconBg: "bg-white/20 text-white",
+      backdrop: "arc",
+      alertCount: unreadChatCount,
+      alertText: "پیام جدید",
     },
     {
       id: "engagement",
@@ -314,7 +346,6 @@ export default function AthletePortalHub({
           {visibleTiles.map((tile) => {
             const Icon = tile.icon;
             const hasAlert = tile.alertCount > 0;
-
             return (
               <button
                 key={tile.id}
@@ -327,7 +358,6 @@ export default function AthletePortalHub({
                 } p-4 sm:p-5 text-right text-white shadow-md hover:shadow-xl active:scale-[0.98] transition-all flex flex-col justify-between min-h-[148px] sm:min-h-[164px]`}
               >
                 <BasketballTileBackdrop variant={tile.backdrop} />
-
                 {hasAlert && (
                   <div className="relative z-10 self-start flex items-center gap-1.5 rounded-full bg-amber-400 text-slate-950 px-2.5 py-1 text-[10px] font-black shadow-lg">
                     <span className="relative flex h-2.5 w-2.5">
@@ -341,14 +371,12 @@ export default function AthletePortalHub({
                     </span>
                   </div>
                 )}
-
                 <div
                   className={`relative z-10 h-12 w-12 sm:h-14 sm:w-14 rounded-2xl ${tile.iconBg} flex items-center justify-center shadow-inner group-hover:scale-105 transition-transform`}
                 >
                   <Icon className="h-7 w-7 sm:h-8 sm:w-8" />
                 </div>
-
-                <div className="relative z-10 mt-4">
+                <div className="relative z-10 mt-4 drop-shadow-sm">
                   <div className="text-sm sm:text-base font-black leading-snug">
                     {tile.title}
                   </div>
@@ -371,7 +399,6 @@ export default function AthletePortalHub({
               <ArrowRight className="h-4 w-4" />
               <span>بازگشت به صفحه اصلی</span>
             </button>
-
             {currentTile && (
               <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-black text-amber-300">
                 <Flame className="h-4 w-4" />
@@ -379,7 +406,6 @@ export default function AthletePortalHub({
               </div>
             )}
           </div>
-
           <div>{sections[activeSection]}</div>
         </div>
       )}
