@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, MessageCircle, Send, ShieldCheck, UserCheck } from "lucide-react";
+import { Bot, Lock, MessageCircle, Send, ShieldCheck, UserCheck } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
 type SessionUser = {
@@ -74,6 +74,9 @@ export default function SupportChatWidget({
   const [tab, setTab] = useState<"bot" | "live">(defaultTab);
   const [user, setUser] = useState<SessionUser | null>(() => readLocalUser());
 
+  const [botEnabled, setBotEnabled] = useState(true);
+  const [liveEnabled, setLiveEnabled] = useState(true);
+
   const [botInput, setBotInput] = useState("");
   const [botTurns, setBotTurns] = useState<BotTurn[]>([
     {
@@ -106,6 +109,25 @@ export default function SupportChatWidget({
       setLiveError(null);
 
       try {
+        const { data: settingsRow } = await supabase
+          .from("site_settings")
+          .select("chat_bot_enabled, live_chat_enabled")
+          .eq("id", 1)
+          .maybeSingle();
+
+        if (settingsRow) {
+          const s = settingsRow as {
+            chat_bot_enabled?: boolean | null;
+            live_chat_enabled?: boolean | null;
+          };
+          const nextBot = s.chat_bot_enabled ?? true;
+          const nextLive = s.live_chat_enabled ?? true;
+          setBotEnabled(nextBot);
+          setLiveEnabled(nextLive);
+          if (!nextLive && nextBot) setTab("bot");
+          if (!nextBot && nextLive) setTab("live");
+        }
+
         const { data: admins } = await supabase
           .from("profiles")
           .select("id, full_name")
@@ -145,17 +167,21 @@ export default function SupportChatWidget({
           .from("support_messages")
           .select("*")
           .or(
-            `sender_id.eq.${currentUser.id},recipient_id.eq.${currentUser.id}`
+            `sender_id.eq.${currentUser.id},recipient_id.eq.${currentUser.id},recipient_role.eq.${currentUser.role || "athlete"}`
           )
           .order("created_at", { ascending: true })
           .limit(100);
 
         if (error) {
-          setLiveError("دریافت پیام‌ها با خطا مواجه شد.");
+          console.error("support_messages select error:", error);
+          setLiveError(
+            `دریافت پیام‌ها با خطا مواجه شد: ${error.message || error.code || "RLS"}`
+          );
         } else if (Array.isArray(msgs)) {
           setMessages(msgs as ChatMessage[]);
         }
-      } catch {
+      } catch (err) {
+        console.error("SupportChatWidget load error:", err);
         setLiveError("خطای شبکه در ارتباط زنده.");
       }
     },
@@ -173,7 +199,11 @@ export default function SupportChatWidget({
         { event: "INSERT", schema: "public", table: "support_messages" },
         (payload) => {
           const row = payload.new as ChatMessage;
-          if (row.sender_id === user.id || row.recipient_id === user.id) {
+          if (
+            row.sender_id === user.id ||
+            row.recipient_id === user.id ||
+            row.recipient_role === user.role
+          ) {
             setMessages((prev) =>
               prev.some((m) => m.id === row.id) ? prev : [...prev, row]
             );
@@ -228,7 +258,7 @@ export default function SupportChatWidget({
   async function handleSendLive(e: React.FormEvent) {
     e.preventDefault();
     const text = liveInput.trim();
-    if (!text || !user || user.is_demo || sending) return;
+    if (!text || !user || user.is_demo || sending || !liveEnabled) return;
 
     setSending(true);
     setLiveError(null);
@@ -247,7 +277,10 @@ export default function SupportChatWidget({
       .single();
 
     if (error) {
-      setLiveError("ارسال پیام انجام نشد. دسترسی جدول را بررسی کنید.");
+      console.error("support_messages insert error:", error);
+      setLiveError(
+        `ارسال پیام انجام نشد: ${error.message || error.code || "RLS"}`
+      );
     } else if (data) {
       const inserted = data as ChatMessage;
       setMessages((prev) =>
@@ -258,43 +291,69 @@ export default function SupportChatWidget({
     setSending(false);
   }
 
+  const surfaceCls = darkMode
+    ? "bg-slate-900 border-slate-700 text-slate-100"
+    : "bg-white border-slate-200 text-slate-900";
+
+  if (!liveEnabled && !botEnabled) {
+    return (
+      <div
+        dir="rtl"
+        className={`rounded-3xl border p-6 text-center text-xs font-bold space-y-2 ${surfaceCls}`}
+      >
+        <Lock className="h-6 w-6 mx-auto text-rose-500" />
+        <p>چت‌بات و ارتباط آنلاین موقتاً توسط مدیریت غیرفعال شده است.</p>
+      </div>
+    );
+  }
+
   return (
     <div
       dir="rtl"
-      className={`rounded-3xl border shadow-sm overflow-hidden flex flex-col min-h-[420px] max-h-[68vh] ${
-        darkMode
-          ? "bg-slate-900 border-slate-700 text-slate-100"
-          : "bg-white border-slate-200 text-slate-900"
-      }`}
+      className={`rounded-3xl border shadow-sm overflow-hidden flex flex-col min-h-[420px] max-h-[68vh] ${surfaceCls}`}
     >
       <div className="grid grid-cols-2 border-b border-slate-200 dark:border-slate-700 text-xs font-black">
         <button
           type="button"
+          disabled={!liveEnabled}
           onClick={() => setTab("live")}
           className={`py-3 flex items-center justify-center gap-1.5 transition ${
-            tab === "live"
+            !liveEnabled
+              ? "opacity-40 cursor-not-allowed"
+              : tab === "live"
               ? "bg-amber-400/20 text-rose-900 dark:text-amber-300 border-b-2 border-amber-400"
               : "opacity-70 hover:opacity-100"
           }`}
         >
-          <MessageCircle className="h-4 w-4" />
+          {liveEnabled ? (
+            <MessageCircle className="h-4 w-4" />
+          ) : (
+            <Lock className="h-4 w-4" />
+          )}
           <span>ارتباط آنلاین با مربی و مدیر</span>
         </button>
         <button
           type="button"
+          disabled={!botEnabled}
           onClick={() => setTab("bot")}
           className={`py-3 flex items-center justify-center gap-1.5 transition ${
-            tab === "bot"
+            !botEnabled
+              ? "opacity-40 cursor-not-allowed"
+              : tab === "bot"
               ? "bg-amber-400/20 text-rose-900 dark:text-amber-300 border-b-2 border-amber-400"
               : "opacity-70 hover:opacity-100"
           }`}
         >
-          <Bot className="h-4 w-4" />
+          {botEnabled ? (
+            <Bot className="h-4 w-4" />
+          ) : (
+            <Lock className="h-4 w-4" />
+          )}
           <span>چت‌بات هوشمند</span>
         </button>
       </div>
 
-      {tab === "bot" ? (
+      {tab === "bot" && botEnabled ? (
         <div className="flex-1 flex flex-col min-h-0">
           <div className="flex-1 overflow-y-auto p-4 space-y-2.5 text-xs">
             <div className="flex flex-wrap gap-1.5">
