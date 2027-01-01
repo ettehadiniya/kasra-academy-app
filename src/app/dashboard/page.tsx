@@ -12,6 +12,7 @@ import CoachHomeDrillQuickBar from "@/components/CoachHomeDrillQuickBar";
 import TargetedDrillAssigner from "@/components/TargetedDrillAssigner";
 import CoachPayrollPanel from "@/components/CoachPayrollPanel";
 import AthleteEngagementHub from "@/components/AthleteEngagementHub";
+import AthletePortalHub from "@/components/AthletePortalHub";
 import WeeklyHomeDrillsBox from "@/components/WeeklyHomeDrillsBox";
 import MotionAnalysisManager from "@/components/MotionAnalysisManager";
 import AthleteMotionReportsView from "@/components/AthleteMotionReportsView";
@@ -35,7 +36,6 @@ import {
   Award,
   ChevronDown,
   Camera,
-  BookOpen,
   Dumbbell,
   Lock,
   IdCard,
@@ -180,9 +180,7 @@ export default function DashboardPage() {
   const [showHomeDrills, setShowHomeDrills] = useState(false);
   const [showMotionAnalysis, setShowMotionAnalysis] = useState(false);
   const [showPayroll, setShowPayroll] = useState(false);
-  const [showCurriculum, setShowCurriculum] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
-  const [showShop, setShowShop] = useState(false);
 
   function toggleParentSection(key: string) {
     setParentOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -1110,121 +1108,63 @@ export default function DashboardPage() {
                 </p>
               </section>
             ) : (
-              <>
-                <AthleteReportCard
-                  key={`athlete-card-${user.id}-${walletRefreshKey}`}
-                  athleteId={user.id}
-                  athleteName={user.full_name}
-                  classCode={athleteMeta.classCode}
-                  levelTitle={athleteMeta.levelTitle}
-                  isAthleteView={true}
-                  viewerRole="athlete"
-                  topSlot={
+              <AthletePortalHub
+                athleteId={user.id}
+                athleteName={user.full_name}
+                classCode={athleteMeta.classCode}
+                levelTitle={athleteMeta.levelTitle}
+                isDemo={Boolean(user.is_demo)}
+                sections={{
+                  home_drills: !user.is_demo ? (
+                    <WeeklyHomeDrillsBox
+                      athleteId={user.id}
+                      actorProfileId={user.id}
+                      canSubmit={true}
+                    />
+                  ) : undefined,
+                  motion_reports: !user.is_demo ? (
+                    <AthleteMotionReportsView
+                      athleteId={user.id}
+                      viewerRole="athlete"
+                      title="گزارش‌های آنالیز حرکتی من"
+                      defaultCollapsed={false}
+                    />
+                  ) : undefined,
+                  engagement: !user.is_demo ? (
                     <div className="space-y-4">
-                      {!user.is_demo && (
-                        <>
-                          <AthleteEngagementHub athleteId={user.id} />
-                          <WeeklyHomeDrillsBox
-                            athleteId={user.id}
-                            actorProfileId={user.id}
-                            canSubmit={true}
-                          />
-                          <AthleteMotionReportsView
-                            athleteId={user.id}
-                            viewerRole="athlete"
-                            title="گزارش‌های آنالیز حرکتی من"
-                            defaultCollapsed={true}
-                          />
-                          <UserSurveyBox actorProfileId={user.id} />
-                        </>
-                      )}
-
-                      <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
-                        <button
-                          type="button"
-                          onClick={() => setShowCurriculum((prev) => !prev)}
-                          aria-expanded={showCurriculum}
-                          className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="h-9 w-9 rounded-xl bg-rose-950/10 text-rose-900 flex items-center justify-center shrink-0">
-                              <BookOpen className="h-4 w-4" />
-                            </div>
-                            <div className="min-w-0">
-                              <h2 className="text-sm font-extrabold text-slate-900 truncate">
-                                سرفصل‌های آموزشی و آزمون‌های ترم
-                              </h2>
-                              <p className="text-[11px] text-slate-500 truncate">
-                                برای مشاهده سرفصل‌ها و شرکت در آزمون، باز کنید
-                              </p>
-                            </div>
-                          </div>
-
-                          <ChevronDown
-                            className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
-                              showCurriculum ? "rotate-180" : ""
-                            }`}
-                          />
-                        </button>
-
-                        {showCurriculum && (
-                          <div className="border-t border-slate-100 p-3 sm:p-4">
-                            <AthleteCurriculumView athleteId={user.id} />
-                          </div>
-                        )}
-                      </section>
-
+                      <AthleteEngagementHub athleteId={user.id} />
+                      <UserSurveyBox actorProfileId={user.id} />
+                    </div>
+                  ) : undefined,
+                  report_card: (
+                    <div className="space-y-4">
+                      <AthleteReportCard
+                        key={`athlete-card-${user.id}-${walletRefreshKey}`}
+                        athleteId={user.id}
+                        athleteName={user.full_name}
+                        classCode={athleteMeta.classCode}
+                        levelTitle={athleteMeta.levelTitle}
+                        isAthleteView={true}
+                        viewerRole="athlete"
+                      />
                       <AthleteInsuranceCard
                         athleteId={user.id}
-                        defaultCollapsed={true}
+                        defaultCollapsed={false}
                       />
                     </div>
-                  }
-                />
-
-                {!user.is_demo && (
-                  <div className="print:hidden">
-                    <ReferralWalletCard
-                      key={`athlete-wallet-${user.id}-${walletRefreshKey}`}
-                      profileId={user.id}
-                      defaultCollapsed={true}
-                    />
-                  </div>
-                )}
-
-                {!user.is_demo && (
-                  <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden print:hidden">
-                    <button
-                      type="button"
-                      onClick={() => setShowShop((prev) => !prev)}
-                      aria-expanded={showShop}
-                      className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="h-9 w-9 rounded-xl bg-emerald-500/15 text-emerald-800 flex items-center justify-center shrink-0">
-                          <ShoppingBag className="h-4 w-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <h3 className="text-sm font-extrabold text-slate-900 truncate">
-                            فروشگاه آکادمی (خرید با کیف پول)
-                          </h3>
-                          <p className="text-[11px] text-slate-500 truncate">
-                            خرید محصولات با موجودی کیف پول آکادمی
-                          </p>
-                        </div>
-                      </div>
-                      <ChevronDown
-                        className={`h-4 w-4 text-slate-500 transition-transform shrink-0 ${
-                          showShop ? "rotate-180" : ""
-                        }`}
+                  ),
+                  curriculum: <AthleteCurriculumView athleteId={user.id} />,
+                  wallet_shop: !user.is_demo ? (
+                    <div className="space-y-4">
+                      <ReferralWalletCard
+                        key={`athlete-wallet-${user.id}-${walletRefreshKey}`}
+                        profileId={user.id}
+                        defaultCollapsed={false}
                       />
-                    </button>
-
-                    {showShop && (
-                      <div className="border-t border-slate-100 p-4 flex flex-wrap items-center justify-between gap-3 bg-emerald-50/40">
-                        <p className="text-xs text-slate-700 leading-6">
-                          برای مشاهده محصولات و استفاده از موجودی کیف پول خود، وارد
-                          فروشگاه شوید.
+                      <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-xs font-bold text-slate-700 leading-6">
+                          برای مشاهده محصولات و استفاده از موجودی کیف پول خود،
+                          وارد فروشگاه شوید.
                         </p>
                         <Link
                           href={`/shop?athleteId=${encodeURIComponent(user.id)}`}
@@ -1234,10 +1174,10 @@ export default function DashboardPage() {
                           <span>ورود به فروشگاه آکادمی</span>
                         </Link>
                       </div>
-                    )}
-                  </section>
-                )}
-              </>
+                    </div>
+                  ) : undefined,
+                }}
+              />
             )}
           </div>
         )}
