@@ -38,6 +38,8 @@ import {
   Lock,
   ShoppingBag,
   Activity,
+  Sun,
+  Moon,
 } from "lucide-react";
 
 type UserSession = {
@@ -87,6 +89,8 @@ const DEFAULT_TUITION_CARD = {
   number: "6037-9982-6068-6869",
   holder: "مجتبی اتحادی نیا",
 };
+
+const THEME_STORAGE_KEY = "kasra_dashboard_theme";
 
 function getRestrictionCategoryLabel(category?: string | null): string {
   switch (category) {
@@ -170,9 +174,34 @@ export default function DashboardPage() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [uploadingSelfAvatar, setUploadingSelfAvatar] = useState(false);
   const [pushAlertActive, setPushAlertActive] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
 
   const [showMotionAnalysis, setShowMotionAnalysis] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
+
+  useEffect(() => {
+    try {
+      const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+      const isDark = savedTheme === "dark";
+      setDarkMode(isDark);
+      document.documentElement.classList.toggle("dark", isDark);
+    } catch {
+      // نادیده گرفتن خطای حافظه مرورگر
+    }
+  }, []);
+
+  function toggleTheme() {
+    setDarkMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next ? "dark" : "light");
+        document.documentElement.classList.toggle("dark", next);
+      } catch {
+        // نادیده گرفتن خطای حافظه مرورگر
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     try {
@@ -526,8 +555,16 @@ export default function DashboardPage() {
   const isAdmin = user.role === "admin" || user.role === "manager";
   const isCoach = user.role === "coach" || user.role === "instructor";
 
+  const surfaceCls = darkMode
+    ? "bg-slate-900 border-slate-700 text-slate-100"
+    : "bg-white border-slate-200 text-slate-900";
+
   return (
-    <main className="min-h-screen bg-slate-50 pb-16">
+    <main
+      className={`min-h-screen pb-16 transition-colors ${
+        darkMode ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900"
+      }`}
+    >
       <section className="bg-gradient-to-l from-slate-900 via-slate-900 to-rose-950 grid grid-cols-[auto_1fr_auto] items-center gap-3 p-5 text-white shadow-sm print:hidden">
         <div className="flex items-center gap-3.5 min-w-0">
           <UserAvatar
@@ -551,19 +588,36 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* فضای خالی مقابل اسم پنل برای جانمایی اعلان‌ها */}
         <div className="flex items-center justify-center px-2">
           {!user.is_demo && !isAdmin && (
             <HeaderNotificationCenter
               userId={user.id}
               role={user.role}
               isDemo={Boolean(user.is_demo)}
+              darkMode={darkMode}
               onPushStatusChange={(needsAlert) => setPushAlertActive(needsAlert)}
             />
           )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            title={darkMode ? "حالت روشن" : "حالت تاریک"}
+            aria-label="تغییر حالت تاریک و روشن"
+            className="flex items-center gap-1 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 px-3 py-2 text-xs font-bold text-amber-200 border border-amber-300/30 transition"
+          >
+            {darkMode ? (
+              <Sun className="h-4 w-4 text-amber-300" />
+            ) : (
+              <Moon className="h-4 w-4 text-amber-200" />
+            )}
+            <span className="hidden md:inline">
+              {darkMode ? "روشن" : "تاریک"}
+            </span>
+          </button>
+
           {!user.is_demo && (
             <label className="cursor-pointer flex items-center gap-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 px-3 py-2 text-xs font-bold text-amber-200 border border-amber-300/30 transition">
               <Camera className="h-4 w-4" />
@@ -617,10 +671,12 @@ export default function DashboardPage() {
               actorRole={user.role as "admin" | "manager"}
             />
 
-            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+            <section
+              className={`rounded-2xl p-4 shadow-sm border space-y-3 ${surfaceCls}`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                  <Activity className="h-4 w-4 text-rose-800" />
+                <div className="flex items-center gap-2 text-sm font-extrabold">
+                  <Activity className="h-4 w-4 text-rose-500" />
                   <span>آنالیز حرکتی و بیومکانیک (تنظیم زوایا و ارسال گزارش)</span>
                 </div>
                 <button
@@ -649,6 +705,7 @@ export default function DashboardPage() {
               classesCount={coachClasses.length}
               athletesCount={coachAthletes.length}
               isDemo={Boolean(user.is_demo)}
+              darkMode={darkMode}
               sections={{
                 court: (
                   <CoachCourtPanel
@@ -695,7 +752,7 @@ export default function DashboardPage() {
 
             {selectedAthlete && (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm print:static print:bg-white print:p-0 print:block">
-                <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-slate-50 p-4 sm:p-6 shadow-2xl border border-slate-200 space-y-4 print:max-h-none print:overflow-visible print:border-0 print:shadow-none print:bg-white print:p-0">
+                <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-slate-50 text-slate-900 p-4 sm:p-6 shadow-2xl border border-slate-200 space-y-4 print:max-h-none print:overflow-visible print:border-0 print:shadow-none print:bg-white print:p-0">
                   <div className="flex items-center justify-between border-b border-slate-200 pb-3 print:hidden">
                     <h3 className="text-sm sm:text-base font-black text-slate-900">
                       پرونده استاندارد بازیکن: {selectedAthlete.name}
@@ -730,9 +787,11 @@ export default function DashboardPage() {
         {user.role === "parent" && (
           <section className="space-y-4">
             {parentChildren.length > 1 && (
-              <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-2 border border-slate-200 shadow-sm print:hidden">
-                <span className="flex items-center gap-1.5 text-xs font-extrabold text-slate-700 px-2">
-                  <Users className="h-4 w-4 text-rose-800" />
+              <div
+                className={`flex flex-wrap items-center gap-2 rounded-2xl p-2 border shadow-sm print:hidden ${surfaceCls}`}
+              >
+                <span className="flex items-center gap-1.5 text-xs font-extrabold px-2">
+                  <Users className="h-4 w-4 text-rose-500" />
                   <span>انتخاب فرزند:</span>
                 </span>
                 {parentChildren.map((c) => {
@@ -745,6 +804,8 @@ export default function DashboardPage() {
                       className={`rounded-xl px-3.5 py-2 text-xs font-black transition ${
                         active
                           ? "bg-rose-900 text-white shadow-sm"
+                          : darkMode
+                          ? "bg-slate-800 text-slate-200 hover:bg-slate-700"
                           : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                       }`}
                     >
@@ -756,9 +817,11 @@ export default function DashboardPage() {
             )}
 
             {!activeParentChild ? (
-              <div className="rounded-2xl bg-white p-5 shadow-sm border border-slate-200 text-center">
+              <div
+                className={`rounded-2xl p-5 shadow-sm border text-center ${surfaceCls}`}
+              >
                 <Award className="mx-auto h-10 w-10 text-amber-500" />
-                <p className="mt-2 text-xs leading-6 text-slate-600">
+                <p className="mt-2 text-xs leading-6 opacity-80">
                   هنوز ورزشکاری به حساب کاربری شما متصل نشده است. از بخش مدیریت
                   آکادمی درخواست اتصال پرونده فرزندتان را ثبت کنید.
                 </p>
@@ -785,6 +848,7 @@ export default function DashboardPage() {
                       child.panel_restriction_category
                     )}
                     isDemo={Boolean(user.is_demo)}
+                    darkMode={darkMode}
                     sections={{
                       overview: (
                         <div className="space-y-4 print:hidden">
@@ -872,7 +936,7 @@ export default function DashboardPage() {
                             viewerLabel={`کیف پول پاداش XP و معرفی دوستان — ${child.athlete_name}`}
                             defaultCollapsed={false}
                           />
-                          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex flex-wrap items-center justify-between gap-3">
+                          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex flex-wrap items-center justify-between gap-3 text-slate-900">
                             <p className="text-xs font-bold text-slate-700 leading-6">
                               برای مشاهده محصولات و پرداخت مستقیم از موجودی کیف
                               پول <strong>{child.athlete_name}</strong>، وارد
@@ -924,6 +988,8 @@ export default function DashboardPage() {
                 classCode={athleteMeta.classCode}
                 levelTitle={athleteMeta.levelTitle}
                 isDemo={Boolean(user.is_demo)}
+                darkMode={darkMode}
+                pushAlertActive={pushAlertActive}
                 sections={{
                   home_drills: !user.is_demo ? (
                     <WeeklyHomeDrillsBox
@@ -971,7 +1037,7 @@ export default function DashboardPage() {
                         profileId={user.id}
                         defaultCollapsed={false}
                       />
-                      <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex flex-wrap items-center justify-between gap-3 text-slate-900">
                         <p className="text-xs font-bold text-slate-700 leading-6">
                           برای مشاهده محصولات و استفاده از موجودی کیف پول خود،
                           وارد فروشگاه شوید.
@@ -993,33 +1059,35 @@ export default function DashboardPage() {
         )}
 
         {!user.is_demo && (
-          <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden print:hidden">
+          <section
+            className={`rounded-2xl shadow-sm border overflow-hidden print:hidden ${surfaceCls}`}
+          >
             <button
               type="button"
               onClick={() => setShowChangePassword((prev) => !prev)}
               aria-expanded={showChangePassword}
-              className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
+              className="w-full flex items-center justify-between gap-3 p-4 text-right hover:opacity-90 transition"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="h-9 w-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                <div className="h-9 w-9 rounded-xl bg-slate-500/15 flex items-center justify-center shrink-0">
                   <Lock className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-sm font-extrabold text-slate-900 truncate">
+                  <h2 className="text-sm font-extrabold truncate">
                     تغییر رمز عبور
                   </h2>
-                  <p className="text-[11px] text-slate-500 truncate">
+                  <p className="text-[11px] opacity-70 truncate">
                     برای تغییر رمز عبور حساب کاربری، باز کنید
                   </p>
                 </div>
               </div>
-              <span className="text-xs font-bold text-slate-400 shrink-0">
+              <span className="text-xs font-bold opacity-60 shrink-0">
                 {showChangePassword ? "بستن" : "باز کردن"}
               </span>
             </button>
 
             {showChangePassword && (
-              <div className="border-t border-slate-100 p-3 sm:p-4">
+              <div className="border-t border-slate-200/20 p-3 sm:p-4">
                 <ChangePasswordCard profileId={user.id} />
               </div>
             )}
