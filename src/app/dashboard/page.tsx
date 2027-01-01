@@ -13,6 +13,7 @@ import TargetedDrillAssigner from "@/components/TargetedDrillAssigner";
 import CoachPayrollPanel from "@/components/CoachPayrollPanel";
 import AthleteEngagementHub from "@/components/AthleteEngagementHub";
 import AthletePortalHub from "@/components/AthletePortalHub";
+import ParentPortalHub from "@/components/ParentPortalHub";
 import WeeklyHomeDrillsBox from "@/components/WeeklyHomeDrillsBox";
 import MotionAnalysisManager from "@/components/MotionAnalysisManager";
 import AthleteMotionReportsView from "@/components/AthleteMotionReportsView";
@@ -34,12 +35,9 @@ import {
   CheckCircle2,
   Wallet,
   Award,
-  ChevronDown,
   Camera,
   Dumbbell,
   Lock,
-  IdCard,
-  FileText,
   ShoppingBag,
   Activity,
 } from "lucide-react";
@@ -162,9 +160,6 @@ export default function DashboardPage() {
   >([]);
   const [parentChildren, setParentChildren] = useState<ParentChildRow[]>([]);
   const [selectedChildId, setSelectedChildId] = useState<string>("");
-  const [parentOpenSections, setParentOpenSections] = useState<
-    Record<string, boolean>
-  >({});
   const [walletRefreshKey, setWalletRefreshKey] = useState(0);
   const [tuitionCard, setTuitionCard] = useState(DEFAULT_TUITION_CARD);
   const [athleteMeta, setAthleteMeta] = useState<{
@@ -181,10 +176,6 @@ export default function DashboardPage() {
   const [showMotionAnalysis, setShowMotionAnalysis] = useState(false);
   const [showPayroll, setShowPayroll] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
-
-  function toggleParentSection(key: string) {
-    setParentOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
-  }
 
   useEffect(() => {
     try {
@@ -810,21 +801,9 @@ export default function DashboardPage() {
                 const adminDiscountPct = Number(
                   child.admin_discount_percent || 0
                 );
-                const homeDrillsOpen = Boolean(
-                  parentOpenSections[`drills-${child.athlete_id}`]
-                );
-                const reportCardOpen = Boolean(
-                  parentOpenSections[`card-${child.athlete_id}`]
-                );
-                const report360Open = Boolean(
-                  parentOpenSections[`report360-${child.athlete_id}`]
-                );
-                const shopOpen = Boolean(
-                  parentOpenSections[`shop-${child.athlete_id}`]
-                );
 
                 return (
-                  <div key={child.athlete_id} className="space-y-3.5">
+                  <div key={child.athlete_id} className="space-y-4">
                     <div className="print:hidden">
                       <ParentChildVisualDashboard
                         child={child}
@@ -854,233 +833,103 @@ export default function DashboardPage() {
                       </div>
                     )}
 
-                    <div className="print:hidden">
-                      <ParentTuitionPaymentBox
-                        athleteId={child.athlete_id}
-                        actorProfileId={user.id}
-                        athleteName={child.athlete_name}
-                        outstandingAmount={
-                          child.remaining_tuition !== null
-                            ? Number(child.remaining_tuition)
-                            : undefined
-                        }
-                        adminDiscountPercent={adminDiscountPct}
-                        cardNumber={tuitionCard.number}
-                        cardHolder={tuitionCard.holder}
-                        defaultOpen={isChildRestricted}
-                        onSuccess={() => {
-                          setWalletRefreshKey((k) => k + 1);
-                          void loadRoleData(user);
-                        }}
-                      />
-                    </div>
-
-                    {!user.is_demo && (
-                      <div className="print:hidden">
-                        <ReferralWalletCard
-                          key={`parent-wallet-${child.athlete_id}-${walletRefreshKey}`}
-                          profileId={child.athlete_id}
-                          viewerLabel={`کیف پول پاداش XP و معرفی دوستان — ${child.athlete_name}`}
-                          defaultCollapsed={true}
-                        />
-                      </div>
-                    )}
-
-                    {!user.is_demo && (
-                      <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden print:hidden">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            toggleParentSection(`shop-${child.athlete_id}`)
-                          }
-                          aria-expanded={shopOpen}
-                          className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="h-9 w-9 rounded-xl bg-emerald-500/15 text-emerald-800 flex items-center justify-center shrink-0">
-                              <ShoppingBag className="h-4 w-4" />
-                            </div>
-                            <div className="min-w-0">
-                              <h3 className="text-sm font-extrabold text-slate-900 truncate">
-                                فروشگاه آکادمی (خرید با کیف پول)
-                              </h3>
-                              <p className="text-[11px] text-slate-500 truncate">
-                                خرید لباس، توپ و تجهیزات با موجودی کیف پول{" "}
-                                {child.athlete_name}
-                              </p>
-                            </div>
-                          </div>
-                          <ChevronDown
-                            className={`h-4 w-4 text-slate-500 transition-transform shrink-0 ${
-                              shopOpen ? "rotate-180" : ""
-                            }`}
-                          />
-                        </button>
-
-                        {shopOpen && (
-                          <div className="border-t border-slate-100 p-4 flex flex-wrap items-center justify-between gap-3 bg-emerald-50/40">
-                            <p className="text-xs text-slate-700 leading-6">
-                              برای مشاهده محصولات و پرداخت مستقیم از موجودی کیف
-                              پول <strong>{child.athlete_name}</strong>، وارد
-                              فروشگاه شوید.
-                            </p>
-                            <Link
-                              href={`/shop?athleteId=${encodeURIComponent(
-                                child.athlete_id
-                              )}`}
-                              className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 text-xs font-black transition shrink-0"
-                            >
-                              <ShoppingBag className="h-4 w-4" />
-                              <span>ورود به فروشگاه آکادمی</span>
-                            </Link>
-                          </div>
-                        )}
-                      </section>
-                    )}
-
-                    {!isChildRestricted && (
-                      <div className="space-y-3">
-                        <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden print:hidden">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              toggleParentSection(`drills-${child.athlete_id}`)
-                            }
-                            aria-expanded={homeDrillsOpen}
-                            className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="h-9 w-9 rounded-xl bg-amber-500/15 text-amber-800 flex items-center justify-center shrink-0">
-                                <Dumbbell className="h-4 w-4" />
-                              </div>
-                              <div className="min-w-0">
-                                <h3 className="text-sm font-extrabold text-slate-900 truncate">
-                                  تمرینات بدنسازی خانگی — {child.athlete_name}
-                                </h3>
-                                <p className="text-[11px] text-slate-500 truncate">
-                                  جدول ۷ روزه، تأیید والد و نمودار پایبندی ۴ هفته اخیر
-                                </p>
-                              </div>
-                            </div>
-                            <ChevronDown
-                              className={`h-4 w-4 text-slate-500 transition-transform shrink-0 ${
-                                homeDrillsOpen ? "rotate-180" : ""
-                              }`}
-                            />
-                          </button>
-
-                          {homeDrillsOpen && (
-                            <div className="border-t border-slate-100 p-3 sm:p-4 bg-slate-50/50">
-                              <WeeklyHomeDrillsBox
-                                athleteId={child.athlete_id}
-                                actorProfileId={user.id}
-                                canSubmit={false}
-                              />
-                            </div>
-                          )}
-                        </section>
-
-                        <AthleteMotionReportsView
-                          athleteId={child.athlete_id}
-                          viewerRole="parent"
-                          title={`گزارش‌های آنالیز حرکتی — ${child.athlete_name}`}
-                          defaultCollapsed={true}
-                        />
-
-                        <div className="print:hidden">
-                          <AthleteInsuranceCard
+                    <ParentPortalHub
+                      parentId={user.id}
+                      athleteId={child.athlete_id}
+                      athleteName={child.athlete_name}
+                      classCode={child.class_code}
+                      levelTitle={child.level_title}
+                      remainingTuition={child.remaining_tuition}
+                      isRestricted={isChildRestricted}
+                      isDemo={Boolean(user.is_demo)}
+                      sections={{
+                        tuition: (
+                          <ParentTuitionPaymentBox
                             athleteId={child.athlete_id}
-                            title={`کارت بیمه ورزشی — ${child.athlete_name}`}
-                            defaultCollapsed={true}
+                            actorProfileId={user.id}
+                            athleteName={child.athlete_name}
+                            outstandingAmount={
+                              child.remaining_tuition !== null
+                                ? Number(child.remaining_tuition)
+                                : undefined
+                            }
+                            adminDiscountPercent={adminDiscountPct}
+                            cardNumber={tuitionCard.number}
+                            cardHolder={tuitionCard.holder}
+                            defaultOpen={true}
+                            onSuccess={() => {
+                              setWalletRefreshKey((k) => k + 1);
+                              void loadRoleData(user);
+                            }}
                           />
-                        </div>
-
-                        <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden print:hidden">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              toggleParentSection(`card-${child.athlete_id}`)
-                            }
-                            aria-expanded={reportCardOpen}
-                            className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="h-9 w-9 rounded-xl bg-rose-950/10 text-rose-900 flex items-center justify-center shrink-0">
-                                <IdCard className="h-4 w-4" />
-                              </div>
-                              <div className="min-w-0">
-                                <h3 className="text-sm font-extrabold text-slate-900 truncate">
-                                  کارت عضویت، حضور ۲۴ جلسه و پرونده رشد فیزیکی
-                                </h3>
-                                <p className="text-[11px] text-slate-500 truncate">
-                                  کد QR عضویت، ریز جلسات ترم، نمودار قد/وزن و پرونده استاندارد بازیکن
-                                </p>
-                              </div>
-                            </div>
-                            <ChevronDown
-                              className={`h-4 w-4 text-slate-500 transition-transform shrink-0 ${
-                                reportCardOpen ? "rotate-180" : ""
-                              }`}
+                        ),
+                        home_drills: !isChildRestricted ? (
+                          <WeeklyHomeDrillsBox
+                            athleteId={child.athlete_id}
+                            actorProfileId={user.id}
+                            canSubmit={false}
+                          />
+                        ) : undefined,
+                        motion_reports: !isChildRestricted ? (
+                          <AthleteMotionReportsView
+                            athleteId={child.athlete_id}
+                            viewerRole="parent"
+                            title={`گزارش‌های آنالیز حرکتی — ${child.athlete_name}`}
+                            defaultCollapsed={false}
+                          />
+                        ) : undefined,
+                        report_card: !isChildRestricted ? (
+                          <div className="space-y-4">
+                            <AthleteReportCard
+                              key={`card-${child.athlete_id}-${walletRefreshKey}`}
+                              athleteId={child.athlete_id}
+                              athleteName={child.athlete_name}
+                              classCode={child.class_code}
+                              levelTitle={child.level_title}
+                              viewerRole="parent"
+                              isAthleteView={false}
                             />
-                          </button>
-
-                          {reportCardOpen && (
-                            <div className="border-t border-slate-100 p-3 sm:p-4 bg-slate-50/50">
-                              <AthleteReportCard
-                                key={`card-${child.athlete_id}-${walletRefreshKey}`}
-                                athleteId={child.athlete_id}
-                                athleteName={child.athlete_name}
-                                classCode={child.class_code}
-                                levelTitle={child.level_title}
-                                viewerRole="parent"
-                                isAthleteView={false}
-                              />
-                            </div>
-                          )}
-                        </section>
-
-                        <section className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden print:border-0 print:shadow-none">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              toggleParentSection(
-                                `report360-${child.athlete_id}`
-                              )
-                            }
-                            aria-expanded={report360Open}
-                            className="w-full flex items-center justify-between gap-3 p-4 text-right hover:bg-slate-50 transition print:hidden"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="h-9 w-9 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center shrink-0">
-                                <FileText className="h-4 w-4" />
-                              </div>
-                              <div className="min-w-0">
-                                <h3 className="text-sm font-extrabold text-slate-900 truncate">
-                                  کارنامه جامع ۳۶۰ درجه و چاپ PDF
-                                </h3>
-                                <p className="text-[11px] text-slate-500 truncate">
-                                  گزارش کامل ارزیابی‌های فنی، آزمون‌ها و خروجی چاپی رسمی
-                                </p>
-                              </div>
-                            </div>
-                            <ChevronDown
-                              className={`h-4 w-4 text-slate-500 transition-transform shrink-0 ${
-                                report360Open ? "rotate-180" : ""
-                              }`}
+                            <AthleteInsuranceCard
+                              athleteId={child.athlete_id}
+                              title={`کارت بیمه ورزشی — ${child.athlete_name}`}
+                              defaultCollapsed={false}
                             />
-                          </button>
-
-                          {report360Open && (
-                            <div className="border-t border-slate-100 p-3 sm:p-4 print:border-0 print:p-0">
-                              <AthleteReport360
-                                athleteId={child.athlete_id}
-                                athleteName={child.athlete_name}
-                              />
+                          </div>
+                        ) : undefined,
+                        report_360: !isChildRestricted ? (
+                          <AthleteReport360
+                            athleteId={child.athlete_id}
+                            athleteName={child.athlete_name}
+                          />
+                        ) : undefined,
+                        wallet_shop: !user.is_demo ? (
+                          <div className="space-y-4">
+                            <ReferralWalletCard
+                              key={`parent-wallet-${child.athlete_id}-${walletRefreshKey}`}
+                              profileId={child.athlete_id}
+                              viewerLabel={`کیف پول پاداش XP و معرفی دوستان — ${child.athlete_name}`}
+                              defaultCollapsed={false}
+                            />
+                            <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex flex-wrap items-center justify-between gap-3">
+                              <p className="text-xs font-bold text-slate-700 leading-6">
+                                برای مشاهده محصولات و پرداخت مستقیم از موجودی کیف
+                                پول <strong>{child.athlete_name}</strong>، وارد
+                                فروشگاه شوید.
+                              </p>
+                              <Link
+                                href={`/shop?athleteId=${encodeURIComponent(
+                                  child.athlete_id
+                                )}`}
+                                className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 text-xs font-black transition shrink-0"
+                              >
+                                <ShoppingBag className="h-4 w-4" />
+                                <span>ورود به فروشگاه آکادمی</span>
+                              </Link>
                             </div>
-                          )}
-                        </section>
-                      </div>
-                    )}
+                          </div>
+                        ) : undefined,
+                      }}
+                    />
                   </div>
                 );
               })()
@@ -1203,11 +1052,9 @@ export default function DashboardPage() {
                   </p>
                 </div>
               </div>
-              <ChevronDown
-                className={`h-4 w-4 text-slate-500 transition-transform duration-200 shrink-0 ${
-                  showChangePassword ? "rotate-180" : ""
-                }`}
-              />
+              <span className="text-xs font-bold text-slate-400 shrink-0">
+                {showChangePassword ? "بستن" : "باز کردن"}
+              </span>
             </button>
 
             {showChangePassword && (
