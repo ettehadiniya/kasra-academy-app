@@ -709,12 +709,6 @@ export default function DashboardPage() {
 
         {user.role === "parent" && (
           <section className="space-y-4">
-            {!user.is_demo && (
-              <div className="print:hidden">
-                <UserSurveyBox actorProfileId={user.id} />
-              </div>
-            )}
-
             {parentChildren.length > 1 && (
               <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-2 border border-slate-200 shadow-sm print:hidden">
                 <span className="flex items-center gap-1.5 text-xs font-extrabold text-slate-700 px-2">
@@ -758,134 +752,126 @@ export default function DashboardPage() {
                 );
 
                 return (
-                  <div key={child.athlete_id} className="space-y-4">
-                    <div className="print:hidden">
-                      <ParentChildVisualDashboard
-                        child={child}
-                        avatarUrl={avatarsById[child.athlete_id]}
-                        actorProfileId={user.id}
-                        isDemo={Boolean(user.is_demo)}
-                      />
-                    </div>
-
-                    {isChildRestricted && (
-                      <div className="rounded-2xl border border-rose-300 bg-rose-50 p-4 text-rose-950 shadow-sm space-y-1.5 print:hidden">
-                        <div className="flex items-center gap-2 text-sm font-black">
-                          <Lock className="h-4 w-4 text-rose-700 shrink-0" />
-                          <span>
-                            دسترسی به اطلاعات پرونده {child.athlete_name} محدود
-                            شده است (
-                            {getRestrictionCategoryLabel(
-                              child.panel_restriction_category
-                            )}
-                            )
-                          </span>
-                        </div>
-                        <p className="text-xs leading-6 text-rose-900">
-                          {child.panel_restriction_reason ||
-                            "برای رفع محدودیت و مشاهده کارنامه، بیمه و گزارش‌ها، لطفاً نسبت به تسویه یا هماهنگی با مدیریت آکادمی اقدام کنید."}
-                        </p>
-                      </div>
+                  <ParentPortalHub
+                    key={child.athlete_id}
+                    parentId={user.id}
+                    athleteId={child.athlete_id}
+                    athleteName={child.athlete_name}
+                    classCode={child.class_code}
+                    levelTitle={child.level_title}
+                    remainingTuition={child.remaining_tuition}
+                    isRestricted={isChildRestricted}
+                    restrictionLabel={getRestrictionCategoryLabel(
+                      child.panel_restriction_category
                     )}
-
-                    <ParentPortalHub
-                      parentId={user.id}
-                      athleteId={child.athlete_id}
-                      athleteName={child.athlete_name}
-                      classCode={child.class_code}
-                      levelTitle={child.level_title}
-                      remainingTuition={child.remaining_tuition}
-                      isRestricted={isChildRestricted}
-                      isDemo={Boolean(user.is_demo)}
-                      sections={{
-                        tuition: (
-                          <ParentTuitionPaymentBox
-                            athleteId={child.athlete_id}
+                    isDemo={Boolean(user.is_demo)}
+                    sections={{
+                      overview: (
+                        <div className="space-y-4 print:hidden">
+                          <ParentChildVisualDashboard
+                            child={child}
+                            avatarUrl={avatarsById[child.athlete_id]}
                             actorProfileId={user.id}
+                            isDemo={Boolean(user.is_demo)}
+                          />
+                          {isChildRestricted && (
+                            <div className="rounded-2xl border border-rose-300 bg-rose-50 p-4 text-rose-950 text-xs leading-6">
+                              {child.panel_restriction_reason ||
+                                "برای رفع محدودیت و مشاهده کارنامه، بیمه و گزارش‌ها، لطفاً نسبت به تسویه یا هماهنگی با مدیریت آکادمی اقدام کنید."}
+                            </div>
+                          )}
+                        </div>
+                      ),
+                      tuition: (
+                        <ParentTuitionPaymentBox
+                          athleteId={child.athlete_id}
+                          actorProfileId={user.id}
+                          athleteName={child.athlete_name}
+                          outstandingAmount={
+                            child.remaining_tuition !== null
+                              ? Number(child.remaining_tuition)
+                              : undefined
+                          }
+                          adminDiscountPercent={adminDiscountPct}
+                          cardNumber={tuitionCard.number}
+                          cardHolder={tuitionCard.holder}
+                          defaultOpen={true}
+                          onSuccess={() => {
+                            setWalletRefreshKey((k) => k + 1);
+                            void loadRoleData(user);
+                          }}
+                        />
+                      ),
+                      home_drills: !isChildRestricted ? (
+                        <WeeklyHomeDrillsBox
+                          athleteId={child.athlete_id}
+                          actorProfileId={user.id}
+                          canSubmit={false}
+                        />
+                      ) : undefined,
+                      motion_reports: !isChildRestricted ? (
+                        <AthleteMotionReportsView
+                          athleteId={child.athlete_id}
+                          viewerRole="parent"
+                          title={`گزارش‌های آنالیز حرکتی — ${child.athlete_name}`}
+                          defaultCollapsed={false}
+                        />
+                      ) : undefined,
+                      surveys: !user.is_demo ? (
+                        <UserSurveyBox actorProfileId={user.id} />
+                      ) : undefined,
+                      report_card: !isChildRestricted ? (
+                        <div className="space-y-4">
+                          <AthleteReportCard
+                            key={`card-${child.athlete_id}-${walletRefreshKey}`}
+                            athleteId={child.athlete_id}
                             athleteName={child.athlete_name}
-                            outstandingAmount={
-                              child.remaining_tuition !== null
-                                ? Number(child.remaining_tuition)
-                                : undefined
-                            }
-                            adminDiscountPercent={adminDiscountPct}
-                            cardNumber={tuitionCard.number}
-                            cardHolder={tuitionCard.holder}
-                            defaultOpen={true}
-                            onSuccess={() => {
-                              setWalletRefreshKey((k) => k + 1);
-                              void loadRoleData(user);
-                            }}
-                          />
-                        ),
-                        home_drills: !isChildRestricted ? (
-                          <WeeklyHomeDrillsBox
-                            athleteId={child.athlete_id}
-                            actorProfileId={user.id}
-                            canSubmit={false}
-                          />
-                        ) : undefined,
-                        motion_reports: !isChildRestricted ? (
-                          <AthleteMotionReportsView
-                            athleteId={child.athlete_id}
+                            classCode={child.class_code}
+                            levelTitle={child.level_title}
                             viewerRole="parent"
-                            title={`گزارش‌های آنالیز حرکتی — ${child.athlete_name}`}
+                            isAthleteView={false}
+                          />
+                          <AthleteInsuranceCard
+                            athleteId={child.athlete_id}
+                            title={`کارت بیمه ورزشی — ${child.athlete_name}`}
                             defaultCollapsed={false}
                           />
-                        ) : undefined,
-                        report_card: !isChildRestricted ? (
-                          <div className="space-y-4">
-                            <AthleteReportCard
-                              key={`card-${child.athlete_id}-${walletRefreshKey}`}
-                              athleteId={child.athlete_id}
-                              athleteName={child.athlete_name}
-                              classCode={child.class_code}
-                              levelTitle={child.level_title}
-                              viewerRole="parent"
-                              isAthleteView={false}
-                            />
-                            <AthleteInsuranceCard
-                              athleteId={child.athlete_id}
-                              title={`کارت بیمه ورزشی — ${child.athlete_name}`}
-                              defaultCollapsed={false}
-                            />
-                          </div>
-                        ) : undefined,
-                        report_360: !isChildRestricted ? (
-                          <AthleteReport360
-                            athleteId={child.athlete_id}
-                            athleteName={child.athlete_name}
+                        </div>
+                      ) : undefined,
+                      report_360: !isChildRestricted ? (
+                        <AthleteReport360
+                          athleteId={child.athlete_id}
+                          athleteName={child.athlete_name}
+                        />
+                      ) : undefined,
+                      wallet_shop: !user.is_demo ? (
+                        <div className="space-y-4">
+                          <ReferralWalletCard
+                            key={`parent-wallet-${child.athlete_id}-${walletRefreshKey}`}
+                            profileId={child.athlete_id}
+                            viewerLabel={`کیف پول پاداش XP و معرفی دوستان — ${child.athlete_name}`}
+                            defaultCollapsed={false}
                           />
-                        ) : undefined,
-                        wallet_shop: !user.is_demo ? (
-                          <div className="space-y-4">
-                            <ReferralWalletCard
-                              key={`parent-wallet-${child.athlete_id}-${walletRefreshKey}`}
-                              profileId={child.athlete_id}
-                              viewerLabel={`کیف پول پاداش XP و معرفی دوستان — ${child.athlete_name}`}
-                              defaultCollapsed={false}
-                            />
-                            <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex flex-wrap items-center justify-between gap-3">
-                              <p className="text-xs font-bold text-slate-700 leading-6">
-                                برای مشاهده محصولات و پرداخت مستقیم از موجودی کیف
-                                پول <strong>{child.athlete_name}</strong>، وارد
-                                فروشگاه شوید.
-                              </p>
-                              <Link
-                                href={`/shop?athleteId=${encodeURIComponent(
-                                  child.athlete_id
-                                )}`}
-                                className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 text-xs font-black transition shrink-0"
-                              >
-                                <ShoppingBag className="h-4 w-4" />
-                                <span>ورود به فروشگاه آکادمی</span>
-                              </Link>
-                            </div>
+                          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex flex-wrap items-center justify-between gap-3">
+                            <p className="text-xs font-bold text-slate-700 leading-6">
+                              برای مشاهده محصولات و پرداخت مستقیم از موجودی کیف
+                              پول <strong>{child.athlete_name}</strong>، وارد
+                              فروشگاه شوید.
+                            </p>
+                            <Link
+                              href={`/shop?athleteId=${encodeURIComponent(
+                                child.athlete_id
+                              )}`}
+                              className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 text-xs font-black transition shrink-0"
+                            >
+                              <ShoppingBag className="h-4 w-4" />
+                              <span>ورود به فروشگاه آکادمی</span>
+                            </Link>
                           </div>
-                        ) : undefined,
-                      }}
-                    />
-                  </div>
+                        </div>
+                      ) : undefined,
+                    }}
+                  />
                 );
               })()
             )}
