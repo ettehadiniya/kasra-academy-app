@@ -10,6 +10,7 @@ import {
   Activity,
   Wallet,
   Gift,
+  MessageCircle,
   ArrowRight,
   BellRing,
   Flame,
@@ -21,7 +22,8 @@ export type CoachSectionId =
   | "home_drills"
   | "motion_analysis"
   | "payroll"
-  | "wallet";
+  | "wallet"
+  | "chat";
 
 interface CoachPortalHubProps {
   coachId: string;
@@ -59,10 +61,12 @@ export default function CoachPortalHub({
     null
   );
   const [pendingDrillApprovals, setPendingDrillApprovals] = useState(0);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
 
   const loadCoachAlerts = useCallback(async () => {
     if (!coachId || isDemo) {
       setPendingDrillApprovals(0);
+      setUnreadChatCount(0);
       return;
     }
 
@@ -72,59 +76,44 @@ export default function CoachPortalHub({
         .select("id")
         .or(`coach_id.eq.${coachId},assistant_coach_id.eq.${coachId}`);
 
-      if (clsErr) {
-        setPendingDrillApprovals(0);
-        return;
+      if (!clsErr) {
+        const classIds = Array.from(
+          new Set(
+            ((myClasses ?? []) as Array<{ id: string | null }>)
+              .map((c) => c.id)
+              .filter((id): id is string => Boolean(id))
+          )
+        );
+        if (classIds.length > 0) {
+          const { data: enrollments } = await supabase
+            .from("enrollments")
+            .select("athlete_id")
+            .in("class_id", classIds)
+            .eq("enrollment_status", "active");
+          const athleteIds = Array.from(
+            new Set(
+              ((enrollments ?? []) as Array<{ athlete_id: string | null }>)
+                .map((e) => e.athlete_id)
+                .filter((id): id is string => Boolean(id))
+            )
+          );
+          if (athleteIds.length > 0) {
+            const { count } = await supabase
+              .from("athlete_drill_submissions")
+              .select("id", { count: "exact", head: true })
+              .in("athlete_id", athleteIds)
+              .eq("status", "completed_by_athlete");
+            setPendingDrillApprovals(typeof count === "number" ? count : 0);
+          }
+        }
       }
 
-      const classIds = Array.from(
-        new Set(
-          ((myClasses ?? []) as Array<{ id: string | null }>)
-            .map((c) => c.id)
-            .filter((id): id is string => Boolean(id))
-        )
-      );
-
-      if (classIds.length === 0) {
-        setPendingDrillApprovals(0);
-        return;
-      }
-
-      const { data: enrollments, error: enrErr } = await supabase
-        .from("enrollments")
-        .select("athlete_id")
-        .in("class_id", classIds)
-        .eq("enrollment_status", "active");
-
-      if (enrErr) {
-        setPendingDrillApprovals(0);
-        return;
-      }
-
-      const athleteIds = Array.from(
-        new Set(
-          ((enrollments ?? []) as Array<{ athlete_id: string | null }>)
-            .map((e) => e.athlete_id)
-            .filter((id): id is string => Boolean(id))
-        )
-      );
-
-      if (athleteIds.length === 0) {
-        setPendingDrillApprovals(0);
-        return;
-      }
-
-      const { count, error: subErr } = await supabase
-        .from("athlete_drill_submissions")
+      const { count: msgCount } = await supabase
+        .from("support_messages")
         .select("id", { count: "exact", head: true })
-        .in("athlete_id", athleteIds)
-        .eq("status", "completed_by_athlete");
-
-      if (!subErr && typeof count === "number") {
-        setPendingDrillApprovals(count);
-      } else {
-        setPendingDrillApprovals(0);
-      }
+        .eq("recipient_role", "coach")
+        .eq("is_read", false);
+      setUnreadChatCount(typeof msgCount === "number" ? msgCount : 0);
     } catch {
       // خطای شبکه پنل را متوقف نکند
     }
@@ -164,6 +153,20 @@ export default function CoachPortalHub({
       backdrop: "ball",
       alertCount: pendingDrillApprovals,
       alertText: "در انتظار تأیید",
+    },
+    {
+      id: "chat",
+      title: "پیام‌های شاگردان و والدین",
+      subtitle: "گفت‌وگوی آنلاین و چت‌بات",
+      icon: MessageCircle,
+      gradient: darkMode
+        ? "from-fuchsia-900 to-purple-950"
+        : "from-fuchsia-600 to-purple-800",
+      border: "border-fuchsia-400/50",
+      iconBg: "bg-white/20 text-white",
+      backdrop: "arc",
+      alertCount: unreadChatCount,
+      alertText: "پیام جدید",
     },
     {
       id: "motion_analysis",
@@ -223,11 +226,14 @@ export default function CoachPortalHub({
               میز فرمان مربی — {coachName}
             </h2>
           </div>
-
           {totalAlerts > 0 && (
             <button
               type="button"
-              onClick={() => setActiveSection("home_drills")}
+              onClick={() =>
+                setActiveSection(
+                  pendingDrillApprovals > 0 ? "home_drills" : "chat"
+                )
+              }
               className="relative inline-flex items-center gap-1.5 rounded-xl bg-rose-500/30 hover:bg-rose-500/40 border border-amber-300/70 px-3 py-1.5 text-xs font-black text-amber-100 transition"
             >
               <span className="relative flex h-2.5 w-2.5">
@@ -235,7 +241,7 @@ export default function CoachPortalHub({
                 <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-400" />
               </span>
               <span>
-                {totalAlerts.toLocaleString("fa-IR")} ارسال خانگی منتظر تأیید
+                {totalAlerts.toLocaleString("fa-IR")} مورد جدید در انتظار بررسی
               </span>
             </button>
           )}
@@ -247,7 +253,6 @@ export default function CoachPortalHub({
           {visibleTiles.map((tile) => {
             const Icon = tile.icon;
             const hasAlert = tile.alertCount > 0;
-
             return (
               <button
                 key={tile.id}
@@ -260,7 +265,6 @@ export default function CoachPortalHub({
                 } p-4 sm:p-5 text-right text-white shadow-md hover:shadow-xl active:scale-[0.98] transition-all flex flex-col justify-between min-h-[144px] sm:min-h-[158px]`}
               >
                 <BasketballTileBackdrop variant={tile.backdrop} />
-
                 {hasAlert && (
                   <div className="relative z-10 self-start flex items-center gap-1.5 rounded-full bg-amber-400 text-slate-950 px-2.5 py-1 text-[10px] font-black shadow-lg">
                     <span className="relative flex h-2.5 w-2.5">
@@ -274,14 +278,12 @@ export default function CoachPortalHub({
                     </span>
                   </div>
                 )}
-
                 <div
                   className={`relative z-10 h-12 w-12 sm:h-14 sm:w-14 rounded-2xl ${tile.iconBg} flex items-center justify-center shadow-inner group-hover:scale-105 transition-transform`}
                 >
                   <Icon className="h-7 w-7 sm:h-8 sm:w-8" />
                 </div>
-
-                <div className="relative z-10 mt-4">
+                <div className="relative z-10 mt-4 drop-shadow-sm">
                   <div className="text-sm sm:text-base font-black leading-snug">
                     {tile.title}
                   </div>
@@ -304,7 +306,6 @@ export default function CoachPortalHub({
               <ArrowRight className="h-4 w-4" />
               <span>بازگشت به میز فرمان مربی</span>
             </button>
-
             {currentTile && (
               <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-black text-amber-300">
                 <Flame className="h-4 w-4" />
@@ -312,7 +313,6 @@ export default function CoachPortalHub({
               </div>
             )}
           </div>
-
           <div>{sections[activeSection]}</div>
         </div>
       )}
