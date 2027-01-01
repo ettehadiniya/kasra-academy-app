@@ -27,7 +27,7 @@ interface MotionReportRow {
   title: string;
   video_url: string | null;
   snapshot_url: string | null;
-  metrics: Record<string, number> | null;
+  metrics: Record<string, unknown> | null;
   overall_score: number | null;
   parent_report: string | null;
   coach_report: string | null;
@@ -39,6 +39,10 @@ interface MotionReportRow {
 }
 
 const SKILL_LABELS: Record<string, string> = {
+  shooting: "شوت ایستاده",
+  layup: "لی‌آپ",
+  dribble: "دریبل و تغییر جهت",
+  defense: "فرود و دفاع",
   jump_shot: "مکانیک شوت",
   landing: "فرود و پیشگیری از آسیب",
   defensive_stance: "گارد دفاعی",
