@@ -8,6 +8,7 @@ import {
   Upload,
   Play,
   Pause,
+  RotateCcw,
   Send,
   Save,
   Archive,
@@ -18,56 +19,14 @@ import {
   Sparkles,
   UserCheck,
   SlidersHorizontal,
-  RotateCcw,
-  Crosshair,
+  FileJson,
+  FileSpreadsheet,
+  FlaskConical,
 } from "lucide-react";
 
 interface AthleteOption {
   id: string;
   full_name: string;
-  age_group?: string;
-  dominant_hand?: "right" | "left";
-}
-
-type PhaseKey = "load" | "drive" | "release" | "landing";
-
-interface CapturedPhase {
-  measured: number;
-  timeMs: number;
-  lockedByCoach: boolean;
-}
-
-interface PhaseResult {
-  key: PhaseKey;
-  name: string;
-  jointLabel: string;
-  measured: number;
-  min: number;
-  max: number;
-  band: string;
-  ms: number;
-  score: number;
-  status: "استاندارد" | "نیازمند توجه" | "اصلاح فوری";
-  direction: "ok" | "low" | "high";
-  color: string;
-  lockedByCoach: boolean;
-}
-
-interface MotionAnalysisRow {
-  id: string;
-  athlete_id: string;
-  coach_id: string | null;
-  analysis_type: string;
-  title: string;
-  video_url: string | null;
-  snapshot_url: string | null;
-  metrics: Record<string, unknown>;
-  overall_score: number | null;
-  coach_report: string | null;
-  parent_report: string | null;
-  status: "draft" | "sent" | "archived";
-  record_date_jalali: string | null;
-  created_at: string;
 }
 
 interface Point {
@@ -76,258 +35,212 @@ interface Point {
   visibility?: number;
 }
 
-// قرارداد علمی: زاویه داخلی مفصل (۱۸۰ درجه = اکستنشن کامل / کاملاً صاف)
-const AGE_BANDS: Record<
-  string,
-  {
-    loadKnee: [number, number];
-    driveHip: [number, number];
-    releaseElbow: [number, number];
-    landKnee: [number, number];
-  }
-> = {
-  U10: {
-    loadKnee: [110, 138],
-    driveHip: [128, 160],
-    releaseElbow: [145, 174],
-    landKnee: [115, 142],
-  },
-  "U12-U14": {
-    loadKnee: [108, 134],
-    driveHip: [132, 165],
-    releaseElbow: [150, 176],
-    landKnee: [112, 138],
-  },
-  "U15-U17": {
-    loadKnee: [105, 130],
-    driveHip: [136, 170],
-    releaseElbow: [154, 178],
-    landKnee: [110, 135],
-  },
-  Pro: {
-    loadKnee: [105, 128],
-    driveHip: [140, 174],
-    releaseElbow: [158, 180],
-    landKnee: [110, 132],
-  },
-};
-
-const SKILL_NAMES: Record<string, string> = {
-  shooting: "شوت ایستاده (Jump Shot)",
-  layup: "لی‌آپ (Layup & Finishing)",
-  dribble: "دریبل و تغییر جهت (Rip & Rock)",
-  defense: "فرود و دفاع (Landing & Defense)",
-};
-
-const DEMO_4_PHASES = [
-  {
-    label: "۱. آماده‌سازی و بارگذاری (Load / Dip)",
-    H: { x: 0.45, y: 0.62 },
-    K: { x: 0.51, y: 0.77 },
-    A: { x: 0.45, y: 0.9 },
-    S: { x: 0.47, y: 0.42 },
-    E: { x: 0.54, y: 0.49 },
-    W: { x: 0.58, y: 0.39 },
-    hd: { x: 0.48, y: 0.32 },
-    bl: { x: 0.6, y: 0.35 },
-  },
-  {
-    label: "۲. انتقال نیرو (Drive / Ascent)",
-    H: { x: 0.46, y: 0.55 },
-    K: { x: 0.49, y: 0.71 },
-    A: { x: 0.46, y: 0.87 },
-    S: { x: 0.48, y: 0.35 },
-    E: { x: 0.55, y: 0.28 },
-    W: { x: 0.59, y: 0.2 },
-    hd: { x: 0.49, y: 0.25 },
-    bl: { x: 0.62, y: 0.16 },
-  },
-  {
-    label: "۳. اوج و رهاسازی (Release Extension)",
-    H: { x: 0.48, y: 0.49 },
-    K: { x: 0.5, y: 0.67 },
-    A: { x: 0.48, y: 0.83 },
-    S: { x: 0.5, y: 0.29 },
-    E: { x: 0.57, y: 0.18 },
-    W: { x: 0.62, y: 0.1 },
-    hd: { x: 0.5, y: 0.19 },
-    bl: { x: 0.73, y: 0.08 },
-  },
-  {
-    label: "۴. پیگیری و فرود (Follow-Through & Landing)",
-    H: { x: 0.45, y: 0.61 },
-    K: { x: 0.5, y: 0.76 },
-    A: { x: 0.46, y: 0.9 },
-    S: { x: 0.47, y: 0.41 },
-    E: { x: 0.56, y: 0.29 },
-    W: { x: 0.62, y: 0.21 },
-    hd: { x: 0.48, y: 0.31 },
-    bl: { x: 0.86, y: 0.14 },
-  },
-];
-
-function lerp4(tVal: number, ox = 0, oy = 0) {
-  const i = Math.floor(tVal) % 4;
-  const n = (i + 1) % 4;
-  const f = tVal - Math.floor(tVal);
-  const a = DEMO_4_PHASES[i];
-  const b = DEMO_4_PHASES[n];
-  const mp = (k: "H" | "K" | "A" | "S" | "E" | "W" | "hd" | "bl") => ({
-    x: a[k].x + (b[k].x - a[k].x) * f + ox,
-    y: a[k].y + (b[k].y - a[k].y) * f + oy,
-  });
-  return {
-    label: a.label,
-    H: mp("H"),
-    K: mp("K"),
-    A: mp("A"),
-    S: mp("S"),
-    E: mp("E"),
-    W: mp("W"),
-    hd: mp("hd"),
-    bl: mp("bl"),
-  };
+interface SagSample {
+  tMs: number;
+  t: number;
+  knee: number;
+  hip: number;
+  elbow: number;
+  wrist: number;
+  neck: number;
+  headSwayCm: number;
+  vKnee: number;
+  vHip: number;
+  vElbow: number;
+  vWrist: number;
+  wrY: number;
+  elY: number;
+  shY: number;
 }
 
-function computePixelAngle(
+interface FrSample {
+  t: number;
+  flare: number;
+  shoulderTilt: number;
+}
+
+interface MetricItem {
+  key:
+    | "kneeLoad"
+    | "kineticChain"
+    | "elbowFlare"
+    | "wristSnap"
+    | "headNeck"
+    | "tempo";
+  label: string;
+  weight: number;
+  value: string;
+  num: number;
+  range: string;
+  delta: number;
+  score: number;
+  active: boolean;
+}
+
+interface PhaseItem {
+  name: string;
+  startMs: number;
+  endMs: number;
+  durationMs: number;
+  key: string;
+  status: string;
+  color: string;
+}
+
+interface ProtocolReport {
+  protocolVersion: "v1.0";
+  date: string;
+  isSynthetic: boolean;
+  metadata: {
+    playerName: string;
+    heightCm: number;
+    ageGroup: string;
+    dominantHand: "right" | "left";
+    distance: "FT" | "2PT" | "3PT";
+    fatigue: "Fresh" | "Mid" | "Fatigued";
+  };
+  coveragePct: number;
+  coverageLabel: string;
+  confidencePct: number;
+  totalScore: number;
+  metrics: MetricItem[];
+  phases: PhaseItem[];
+  priorityIssues: Array<MetricItem & { weightedDrop: number }>;
+  correctiveDrill: { name: string; sets: string; target: string } | null;
+}
+
+interface MotionAnalysisRow {
+  id: string;
+  athlete_id: string;
+  coach_id: string | null;
+  analysis_type: string;
+  title: string;
+  snapshot_url: string | null;
+  overall_score: number | null;
+  coach_report: string | null;
+  parent_report: string | null;
+  status: "draft" | "sent" | "archived";
+  record_date_jalali: string | null;
+  created_at: string;
+}
+
+const AGE_ADJUST: Record<
+  string,
+  {
+    kneePad: number;
+    wristPad: number;
+    neckMax: number;
+    swayMax: number;
+    tempoMaxPad: number;
+  }
+> = {
+  U10: { kneePad: 10, wristPad: 10, neckMax: 18, swayMax: 7.5, tempoMaxPad: 0.25 },
+  U12: { kneePad: 8, wristPad: 8, neckMax: 16, swayMax: 6.5, tempoMaxPad: 0.2 },
+  U14: { kneePad: 5, wristPad: 5, neckMax: 15, swayMax: 5.5, tempoMaxPad: 0.15 },
+  U17: { kneePad: 2, wristPad: 2, neckMax: 14, swayMax: 5.0, tempoMaxPad: 0.08 },
+  PRO: { kneePad: 0, wristPad: 0, neckMax: 13, swayMax: 4.5, tempoMaxPad: 0.0 },
+};
+
+const DIST_ADJUST: Record<
+  "FT" | "2PT" | "3PT",
+  { kneeDelta: number; tempoPad: number }
+> = {
+  FT: { kneeDelta: 3, tempoPad: 0.05 },
+  "2PT": { kneeDelta: 0, tempoPad: 0.0 },
+  "3PT": { kneeDelta: -4, tempoPad: 0.08 },
+};
+
+const CORRECTIVE_DRILLS: Record<
+  MetricItem["key"],
+  { name: string; sets: string; target: string; parentSummary: string }
+> = {
+  kneeLoad: {
+    name: "Pause-Dip Energy Load (مکث کنترل‌شده در بارگذاری زانو)",
+    sets: "۴ ست × ۶ تکرار",
+    target:
+      "تثبیت زاویه داخلی زانو دقیقاً در بازه مرجع پیش از آغاز باز شدن لگن و آرنج.",
+    parentSummary:
+      "تمرکز این هفته روی تنظیم میزان خم شدن زانو پیش از پرش است تا شوت نرم‌تر و کم‌زحمت‌تر شود.",
+  },
+  kineticChain: {
+    name: "One-Motion Rhythm Flow (توالی پیوسته پا ← لگن ← آرنج ← مچ)",
+    sets: "۴ ست × ۸ تکرار (بدون مکث در Set Point)",
+    target:
+      "برقراری ترتیب زمانی صحیح اوج سرعت زاویه‌ای (زانو ← لگن ← آرنج ← مچ).",
+    parentSummary:
+      "هدف تمرین این هفته هماهنگی بهتر میان حرکت پاها و دست‌ها است تا انتقال نیرو در شوت یک‌تکه و روان شود.",
+  },
+  elbowFlare: {
+    name: "Wall-Aligned Form Shooting (هم‌راستایی محور شانه-آرنج)",
+    sets: "۳ ست × ۱۰ تکرار با فاصله ۱.۵ متری",
+    target: "کاهش انحراف جانبی آرنج در نمای فرانتال به زیر ۱۰ درجه.",
+    parentSummary:
+      "روی قرارگیری مستقیم آرنج زیر توپ کار می‌کنیم تا شوت‌ها دقیق‌تر و مستقیم‌تر به سمت حلقه بروند.",
+  },
+  wristSnap: {
+    name: "Quick-Release Wall Wrist Snap (بارگذاری و اسنپ مچ)",
+    sets: "۴ ست × ۱۰ تکرار",
+    target:
+      "رساندن اکستنشن بارگذاری مچ به بازه مرجع و حفظ فلکشن فالو-ترو تا ۰.۳ ثانیه.",
+    parentSummary:
+      "این هفته روی ضربه نرم و کامل مچ دست در لحظه رهاسازی توپ تمرکز می‌کنیم تا قوس شوت بهتر شود.",
+  },
+  headNeck: {
+    name: "Quiet-Eye Anchor Shot (تثبیت سر و خط دید)",
+    sets: "۳ ست × ۸ تکرار",
+    target:
+      "حفظ زاویه گردن در محدوده ایمن و کاهش جابه‌جایی افقی سر هنگام پرش و رهاسازی.",
+    parentSummary:
+      "تمرین این هفته روی حفظ تعادل سر و نگاه ثابت به حلقه است تا تمرکز و دقت شوت بالاتر برود.",
+  },
+  tempo: {
+    name: "Catch-to-Release Metronome (زمان‌بندی سریع و یکنواخت)",
+    sets: "۳ ست × ۱۰ تکرار با کرنومتر مربی",
+    target: "تثبیت مدت زمان Load → Release درون بازه استاندارد رده سنی.",
+    parentSummary:
+      "روی ریتم منظم و یکنواخت شوت از لحظه شروع تا رهاسازی کار می‌کنیم تا در شرایط مسابقه سریع‌تر عمل کند.",
+  },
+};
+
+function anglePx(
   a: Point,
   b: Point,
   c: Point,
   w: number,
   h: number
-): number {
-  const ax = a.x * w,
-    ay = a.y * h;
-  const bx = b.x * w,
-    by = b.y * h;
-  const cx = c.x * w,
-    cy = c.y * h;
-  const v1x = ax - bx,
-    v1y = ay - by;
-  const v2x = cx - bx,
-    v2y = cy - by;
-  const dot = v1x * v2x + v1y * v2y;
+): number | null {
+  const v1x = (a.x - b.x) * w,
+    v1y = (a.y - b.y) * h;
+  const v2x = (c.x - b.x) * w,
+    v2y = (c.y - b.y) * h;
   const m1 = Math.hypot(v1x, v1y),
     m2 = Math.hypot(v2x, v2y);
-  if (m1 === 0 || m2 === 0) return 0;
-  const cosT = Math.max(-1, Math.min(1, dot / (m1 * m2)));
+  if (m1 === 0 || m2 === 0) return null;
+  const cosT = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (m1 * m2)));
   return (Math.acos(cosT) * 180) / Math.PI;
 }
 
-function evalScoreAndStatus(val: number, min: number, max: number) {
-  if (val >= min && val <= max) {
-    const center = (min + max) / 2;
-    const dist = Math.abs(val - center);
-    const half = Math.max(1, (max - min) / 2);
-    const score = Math.round(98 - (dist / half) * 12);
+function scoreMetricRange(val: number, min: number, max: number) {
+  if (val >= min && val <= max) return { score: 100, delta: 0 };
+  const span = Math.max(1, max - min);
+  const dist = val < min ? min - val : val - max;
+  const signedDelta = val < min ? val - min : val - max;
+  const pct = dist / span;
+  if (pct <= 0.1) {
     return {
-      score,
-      status: "استاندارد" as const,
-      direction: "ok" as const,
-      color: "#10b981",
+      score: Math.round(95 - (pct / 0.1) * 20),
+      delta: Number(signedDelta.toFixed(2)),
     };
   }
-  const direction = val < min ? ("low" as const) : ("high" as const);
-  const gap = val < min ? min - val : val - max;
-  if (gap <= 12) {
+  if (pct <= 0.25) {
     return {
-      score: Math.max(68, Math.round(83 - gap * 1.1)),
-      status: "نیازمند توجه" as const,
-      direction,
-      color: "#f59e0b",
+      score: Math.round(74 - ((pct - 0.1) / 0.15) * 29),
+      delta: Number(signedDelta.toFixed(2)),
     };
   }
   return {
-    score: Math.max(45, Math.round(67 - gap * 0.65)),
-    status: "اصلاح فوری" as const,
-    direction,
-    color: "#e11d48",
-  };
-}
-
-function buildDynamicFeedback(
-  skill: string,
-  phases: PhaseResult[],
-  ageGroup: string
-) {
-  const sorted = [...phases].sort((a, b) => a.score - b.score);
-  const weakest = sorted[0];
-  const strongest = sorted[sorted.length - 1];
-  const skillTitle = SKILL_NAMES[skill] || skill;
-
-  const isAllGood = weakest.direction === "ok";
-
-  let coachSpecific = "";
-  let playerSpecific = "";
-  let parentSpecific = "";
-  let drill = "";
-
-  if (isAllGood) {
-    coachSpecific = `تمامی ۴ فاز در بازه استاندارد رده ${ageGroup} قرار دارند. بیشترین هماهنگی در «${strongest.name}» (${strongest.measured}°) ثبت شد؛ می‌توان روی افزایش سرعت رهاسازی تحت فشار دفاعی کار کرد.`;
-    playerSpecific = `عالی بود قهرمان! فرم حرکتت در «${skillTitle}» خیلی تمیز و متعادل شده. همین ریتم رو توی تمرین‌های سرعتی هم حفظ کن!`;
-    parentSpecific = `نتیجه ارزیابی حرکتی فرزند شما در مهارت «${skillTitle}» بسیار مطلوب و در محدوده ایمن و استاندارد رده سنی ${ageGroup} است.`;
-    drill =
-      "تکرار مهارت در شرایط شبیه‌سازی مسابقه (Catch & Shoot یا حرکت با تغییر ریتم): ۳ ست ۸تایی با تمرکز بر حفظ همین زاویه و تعادل.";
-  } else if (weakest.key === "load") {
-    if (weakest.direction === "low") {
-      coachSpecific = `در فاز بارگذاری (Load)، فلکشن زانو بیش‌ازحد عمیق است (${weakest.measured}° در برابر مرجع ${weakest.band}) که زمان رهاسازی را افزایش می‌دهد و فشار اضافه به تاندون کشکک وارد می‌کند.`;
-      playerSpecific =
-        "پاهات خیلی قویه، فقط موقع آماده‌سازی کمی کمتر زانوت رو خم کن تا سریع‌تر و سبک‌تر بپری!";
-      parentSpecific =
-        "تمرکز این هفته روی تنظیم میزان خم شدن زانو پیش از پرش است تا حرکت سریع‌تر و با انرژی کمتر انجام شود.";
-      drill =
-        "تمرین Quick-Dip (آماده‌سازی سریع روی سینه پا) با ریتم ۱-۲ بدون مکث اضافی: ۴ ست ۶تایی.";
-    } else {
-      coachSpecific = `در فاز بارگذاری (Load)، زاویه زانو بیش‌ازحد باز است (${weakest.measured}° در برابر مرجع ${weakest.band})؛ نیروی کافی از پایین‌تنه تولید نمی‌شود و فشار جبرانی روی بالاتنه و شانه می‌افتد.`;
-      playerSpecific =
-        "برای اینکه شوت و حرکتت خیلی راحت‌تر و دقیق‌تر بشه، قبل از پرش کمی بیشتر زانوهات رو خم کن و از قدرت پاهات کمک بگیر!";
-      parentSpecific =
-        "در این ارزیابی مشخص شد فرزندتان بیشتر از نیروی دست استفاده می‌کند؛ با تمرین نشستن بهتر روی پاها، حرکت نرم‌تر و ایمن‌تر خواهد شد.";
-      drill =
-        "اسکوات نیمه تعادلی + شروع حرکت انفجاری (Load to Rise) از فاصله نزدیک: ۴ ست ۶تایی.";
-    }
-  } else if (weakest.key === "drive") {
-    coachSpecific =
-      weakest.direction === "low"
-        ? `در فاز انتقال نیرو (Drive)، باز شدن لگن ناقص است (${weakest.measured}° در برابر ${weakest.band})؛ زنجیره حرکتی پا-به-دست کامل منتقل نمی‌شود.`
-        : `در فاز انتقال نیرو (Drive)، اکستنشن زودهنگام لگن (${weakest.measured}°) باعث از دست رفتن هم‌زمانی بالاتنه و پایین‌تنه شده است.`;
-    playerSpecific =
-      "قدرت پاهات عالیه! سعی کن مثل یک فنر از پا تا نوک انگشت‌هات یک‌تکه به سمت بالا باز بشی.";
-    parentSpecific =
-      "هدف تمرین این هفته هماهنگی بهتر میان حرکت پاها و بالاتنه است تا انتقال نیرو روان‌تر و بدون خستگی انجام شود.";
-    drill =
-      "تمرین Rhythm Drive (شمارش ۱-بارگذاری، ۲-بالا آمدن یک‌تکه) روبه‌روی آینه یا مربی: ۳ ست ۸تایی.";
-  } else if (weakest.key === "release") {
-    coachSpecific =
-      weakest.direction === "low"
-        ? `اکستنشن آرنج در لحظه رهاسازی (Release) ناقص است (${weakest.measured}° در برابر مرجع ${weakest.band}) که باعث پرتاب کوتاه یا قوس تخت می‌شود.`
-        : `باز شدن بیش‌ازحد یا قفل سخت آرنج در رهاسازی (${weakest.measured}°) مشاهده شد؛ کنترل نرمی مچ (Follow-Through) بررسی شود.`;
-    playerSpecific =
-      "تعادل پاهات خیلی خوبه! در لحظه رها کردن توپ، دستت رو کامل به سمت سقف بکش و ۲ ثانیه مچت رو قفل نگه دار.";
-    parentSpecific =
-      "الگوی حرکتی فرزند شما رو به پیشرفت است؛ این هفته روی کامل کردن حرکت دست در لحظه رهاسازی توپ کار می‌کنیم تا دقت بالاتر برود.";
-    drill =
-      "Form Shooting یک‌دست از فاصله ۱.۵ متری تخته با مکث ۲ ثانیه‌ای مچ پس از رهاسازی: ۴ ست ۶تایی.";
-  } else {
-    // landing
-    coachSpecific =
-      weakest.direction === "high"
-        ? `فرود نسبتاً خشک و با زانوی باز ثبت شد (${weakest.measured}° در برابر مرجع ${weakest.band})؛ برای پیشگیری از آسیب رباط صلیبی (ACL) و زانو، جذب شوک با خم کردن کنترل‌شده زانو ضروری است.`
-        : `خم شدن بیش‌ازحد زانو هنگام فرود (${weakest.measured}°) نشان‌دهنده نیاز به تقویت ثبات مرکزی و عضلات ران برای کنترل فرود است.`;
-    playerSpecific =
-      "پرش و سرعتت عالیه! فقط یادت باشه مثل یک گربه بی‌صدا و با زانوهای نرم روی زمین فرود بیای.";
-    parentSpecific =
-      "برای حفظ سلامت و ایمنی مفاصل زانو و مچ پا، تمرکز اصلی این هفته روی فرود نرم، بی‌صدا و متعادل پس از پرش است.";
-    drill =
-      "تمرین فرود نرم دوپا (Soft Landing) از استپ کوتاه با تمرکز بر هم‌راستایی زانو و پنجه پا: ۴ ست ۵تایی.";
-  }
-
-  return {
-    weakestName: weakest.name,
-    coachFeedback: coachSpecific,
-    playerFeedback: playerSpecific,
-    parentFeedback: parentSpecific,
-    drill,
+    score: Math.max(10, Math.round(44 - (pct - 0.25) * 40)),
+    delta: Number(signedDelta.toFixed(2)),
   };
 }
 
@@ -359,6 +272,10 @@ declare global {
   }
 }
 
+type VideoWithVFC = HTMLVideoElement & {
+  requestVideoFrameCallback?: (cb: () => void) => number;
+};
+
 export default function MotionAnalysisManager({
   actorProfileId,
   athletes,
@@ -369,47 +286,34 @@ export default function MotionAnalysisManager({
   const [activeTab, setActiveTab] = useState<"analyzer" | "report" | "archive">(
     "analyzer"
   );
+
+  // متادیتای پروتکل v1.0
   const [selectedAthleteId, setSelectedAthleteId] = useState(
     athletes[0]?.id || ""
   );
-  const [ageGroup, setAgeGroup] = useState("U12-U14");
+  const [heightCm, setHeightCm] = useState(170);
+  const [ageGroup, setAgeGroup] = useState("U14");
   const [dominantHand, setDominantHand] = useState<"right" | "left">("right");
-  const [skill, setSkill] = useState("shooting");
-  const [cameraAngle, setCameraAngle] = useState("sagittal");
+  const [distance, setDistance] = useState<"FT" | "2PT" | "3PT">("2PT");
+  const [fatigue, setFatigue] = useState<"Fresh" | "Mid" | "Fatigued">("Fresh");
   const [emaAlpha, setEmaAlpha] = useState(0.35);
-  const [showGhost, setShowGhost] = useState(true);
-  const [playbackSpeed, setPlaybackSpeed] = useState(1);
-  const [isDemoMode, setIsDemoMode] = useState(true);
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [mpStatus, setMpStatus] = useState<"loading" | "ready" | "offline">(
+
+  // وضعیت موتور و ویدیو
+  const [mpStatus, setMpStatus] = useState<"loading" | "ready" | "error">(
     "loading"
   );
-  const [confidence, setConfidence] = useState(96);
-  const [currentPhaseLabel, setCurrentPhaseLabel] = useState(
-    "آماده‌سازی و بارگذاری"
-  );
-  const [displayTime, setDisplayTime] = useState("0.00s");
-  const [totalTime, setTotalTime] = useState("4.00s");
-  const [scrubberVal, setScrubberVal] = useState(0);
-  const [scrubberMax, setScrubberMax] = useState(4);
+  const [mpError, setMpError] = useState<string | null>(null);
+  const [sagLoaded, setSagLoaded] = useState(false);
+  const [frLoaded, setFrLoaded] = useState(false);
+  const [sagPlaying, setSagPlaying] = useState(false);
+  const [sagConf, setSagConf] = useState<number | null>(null);
+  const [sagTime, setSagTime] = useState("0.00s");
+  const [sagLowVis, setSagLowVis] = useState(false);
+  const [frFlareText, setFrFlareText] = useState("—");
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [showFrontalSlot, setShowFrontalSlot] = useState(false);
 
-  const [liveAngles, setLiveAngles] = useState({
-    knee: 118,
-    hip: 148,
-    elbow: 162,
-    trunk: 12,
-  });
-
-  // مقادیر واقعی ثبت‌شده برای هر ۴ فاز (ردیابی خودکار قله‌ها + قفل دستی مربی)
-  const [capturedPhases, setCapturedPhases] = useState<
-    Record<PhaseKey, CapturedPhase>
-  >({
-    load: { measured: 116, timeMs: 350, lockedByCoach: false },
-    drive: { measured: 152, timeMs: 1250, lockedByCoach: false },
-    release: { measured: 164, timeMs: 2200, lockedByCoach: false },
-    landing: { measured: 124, timeMs: 3200, lockedByCoach: false },
-  });
-
+  const [report, setReport] = useState<ProtocolReport | null>(null);
   const [analyses, setAnalyses] = useState<MotionAnalysisRow[]>([]);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ text: string; type: "ok" | "err" } | null>(
@@ -417,65 +321,96 @@ export default function MotionAnalysisManager({
   );
 
   // Refs
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const overlayRef = useRef<HTMLCanvasElement | null>(null);
-  const kinRef = useRef<HTMLCanvasElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const cameraInputRef = useRef<HTMLInputElement | null>(null);
-  const videoObjUrlRef = useRef<string | null>(null);
-  const poseRef = useRef<InstanceType<NonNullable<Window["Pose"]>> | null>(
+  const sagVideoRef = useRef<VideoWithVFC | null>(null);
+  const sagCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const frVideoRef = useRef<VideoWithVFC | null>(null);
+  const frCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sagCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const sagFileInputRef = useRef<HTMLInputElement | null>(null);
+  const frFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const poseSagRef = useRef<InstanceType<NonNullable<Window["Pose"]>> | null>(
     null
   );
-  const mpBusyRef = useRef(false);
-  const demoTimeRef = useRef(0);
-  const smoothRef = useRef({ knee: 118, hip: 148, elbow: 162, trunk: 12 });
-  const historyRef = useRef<Array<{ knee: number; hip: number; elbow: number }>>(
-    []
+  const poseFrRef = useRef<InstanceType<NonNullable<Window["Pose"]>> | null>(
+    null
   );
-  const autoPeaksRef = useRef<{
-    load: CapturedPhase;
-    drive: CapturedPhase;
-    release: CapturedPhase;
-    landing: CapturedPhase;
-    hasRealTracking: boolean;
-  }>({
-    load: { measured: 180, timeMs: 0, lockedByCoach: false },
-    drive: { measured: 0, timeMs: 0, lockedByCoach: false },
-    release: { measured: 0, timeMs: 0, lockedByCoach: false },
-    landing: { measured: 180, timeMs: 0, lockedByCoach: false },
-    hasRealTracking: false,
-  });
+  const urlsRef = useRef<{ sag?: string; fr?: string }>({});
 
-  const stateRef = useRef({
-    isDemoMode: true,
-    isPlaying: true,
-    showGhost: true,
-    playbackSpeed: 1,
-    emaAlpha: 0.35,
+  const metaRef = useRef({
+    heightCm: 170,
+    ageGroup: "U14",
     dominantHand: "right" as "right" | "left",
+    distance: "2PT" as "FT" | "2PT" | "3PT",
+    fatigue: "Fresh" as "Fresh" | "Mid" | "Fatigued",
+    emaAlpha: 0.35,
+    playerName: athletes[0]?.full_name || "بازیکن",
   });
 
   useEffect(() => {
-    stateRef.current = {
-      isDemoMode,
-      isPlaying,
-      showGhost,
-      playbackSpeed,
-      emaAlpha,
+    const found = athletes.find((a) => a.id === selectedAthleteId);
+    metaRef.current = {
+      heightCm,
+      ageGroup,
       dominantHand,
+      distance,
+      fatigue,
+      emaAlpha,
+      playerName: found?.full_name || "بازیکن",
     };
-  }, [isDemoMode, isPlaying, showGhost, playbackSpeed, emaAlpha, dominantHand]);
+  }, [
+    athletes,
+    selectedAthleteId,
+    heightCm,
+    ageGroup,
+    dominantHand,
+    distance,
+    fatigue,
+    emaAlpha,
+  ]);
 
-  useEffect(() => {
-    return () => {
-      if (videoObjUrlRef.current) URL.revokeObjectURL(videoObjUrlRef.current);
-    };
-  }, []);
+  // داده‌های جمع‌آوری‌شده در طول پخش ویدیو
+  const sagDataRef = useRef({
+    busy: false,
+    lastTime: -1,
+    baselineKnee: null as number | null,
+    baselineHeadX: null as number | null,
+    pxToCm: null as number | null,
+    ema: {
+      knee: null as number | null,
+      hip: null as number | null,
+      elbow: null as number | null,
+      wrist: null as number | null,
+      neck: null as number | null,
+      headX: null as number | null,
+    },
+    prev: {
+      t: null as number | null,
+      knee: 0,
+      hip: 0,
+      elbow: 0,
+      wrist: 0,
+    },
+    samples: [] as SagSample[],
+    visSum: 0,
+    visCount: 0,
+    isSynthetic: false,
+  });
+
+  const frDataRef = useRef({
+    busy: false,
+    lastTime: -1,
+    samples: [] as FrSample[],
+    visSum: 0,
+    visCount: 0,
+  });
 
   const loadAnalyses = useCallback(async () => {
     const { data, error } = await supabase
       .from("athlete_motion_analyses")
-      .select("*")
+      .select(
+        "id, athlete_id, coach_id, analysis_type, title, snapshot_url, overall_score, coach_report, parent_report, status, record_date_jalali, created_at"
+      )
       .order("created_at", { ascending: false })
       .limit(50);
     if (!error && data) {
@@ -485,104 +420,336 @@ export default function MotionAnalysisManager({
 
   useEffect(() => {
     void loadAnalyses();
+    return () => {
+      if (urlsRef.current.sag) URL.revokeObjectURL(urlsRef.current.sag);
+      if (urlsRef.current.fr) URL.revokeObjectURL(urlsRef.current.fr);
+    };
   }, [loadAnalyses]);
 
-  function resetPhasePeaks() {
-    autoPeaksRef.current = {
-      load: { measured: 180, timeMs: 0, lockedByCoach: false },
-      drive: { measured: 0, timeMs: 0, lockedByCoach: false },
-      release: { measured: 0, timeMs: 0, lockedByCoach: false },
-      landing: { measured: 180, timeMs: 0, lockedByCoach: false },
-      hasRealTracking: false,
+  // محاسبه گزارش رسمی پروتکل v1.0 از روی نمونه‌های جمع‌آوری‌شده
+  const computeProtocolReport = useCallback((): ProtocolReport | null => {
+    const s = sagDataRef.current.samples;
+    if (s.length < 3) return null;
+
+    const m = metaRef.current;
+    const baseKnee = sagDataRef.current.baselineKnee ?? s[0].knee;
+
+    // ۱. تشخیص خودکار ۴ فاز حرکتی
+    let loadStartIdx = s.findIndex((x) => x.knee <= baseKnee - 6);
+    if (loadStartIdx < 0) loadStartIdx = 0;
+
+    let peakKneeIdx = loadStartIdx;
+    for (let i = loadStartIdx; i < s.length; i++) {
+      if (s[i].knee < s[peakKneeIdx].knee) peakKneeIdx = i;
+    }
+
+    let setPointIdx = s.findIndex(
+      (x, i) => i >= peakKneeIdx && x.elY <= x.shY + 0.04
+    );
+    if (setPointIdx < 0) {
+      setPointIdx = Math.min(
+        s.length - 1,
+        peakKneeIdx + Math.floor((s.length - peakKneeIdx) * 0.45)
+      );
+    }
+
+    let releaseIdx = setPointIdx;
+    for (let i = setPointIdx; i < s.length; i++) {
+      if (s[i].vWrist > s[releaseIdx].vWrist) releaseIdx = i;
+    }
+
+    const loadStartMs = s[loadStartIdx].tMs;
+    const peakKneeMs = s[peakKneeIdx].tMs;
+    const setPointMs = s[setPointIdx].tMs;
+    const releaseMs = s[releaseIdx].tMs;
+    const endMs = s[s.length - 1].tMs;
+
+    // ۲. توالی زنجیره حرکتی Proximal-to-Distal
+    let tPeakKnee = 0,
+      tPeakHip = 0,
+      tPeakElbow = 0,
+      tPeakWrist = 0;
+    let mK = -1,
+      mH = -1,
+      mE = -1,
+      mW = -1;
+    for (const x of s) {
+      if (x.vKnee > mK) {
+        mK = x.vKnee;
+        tPeakKnee = x.tMs;
+      }
+      if (x.vHip > mH) {
+        mH = x.vHip;
+        tPeakHip = x.tMs;
+      }
+      if (x.vElbow > mE) {
+        mE = x.vElbow;
+        tPeakElbow = x.tMs;
+      }
+      if (x.vWrist > mW) {
+        mW = x.vWrist;
+        tPeakWrist = x.tMs;
+      }
+    }
+
+    let chainScore = 100;
+    if (tPeakKnee > tPeakHip) chainScore -= 18;
+    if (tPeakHip > tPeakElbow) chainScore -= 18;
+    if (tPeakElbow > tPeakWrist) chainScore -= 24;
+    chainScore = Math.max(25, chainScore);
+
+    // ۳. بازه‌های مرجع بر اساس رده سنی و فاصله شوت
+    const adj = AGE_ADJUST[m.ageGroup] || AGE_ADJUST.U14;
+    const dj = DIST_ADJUST[m.distance] || DIST_ADJUST["2PT"];
+    const ranges = {
+      kneeLoad: [
+        110 + dj.kneeDelta - adj.kneePad,
+        125 + dj.kneeDelta + adj.kneePad,
+      ] as [number, number],
+      wristExt: [55 - adj.wristPad, 70 + adj.wristPad] as [number, number],
+      elbowFlareMax: 10 + (m.ageGroup === "U10" || m.ageGroup === "U12" ? 4 : 0),
+      neckTiltMax: adj.neckMax,
+      swayCmMax: adj.swayMax,
+      tempo: [0.55, 0.85 + adj.tempoMaxPad + dj.tempoPad] as [number, number],
     };
-  }
 
-  function updateAutoPeaks(
-    timeSec: number,
-    durationSec: number,
-    knee: number,
-    hip: number,
-    elbow: number
-  ) {
-    const peaks = autoPeaksRef.current;
-    const ms = Math.round(timeSec * 1000);
-    const halfDur = durationSec > 0 ? durationSec * 0.55 : 2;
-    peaks.hasRealTracking = true;
+    const loadKneeVal = Number(s[peakKneeIdx].knee.toFixed(1));
+    const wristSlice = s.slice(
+      peakKneeIdx,
+      Math.max(peakKneeIdx + 1, releaseIdx + 1)
+    );
+    const wristExtVal = Number(
+      Math.max(...wristSlice.map((x) => x.wrist)).toFixed(1)
+    );
+    const neckMaxVal = Number(Math.max(...s.map((x) => x.neck)).toFixed(1));
+    const swayMaxVal = Number(
+      Math.max(...s.map((x) => x.headSwayCm)).toFixed(1)
+    );
+    const tempoSec = Math.max(0.1, (releaseMs - loadStartMs) / 1000);
 
-    // فاز ۱ (نیمه اول حرکت): کمترین زاویه زانو = بیشترین عمق بارگذاری
-    if (!peaks.load.lockedByCoach && timeSec <= halfDur && knee < peaks.load.measured && knee > 40) {
-      peaks.load = { measured: Math.round(knee), timeMs: ms, lockedByCoach: false };
-    }
-    // فاز ۲: بیشترین اکستنشن لگن در انتقال نیرو
-    if (!peaks.drive.lockedByCoach && hip > peaks.drive.measured && hip <= 180) {
-      peaks.drive = { measured: Math.round(hip), timeMs: ms, lockedByCoach: false };
-    }
-    // فاز ۳: بیشترین اکستنشن آرنج در لحظه رهاسازی
-    if (!peaks.release.lockedByCoach && elbow > peaks.release.measured && elbow <= 180) {
-      peaks.release = { measured: Math.round(elbow), timeMs: ms, lockedByCoach: false };
-    }
-    // فاز ۴ (نیمه دوم حرکت): زاویه زانو در جذب فرود
-    if (!peaks.landing.lockedByCoach && timeSec > halfDur && knee < peaks.landing.measured && knee > 40) {
-      peaks.landing = { measured: Math.round(knee), timeMs: ms, lockedByCoach: false };
-    }
-  }
+    const hasFrontal = frDataRef.current.samples.length > 0;
+    const flareAvg = hasFrontal
+      ? Number(
+          (
+            frDataRef.current.samples.reduce((a, b) => a + b.flare, 0) /
+            frDataRef.current.samples.length
+          ).toFixed(1)
+        )
+      : null;
 
-  function lockCurrentFrameForPhase(key: PhaseKey) {
-    const tSec = isDemoMode
-      ? demoTimeRef.current
-      : videoRef.current?.currentTime || 0;
-    const ms = Math.round(tSec * 1000);
-    const val =
-      key === "load" || key === "landing"
-        ? liveAngles.knee
-        : key === "drive"
-        ? liveAngles.hip
-        : liveAngles.elbow;
+    const kRes = scoreMetricRange(
+      loadKneeVal,
+      ranges.kneeLoad[0],
+      ranges.kneeLoad[1]
+    );
+    const wRes = scoreMetricRange(
+      wristExtVal,
+      ranges.wristExt[0],
+      ranges.wristExt[1]
+    );
+    const nRes = scoreMetricRange(neckMaxVal, 0, ranges.neckTiltMax);
+    const swRes = scoreMetricRange(swayMaxVal, 0, ranges.swayCmMax);
+    const hnScore = Math.round((nRes.score + swRes.score) / 2);
+    const tRes = scoreMetricRange(tempoSec, ranges.tempo[0], ranges.tempo[1]);
+    const fRes =
+      hasFrontal && flareAvg !== null
+        ? scoreMetricRange(flareAvg, 0, ranges.elbowFlareMax)
+        : null;
 
-    const locked: CapturedPhase = {
-      measured: val,
-      timeMs: ms,
-      lockedByCoach: true,
+    const metrics: MetricItem[] = [
+      {
+        key: "kneeLoad",
+        label: "زاویه داخلی زانو در Load",
+        weight: 0.15,
+        value: `${loadKneeVal}°`,
+        num: loadKneeVal,
+        range: `${ranges.kneeLoad[0]}°–${ranges.kneeLoad[1]}°`,
+        delta: kRes.delta,
+        score: kRes.score,
+        active: true,
+      },
+      {
+        key: "kineticChain",
+        label: "توالی زنجیره حرکتی",
+        weight: 0.2,
+        value: `K:${tPeakKnee}→H:${tPeakHip}→E:${tPeakElbow}→W:${tPeakWrist}ms`,
+        num: chainScore,
+        range: "توالی منظم پا→لگن→آرنج→مچ",
+        delta: chainScore - 100,
+        score: chainScore,
+        active: true,
+      },
+      {
+        key: "elbowFlare",
+        label: "انحراف جانبی آرنج (فرانتال)",
+        weight: 0.15,
+        value: hasFrontal && flareAvg !== null ? `${flareAvg}°` : "ثبت نشده",
+        num: flareAvg ?? 0,
+        range: `≤ ${ranges.elbowFlareMax}°`,
+        delta: fRes ? fRes.delta : 0,
+        score: fRes ? fRes.score : 0,
+        active: hasFrontal,
+      },
+      {
+        key: "wristSnap",
+        label: "اکستنشن و اسنپ مچ",
+        weight: 0.2,
+        value: `${wristExtVal}° (${Math.round(mW)}°/s)`,
+        num: wristExtVal,
+        range: `${ranges.wristExt[0]}°–${ranges.wristExt[1]}°`,
+        delta: wRes.delta,
+        score: wRes.score,
+        active: true,
+      },
+      {
+        key: "headNeck",
+        label: "ثبات سر و گردن",
+        weight: 0.15,
+        value: `گردن ${neckMaxVal}° | سر ${swayMaxVal}cm`,
+        num: neckMaxVal,
+        range: `≤ ${ranges.neckTiltMax}° | ≤ ${ranges.swayCmMax}cm`,
+        delta: nRes.delta,
+        score: hnScore,
+        active: true,
+      },
+      {
+        key: "tempo",
+        label: "زمان‌بندی Load→Release",
+        weight: 0.15,
+        value: `${tempoSec.toFixed(2)}s`,
+        num: tempoSec,
+        range: `${ranges.tempo[0].toFixed(2)}s–${ranges.tempo[1].toFixed(2)}s`,
+        delta: tRes.delta,
+        score: tRes.score,
+        active: true,
+      },
+    ];
+
+    const activeWeight = metrics
+      .filter((x) => x.active)
+      .reduce((a, b) => a + b.weight, 0);
+    const totalScore = Math.round(
+      metrics
+        .filter((x) => x.active)
+        .reduce((a, b) => a + b.score * b.weight, 0) / activeWeight
+    );
+    const coveragePct = Math.round(activeWeight * 100);
+    const confidencePct = sagDataRef.current.visCount
+      ? Math.round(
+          (sagDataRef.current.visSum / sagDataRef.current.visCount) * 100
+        )
+      : 95;
+
+    const phases: PhaseItem[] = [
+      {
+        name: "فاز ۱: بارگذاری (Load / Dip)",
+        startMs: loadStartMs,
+        endMs: peakKneeMs,
+        durationMs: Math.max(0, peakKneeMs - loadStartMs),
+        key: `زانو: ${loadKneeVal}°`,
+        status: kRes.score >= 85 ? "استاندارد" : "نیازمند اصلاح",
+        color: "#10b981",
+      },
+      {
+        name: "فاز ۲: انتقال نیرو (Drive)",
+        startMs: peakKneeMs,
+        endMs: setPointMs,
+        durationMs: Math.max(0, setPointMs - peakKneeMs),
+        key: `زنجیره: ${chainScore}/100`,
+        status: chainScore >= 85 ? "پیوسته" : "تأخیر انتقال",
+        color: "#38bdf8",
+      },
+      {
+        name: "فاز ۳: رهاسازی (Release)",
+        startMs: setPointMs,
+        endMs: releaseMs,
+        durationMs: Math.max(0, releaseMs - setPointMs),
+        key: `مچ: ${wristExtVal}° | ${Math.round(mW)}°/s`,
+        status: wRes.score >= 85 ? "مطلوب" : "افت اسنپ",
+        color: "#fbbf24",
+      },
+      {
+        name: "فاز ۴: پیگیری و فرود",
+        startMs: releaseMs,
+        endMs,
+        durationMs: Math.max(0, endMs - releaseMs),
+        key: `انحراف سر: ${swayMaxVal}cm`,
+        status: swRes.score >= 85 ? "پایدار" : "ناپایداری فرود",
+        color: "#9f1239",
+      },
+    ];
+
+    const priorityIssues = metrics
+      .filter((x) => x.active && x.score < 95)
+      .map((x) => ({ ...x, weightedDrop: (100 - x.score) * x.weight }))
+      .sort((a, b) => b.weightedDrop - a.weightedDrop)
+      .slice(0, 2);
+
+    const firstDrill =
+      priorityIssues.length > 0
+        ? CORRECTIVE_DRILLS[priorityIssues[0].key]
+        : null;
+
+    return {
+      protocolVersion: "v1.0",
+      date: new Date().toISOString().slice(0, 10),
+      isSynthetic: sagDataRef.current.isSynthetic,
+      metadata: {
+        playerName: m.playerName,
+        heightCm: m.heightCm,
+        ageGroup: m.ageGroup,
+        dominantHand: m.dominantHand,
+        distance: m.distance,
+        fatigue: m.fatigue,
+      },
+      coveragePct,
+      coverageLabel: hasFrontal
+        ? "دوزاویه کامل (ساژیتال + فرانتال) — پوشش ۱۰۰٪ پروتکل"
+        : "تک‌زاویه ساژیتال — پوشش ۸۵٪ پروتکل (وزن‌ها روی ۵ شاخص بازتنظیم شدند)",
+      confidencePct,
+      totalScore,
+      metrics,
+      phases,
+      priorityIssues,
+      correctiveDrill: firstDrill
+        ? {
+            name: firstDrill.name,
+            sets: firstDrill.sets,
+            target: firstDrill.target,
+          }
+        : null,
     };
-    autoPeaksRef.current[key] = locked;
-    setCapturedPhases((prev) => ({ ...prev, [key]: locked }));
-    setMsg({
-      text: `فریم لحظه ${(tSec).toFixed(2)}s با زاویه ${val}° برای این فاز قفل شد.`,
-      type: "ok",
-    });
-  }
+  }, []);
 
-  // بارگذاری MediaPipe Pose
+  // راه‌اندازی MediaPipe Pose
   useEffect(() => {
     let cancelled = false;
+    const cdnBase = "https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/";
+
     function setupPose() {
       if (!window.Pose || cancelled) return;
       try {
-        const pose = new window.Pose({
-          locateFile: (file) =>
-            `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/${file}`,
-        });
-        pose.setOptions({
+        const pSag = new window.Pose({ locateFile: (f) => cdnBase + f });
+        pSag.setOptions({
           modelComplexity: 1,
           smoothLandmarks: true,
-          minDetectionConfidence: 0.5,
-          minTrackingConfidence: 0.5,
+          minDetectionConfidence: 0.55,
+          minTrackingConfidence: 0.55,
         });
-        pose.onResults((results) => {
-          mpBusyRef.current = false;
-          if (stateRef.current.isDemoMode) return;
-          const canvas = overlayRef.current;
-          const video = videoRef.current;
-          if (!canvas || !video) return;
+        pSag.onResults((res) => {
+          sagDataRef.current.busy = false;
+          const vid = sagVideoRef.current;
+          const canvas = sagCanvasRef.current;
+          if (!vid || !canvas) return;
           const ctx = canvas.getContext("2d");
           if (!ctx) return;
 
           const cw = canvas.width;
           const ch = canvas.height;
-          const vw = video.videoWidth || cw;
-          const vh = video.videoHeight || ch;
+          const vw = vid.videoWidth || cw;
+          const vh = vid.videoHeight || ch;
 
-          // رسم با حفظ نسبت تصویر (Letterbox) برای جلوگیری از کشیدگی ویدیوهای عمودی موبایل
+          // رسم با حفظ نسبت تصویر (جلوگیری از کشیدگی ویدیوی عمودی موبایل)
           const scale = Math.min(cw / vw, ch / vh);
           const dw = vw * scale;
           const dh = vh * scale;
@@ -591,102 +758,240 @@ export default function MotionAnalysisManager({
 
           ctx.fillStyle = "#070b14";
           ctx.fillRect(0, 0, cw, ch);
-          ctx.drawImage(results.image, dx, dy, dw, dh);
+          ctx.drawImage(res.image, dx, dy, dw, dh);
 
-          if (stateRef.current.showGhost) {
-            drawGhostOnCtx(ctx, dx, dy, dw, dh, video.currentTime % 4);
+          if (!res.poseLandmarks) return;
+          const lm = res.poseLandmarks;
+          const m = metaRef.current;
+          const isRight = m.dominantHand === "right";
+          const idx = isRight
+            ? { sh: 12, el: 14, wr: 16, ix: 20, ear: 8, hip: 24, kn: 26, an: 28 }
+            : { sh: 11, el: 13, wr: 15, ix: 19, ear: 7, hip: 23, kn: 25, an: 27 };
+
+          const nose = lm[0];
+          const sh = lm[idx.sh],
+            el = lm[idx.el],
+            wr = lm[idx.wr],
+            ix = lm[idx.ix],
+            ear = lm[idx.ear],
+            hip = lm[idx.hip],
+            kn = lm[idx.kn],
+            an = lm[idx.an];
+          if (!nose || !sh || !el || !wr || !ix || !ear || !hip || !kn || !an) {
+            return;
           }
 
-          if (!results.poseLandmarks) return;
-          const lm = results.poseLandmarks;
-          const isRight = stateRef.current.dominantHand === "right";
-          const idx = isRight
-            ? { s: 12, e: 14, w: 16, h: 24, k: 26, a: 28 }
-            : { s: 11, e: 13, w: 15, h: 23, k: 25, a: 27 };
-          const S = lm[idx.s],
-            E = lm[idx.e],
-            W = lm[idx.w],
-            H = lm[idx.h],
-            K = lm[idx.k],
-            A = lm[idx.a];
-          if (!S || !E || !W || !H || !K || !A) return;
+          const midHipX = ((lm[23]?.x ?? hip.x) + (lm[24]?.x ?? hip.x)) / 2;
+          const keyPts = [sh, el, wr, ix, ear, hip, kn, an, nose];
+          const frameVis =
+            keyPts.reduce((s, p) => s + (p.visibility ?? 0), 0) / keyPts.length;
 
-          const avgVis =
-            [S, E, W, H, K, A].reduce((s, p) => s + (p.visibility || 0), 0) / 6;
-          setConfidence(Math.round(avgVis * 100));
+          const sd = sagDataRef.current;
+          sd.visSum += frameVis;
+          sd.visCount += 1;
+          setSagConf(Math.round((sd.visSum / sd.visCount) * 100));
+          setSagLowVis(frameVis < 0.55);
 
-          // محاسبه زاویه دقیق روی ابعاد پیکسلی واقعی ویدیو (بدون اعوجاج)
-          const rawKnee = computePixelAngle(H, K, A, vw, vh);
-          const rawHip = computePixelAngle(S, H, K, vw, vh);
-          const rawElbow = computePixelAngle(S, E, W, vw, vh);
-          const rawTrunk = Math.abs(
-            Math.atan2((S.x - H.x) * vw, (H.y - S.y) * vh) * (180 / Math.PI)
+          if (sd.pxToCm === null) {
+            const bodyPx = Math.hypot(
+              (nose.x - an.x) * vw,
+              (nose.y - an.y) * vh
+            );
+            if (bodyPx > 80) sd.pxToCm = m.heightCm / bodyPx;
+          }
+
+          const rawKnee = anglePx(hip, kn, an, vw, vh);
+          const rawHip = anglePx(sh, hip, kn, vw, vh);
+          const rawElbow = anglePx(sh, el, wr, vw, vh);
+          const rawWrist = anglePx(el, wr, ix, vw, vh);
+          const rawNeck = Math.abs(
+            Math.atan2((ear.x - sh.x) * vw, (sh.y - ear.y) * vh) *
+              (180 / Math.PI)
           );
 
-          const alpha = stateRef.current.emaAlpha;
-          smoothRef.current.knee += alpha * (rawKnee - smoothRef.current.knee);
-          smoothRef.current.hip += alpha * (rawHip - smoothRef.current.hip);
-          smoothRef.current.elbow +=
-            alpha * (rawElbow - smoothRef.current.elbow);
-          smoothRef.current.trunk +=
-            alpha * (rawTrunk - smoothRef.current.trunk);
+          const a = m.emaAlpha;
+          const emaVal = (
+            key: keyof typeof sd.ema,
+            val: number | null
+          ): number => {
+            if (val === null || Number.isNaN(val)) return sd.ema[key] ?? 0;
+            sd.ema[key] =
+              sd.ema[key] === null ? val : a * val + (1 - a) * sd.ema[key]!;
+            return sd.ema[key]!;
+          };
 
-          if (avgVis >= 0.55) {
-            updateAutoPeaks(
-              video.currentTime || 0,
-              video.duration || 4,
-              smoothRef.current.knee,
-              smoothRef.current.hip,
-              smoothRef.current.elbow
-            );
+          const knee = emaVal("knee", rawKnee);
+          const hipA = emaVal("hip", rawHip);
+          const elbow = emaVal("elbow", rawElbow);
+          const wrist = emaVal("wrist", rawWrist);
+          const neck = emaVal("neck", rawNeck);
+          const headX = emaVal("headX", nose.x * vw);
+
+          if (sd.baselineKnee === null) sd.baselineKnee = knee;
+          if (sd.baselineHeadX === null) sd.baselineHeadX = midHipX * vw;
+
+          const t = vid.currentTime;
+          let vKnee = 0,
+            vHip = 0,
+            vElbow = 0,
+            vWrist = 0;
+          if (sd.prev.t !== null) {
+            const dt = t - sd.prev.t;
+            if (dt >= 0.005 && dt <= 0.25) {
+              vKnee = Math.abs((knee - sd.prev.knee) / dt);
+              vHip = Math.abs((hipA - sd.prev.hip) / dt);
+              vElbow = Math.abs((elbow - sd.prev.elbow) / dt);
+              vWrist = Math.abs((wrist - sd.prev.wrist) / dt);
+            }
           }
+          sd.prev = { t, knee, hip: hipA, elbow, wrist };
 
-          historyRef.current.push({
-            knee: smoothRef.current.knee,
-            hip: smoothRef.current.hip,
-            elbow: smoothRef.current.elbow,
+          const headSwayCm = sd.pxToCm
+            ? Math.abs(headX - sd.baselineHeadX) * sd.pxToCm
+            : 0;
+
+          sd.samples.push({
+            tMs: Math.round(t * 1000),
+            t,
+            knee,
+            hip: hipA,
+            elbow,
+            wrist,
+            neck,
+            headSwayCm,
+            vKnee,
+            vHip,
+            vElbow,
+            vWrist,
+            wrY: wr.y,
+            elY: el.y,
+            shY: sh.y,
           });
-          if (historyRef.current.length > 130) historyRef.current.shift();
 
-          const px = (p: Point) => ({ x: dx + p.x * dw, y: dy + p.y * dh });
-          const drawSeg = (
+          // رسم اسکلت روی بوم
+          const pt = (p: Point) => ({ x: dx + p.x * dw, y: dy + p.y * dh });
+          const seg = (
             p1: { x: number; y: number },
             p2: { x: number; y: number },
-            col: string
+            col: string,
+            lw = 4
           ) => {
             ctx.strokeStyle = col;
-            ctx.lineWidth = 4.5;
+            ctx.lineWidth = lw;
             ctx.lineCap = "round";
             ctx.beginPath();
             ctx.moveTo(p1.x, p1.y);
             ctx.lineTo(p2.x, p2.y);
             ctx.stroke();
           };
-          const pS = px(S),
-            pE = px(E),
-            pW = px(W),
-            pH = px(H),
-            pK = px(K),
-            pA = px(A);
-          drawSeg(pA, pK, "#10b981");
-          drawSeg(pK, pH, "#38bdf8");
-          drawSeg(pH, pS, "#38bdf8");
-          drawSeg(pS, pE, "#fbbf24");
-          drawSeg(pE, pW, "#fbbf24");
-          [pS, pE, pW, pH, pK, pA].forEach((pt) => {
+
+          const pAn = pt(an),
+            pKn = pt(kn),
+            pHi = pt(hip),
+            pSh = pt(sh),
+            pEl = pt(el),
+            pWr = pt(wr),
+            pIx = pt(ix),
+            pEar = pt(ear);
+          seg(pAn, pKn, "#10b981");
+          seg(pKn, pHi, "#38bdf8");
+          seg(pHi, pSh, "#38bdf8");
+          seg(pSh, pEl, "#fbbf24");
+          seg(pEl, pWr, "#fbbf24");
+          seg(pWr, pIx, "#f59e0b", 3);
+          seg(pSh, pEar, "#a78bfa", 2.5);
+
+          [pAn, pKn, pHi, pSh, pEl, pWr, pIx].forEach((dot) => {
             ctx.beginPath();
-            ctx.arc(pt.x, pt.y, 5.5, 0, Math.PI * 2);
+            ctx.arc(dot.x, dot.y, 4.5, 0, Math.PI * 2);
             ctx.fillStyle = "#fbbf24";
             ctx.fill();
             ctx.lineWidth = 1.5;
             ctx.strokeStyle = "#0b1120";
             ctx.stroke();
           });
+
+          setSagTime(`${t.toFixed(2)}s`);
+          if (sd.samples.length % 5 === 0) {
+            const rep = computeProtocolReport();
+            if (rep) setReport(rep);
+          }
         });
-        poseRef.current = pose;
+
+        const pFr = new window.Pose({ locateFile: (f) => cdnBase + f });
+        pFr.setOptions({
+          modelComplexity: 1,
+          smoothLandmarks: true,
+          minDetectionConfidence: 0.55,
+          minTrackingConfidence: 0.55,
+        });
+        pFr.onResults((res) => {
+          frDataRef.current.busy = false;
+          const vid = frVideoRef.current;
+          const canvas = frCanvasRef.current;
+          if (!vid || !canvas) return;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return;
+
+          const cw = canvas.width;
+          const ch = canvas.height;
+          const vw = vid.videoWidth || cw;
+          const vh = vid.videoHeight || ch;
+          const scale = Math.min(cw / vw, ch / vh);
+          const dw = vw * scale;
+          const dh = vh * scale;
+          const dx = (cw - dw) / 2;
+          const dy = (ch - dh) / 2;
+
+          ctx.fillStyle = "#070b14";
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(res.image, dx, dy, dw, dh);
+          if (!res.poseLandmarks) return;
+
+          const lm = res.poseLandmarks;
+          const isRight = metaRef.current.dominantHand === "right";
+          const sh = lm[isRight ? 12 : 11],
+            el = lm[isRight ? 14 : 13],
+            wr = lm[isRight ? 16 : 15],
+            shO = lm[isRight ? 11 : 12];
+          if (!sh || !el || !wr || !shO) return;
+
+          const flare = Math.abs(
+            Math.atan2((el.x - sh.x) * vw, (el.y - sh.y) * vh) * (180 / Math.PI)
+          );
+          const cleanFlare = Math.min(45, flare > 90 ? 180 - flare : flare);
+          const shoulderTilt = Math.abs(
+            Math.atan2((sh.y - shO.y) * vh, (sh.x - shO.x) * vw) *
+              (180 / Math.PI)
+          );
+
+          frDataRef.current.samples.push({
+            t: vid.currentTime,
+            flare: cleanFlare,
+            shoulderTilt,
+          });
+          setFrFlareText(`${cleanFlare.toFixed(1)}°`);
+
+          ctx.strokeStyle = cleanFlare > 12 ? "#ef4444" : "#fbbf24";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(dx + sh.x * dw, dy + sh.y * dh);
+          ctx.lineTo(dx + el.x * dw, dy + el.y * dh);
+          ctx.lineTo(dx + wr.x * dw, dy + wr.y * dh);
+          ctx.stroke();
+
+          if (frDataRef.current.samples.length % 5 === 0) {
+            const rep = computeProtocolReport();
+            if (rep) setReport(rep);
+          }
+        });
+
+        poseSagRef.current = pSag;
+        poseFrRef.current = pFr;
         setMpStatus("ready");
-      } catch {
-        setMpStatus("offline");
+      } catch (e) {
+        setMpStatus("error");
+        setMpError(e instanceof Error ? e.message : "خطا در راه‌اندازی Pose");
       }
     }
 
@@ -694,13 +999,17 @@ export default function MotionAnalysisManager({
       setupPose();
     } else {
       const script = document.createElement("script");
-      script.src =
-        "https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/pose.js";
+      script.src = cdnBase + "pose.js";
       script.crossOrigin = "anonymous";
       script.async = true;
       script.onload = () => setupPose();
       script.onerror = () => {
-        if (!cancelled) setMpStatus("offline");
+        if (!cancelled) {
+          setMpStatus("error");
+          setMpError(
+            "عدم دسترسی به CDN مدیاپایپ؛ اینترنت یا فیلترشکن را بررسی کنید."
+          );
+        }
       };
       document.body.appendChild(script);
     }
@@ -708,481 +1017,280 @@ export default function MotionAnalysisManager({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [computeProtocolReport]);
 
-  function drawGhostOnCtx(
-    ctx: CanvasRenderingContext2D,
-    dx: number,
-    dy: number,
-    dw: number,
-    dh: number,
-    tVal: number
-  ) {
-    const g = lerp4(tVal, -0.025, -0.01);
-    ctx.save();
-    ctx.setLineDash([6, 5]);
-    ctx.strokeStyle = "rgba(148,163,184,0.55)";
-    ctx.lineWidth = 3.5;
-    const seg = (a: Point, b: Point) => {
-      ctx.beginPath();
-      ctx.moveTo(dx + a.x * dw, dy + a.y * dh);
-      ctx.lineTo(dx + b.x * dw, dy + b.y * dh);
-      ctx.stroke();
+  function resetSagittal() {
+    sagDataRef.current = {
+      busy: false,
+      lastTime: -1,
+      baselineKnee: null,
+      baselineHeadX: null,
+      pxToCm: null,
+      ema: {
+        knee: null,
+        hip: null,
+        elbow: null,
+        wrist: null,
+        neck: null,
+        headX: null,
+      },
+      prev: { t: null, knee: 0, hip: 0, elbow: 0, wrist: 0 },
+      samples: [],
+      visSum: 0,
+      visCount: 0,
+      isSynthetic: false,
     };
-    seg(g.A, g.K);
-    seg(g.K, g.H);
-    seg(g.H, g.S);
-    seg(g.S, g.E);
-    seg(g.E, g.W);
-    ctx.beginPath();
-    ctx.arc(
-      dx + g.hd.x * dw,
-      dy + g.hd.y * dh,
-      Math.min(dw, dh) * 0.04,
-      0,
-      Math.PI * 2
-    );
-    ctx.stroke();
-    ctx.restore();
   }
 
-  // حلقه اصلی رندر
-  useEffect(() => {
-    let rafId = 0;
-    let lastTs = 0;
-    let uiTick = 0;
+  function startLoop(slot: "sag" | "fr") {
+    const vid = slot === "sag" ? sagVideoRef.current : frVideoRef.current;
+    const poseObj = slot === "sag" ? poseSagRef.current : poseFrRef.current;
+    const dataRef = slot === "sag" ? sagDataRef : frDataRef;
+    if (!vid) return;
 
-    async function loop(ts: number) {
-      if (!lastTs) lastTs = ts;
-      const dt = (ts - lastTs) / 1000;
-      lastTs = ts;
-
-      const s = stateRef.current;
-      const canvas = overlayRef.current;
-      const video = videoRef.current;
-
-      if (s.isDemoMode && canvas) {
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          if (s.isPlaying) {
-            demoTimeRef.current =
-              (demoTimeRef.current + dt * s.playbackSpeed) % 4;
-          }
-          const w = canvas.width;
-          const h = canvas.height;
-          ctx.clearRect(0, 0, w, h);
-          const bg = ctx.createLinearGradient(0, 0, 0, h);
-          bg.addColorStop(0, "#070b14");
-          bg.addColorStop(0.8, "#0b1120");
-          bg.addColorStop(1, "#152136");
-          ctx.fillStyle = bg;
-          ctx.fillRect(0, 0, w, h);
-
-          ctx.strokeStyle = "rgba(36, 52, 77, 0.45)";
-          ctx.lineWidth = 1;
-          for (let x = 0; x < w; x += 48) {
-            ctx.beginPath();
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, h);
-            ctx.stroke();
-          }
-          for (let y = 0; y < h; y += 48) {
-            ctx.beginPath();
-            ctx.moveTo(0, y);
-            ctx.lineTo(w, y);
-            ctx.stroke();
-          }
-
-          ctx.strokeStyle = "rgba(251, 191, 36, 0.45)";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(w * 0.05, h * 0.91);
-          ctx.lineTo(w * 0.95, h * 0.91);
-          ctx.stroke();
-
-          ctx.strokeStyle = "#64748b";
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(w * 0.9, h * 0.11);
-          ctx.lineTo(w * 0.9, h * 0.27);
-          ctx.stroke();
-          ctx.strokeStyle = "#9f1239";
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(w * 0.83, h * 0.22);
-          ctx.lineTo(w * 0.9, h * 0.22);
-          ctx.stroke();
-
-          if (s.showGhost) {
-            drawGhostOnCtx(ctx, 0, 0, w, h, demoTimeRef.current);
-          }
-
-          const p = lerp4(demoTimeRef.current);
-          const rawKnee = computePixelAngle(p.H, p.K, p.A, w, h);
-          const rawHip = computePixelAngle(p.S, p.H, p.K, w, h);
-          const rawElbow = computePixelAngle(p.S, p.E, p.W, w, h);
-          const rawTrunk = Math.abs(
-            Math.atan2((p.S.x - p.H.x) * w, (p.H.y - p.S.y) * h) * (180 / Math.PI)
-          );
-
-          smoothRef.current.knee +=
-            s.emaAlpha * (rawKnee - smoothRef.current.knee);
-          smoothRef.current.hip += s.emaAlpha * (rawHip - smoothRef.current.hip);
-          smoothRef.current.elbow +=
-            s.emaAlpha * (rawElbow - smoothRef.current.elbow);
-          smoothRef.current.trunk +=
-            s.emaAlpha * (rawTrunk - smoothRef.current.trunk);
-
-          updateAutoPeaks(
-            demoTimeRef.current,
-            4,
-            smoothRef.current.knee,
-            smoothRef.current.hip,
-            smoothRef.current.elbow
-          );
-
-          historyRef.current.push({
-            knee: smoothRef.current.knee,
-            hip: smoothRef.current.hip,
-            elbow: smoothRef.current.elbow,
-          });
-          if (historyRef.current.length > 130) historyRef.current.shift();
-
-          const px = (pt: Point) => ({ x: pt.x * w, y: pt.y * h });
-          const A = px(p.A),
-            K = px(p.K),
-            H = px(p.H),
-            S = px(p.S),
-            E = px(p.E),
-            W = px(p.W),
-            hd = px(p.hd),
-            bl = px(p.bl);
-          const seg = (
-            a: { x: number; y: number },
-            b: { x: number; y: number },
-            col: string
-          ) => {
-            ctx.strokeStyle = col;
-            ctx.lineWidth = 5;
-            ctx.lineCap = "round";
-            ctx.beginPath();
-            ctx.moveTo(a.x, a.y);
-            ctx.lineTo(b.x, b.y);
-            ctx.stroke();
-          };
-          seg(A, K, "#10b981");
-          seg(K, H, "#38bdf8");
-          seg(H, S, "#38bdf8");
-          seg(S, E, "#fbbf24");
-          seg(E, W, "#fbbf24");
-
-          ctx.beginPath();
-          ctx.arc(hd.x, hd.y, Math.min(w, h) * 0.042, 0, Math.PI * 2);
-          ctx.fillStyle = "#152136";
-          ctx.fill();
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = "#fbbf24";
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.arc(bl.x, bl.y, Math.min(w, h) * 0.036, 0, Math.PI * 2);
-          ctx.fillStyle = "#ea580c";
-          ctx.fill();
-          ctx.lineWidth = 2;
-          ctx.strokeStyle = "#0b1120";
-          ctx.stroke();
-
-          [A, K, H, S, E, W].forEach((pt) => {
-            ctx.beginPath();
-            ctx.arc(pt.x, pt.y, 5.5, 0, Math.PI * 2);
-            ctx.fillStyle = "#fbbf24";
-            ctx.fill();
-            ctx.lineWidth = 1.5;
-            ctx.strokeStyle = "#0b1120";
-            ctx.stroke();
-          });
-
-          if (uiTick % 8 === 0) {
-            setCurrentPhaseLabel(p.label);
-            setDisplayTime(`${demoTimeRef.current.toFixed(2)}s`);
-            setScrubberVal(Number(demoTimeRef.current.toFixed(2)));
-          }
-        }
-      } else if (!s.isDemoMode && video && canvas) {
-        if (uiTick % 6 === 0) {
-          setDisplayTime(`${(video.currentTime || 0).toFixed(2)}s`);
-          if (!video.paused) {
-            setScrubberVal(Number((video.currentTime || 0).toFixed(2)));
-          }
-        }
-        if (poseRef.current && !mpBusyRef.current && video.readyState >= 2) {
-          mpBusyRef.current = true;
-          try {
-            await poseRef.current.send({ image: video });
-          } catch {
-            mpBusyRef.current = false;
-          }
-        }
-      }
-
-      // نمودار کینماتیک زنده
-      const kc = kinRef.current;
-      if (kc) {
-        const kctx = kc.getContext("2d");
-        if (kctx) {
-          const w = kc.width;
-          const h = kc.height;
-          kctx.clearRect(0, 0, w, h);
-          kctx.strokeStyle = "rgba(36, 52, 77, 0.5)";
-          kctx.lineWidth = 1;
-          [0.25, 0.5, 0.75].forEach((f) => {
-            kctx.beginPath();
-            kctx.moveTo(0, h * f);
-            kctx.lineTo(w, h * f);
-            kctx.stroke();
-          });
-          const mapY = (d: number) =>
-            h - ((Math.min(185, Math.max(40, d)) - 40) / 145) * (h - 12) - 6;
-          const plot = (key: "knee" | "hip" | "elbow", color: string) => {
-            const arr = historyRef.current;
-            if (arr.length < 2) return;
-            kctx.strokeStyle = color;
-            kctx.lineWidth = 2;
-            kctx.beginPath();
-            arr.forEach((pt, i) => {
-              const x = (i / Math.max(1, arr.length - 1)) * w;
-              const y = mapY(pt[key]);
-              if (i === 0) kctx.moveTo(x, y);
-              else kctx.lineTo(x, y);
+    const tick = async () => {
+      if (vid.paused || vid.ended) {
+        if (slot === "sag") {
+          setSagPlaying(false);
+          setIsAnalyzing(false);
+          const finalRep = computeProtocolReport();
+          if (finalRep) {
+            setReport(finalRep);
+            setMsg({
+              text: `تحلیل خودکار کامل شد! امتیاز کل: ${finalRep.totalScore}/100 — گزارش آماده ارسال است.`,
+              type: "ok",
             });
-            kctx.stroke();
-          };
-          plot("knee", "#10b981");
-          plot("hip", "#38bdf8");
-          plot("elbow", "#fbbf24");
+          }
+        }
+        return;
+      }
+
+      const vt = vid.currentTime;
+      if (
+        vt !== dataRef.current.lastTime &&
+        poseObj &&
+        !dataRef.current.busy &&
+        vid.readyState >= 2
+      ) {
+        dataRef.current.lastTime = vt;
+        dataRef.current.busy = true;
+        try {
+          await poseObj.send({ image: vid });
+        } catch {
+          dataRef.current.busy = false;
         }
       }
 
-      uiTick++;
-      if (uiTick % 10 === 0) {
-        setLiveAngles({
-          knee: Math.round(smoothRef.current.knee),
-          hip: Math.round(smoothRef.current.hip),
-          elbow: Math.round(smoothRef.current.elbow),
-          trunk: Math.round(smoothRef.current.trunk),
-        });
-
-        const pk = autoPeaksRef.current;
-        if (pk.hasRealTracking) {
-          setCapturedPhases((prev) => ({
-            load:
-              prev.load.lockedByCoach || pk.load.measured >= 180
-                ? prev.load
-                : pk.load,
-            drive:
-              prev.drive.lockedByCoach || pk.drive.measured <= 0
-                ? prev.drive
-                : pk.drive,
-            release:
-              prev.release.lockedByCoach || pk.release.measured <= 0
-                ? prev.release
-                : pk.release,
-            landing:
-              prev.landing.lockedByCoach || pk.landing.measured >= 180
-                ? prev.landing
-                : pk.landing,
-          }));
-        }
+      if (typeof vid.requestVideoFrameCallback === "function") {
+        vid.requestVideoFrameCallback(tick);
+      } else {
+        requestAnimationFrame(tick);
       }
-
-      rafId = requestAnimationFrame(loop);
-    }
-
-    rafId = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafId);
-  }, []);
-
-  // محاسبه جدول ۴ فاز بر اساس داده‌های واقعی ثبت‌شده (بدون دستکاری مصنوعی)
-  const phases: PhaseResult[] = useMemo(() => {
-    const band = AGE_BANDS[ageGroup] || AGE_BANDS["U12-U14"];
-    return [
-      {
-        key: "load",
-        name: "۱. آماده‌سازی و بارگذاری (Load / Dip)",
-        jointLabel: "زانو",
-        measured: capturedPhases.load.measured,
-        min: band.loadKnee[0],
-        max: band.loadKnee[1],
-        band: `${band.loadKnee[0]}°–${band.loadKnee[1]}°`,
-        ms: capturedPhases.load.timeMs,
-        lockedByCoach: capturedPhases.load.lockedByCoach,
-        ...evalScoreAndStatus(
-          capturedPhases.load.measured,
-          band.loadKnee[0],
-          band.loadKnee[1]
-        ),
-      },
-      {
-        key: "drive",
-        name: "۲. انتقال نیرو (Drive / Ascent)",
-        jointLabel: "لگن",
-        measured: capturedPhases.drive.measured,
-        min: band.driveHip[0],
-        max: band.driveHip[1],
-        band: `${band.driveHip[0]}°–${band.driveHip[1]}°`,
-        ms: capturedPhases.drive.timeMs,
-        lockedByCoach: capturedPhases.drive.lockedByCoach,
-        ...evalScoreAndStatus(
-          capturedPhases.drive.measured,
-          band.driveHip[0],
-          band.driveHip[1]
-        ),
-      },
-      {
-        key: "release",
-        name: "۳. اوج و رهاسازی (Release Extension)",
-        jointLabel: "آرنج",
-        measured: capturedPhases.release.measured,
-        min: band.releaseElbow[0],
-        max: band.releaseElbow[1],
-        band: `${band.releaseElbow[0]}°–${band.releaseElbow[1]}°`,
-        ms: capturedPhases.release.timeMs,
-        lockedByCoach: capturedPhases.release.lockedByCoach,
-        ...evalScoreAndStatus(
-          capturedPhases.release.measured,
-          band.releaseElbow[0],
-          band.releaseElbow[1]
-        ),
-      },
-      {
-        key: "landing",
-        name: "۴. پیگیری و فرود (Landing Absorption)",
-        jointLabel: "زانو",
-        measured: capturedPhases.landing.measured,
-        min: band.landKnee[0],
-        max: band.landKnee[1],
-        band: `${band.landKnee[0]}°–${band.landKnee[1]}°`,
-        ms: capturedPhases.landing.timeMs,
-        lockedByCoach: capturedPhases.landing.lockedByCoach,
-        ...evalScoreAndStatus(
-          capturedPhases.landing.measured,
-          band.landKnee[0],
-          band.landKnee[1]
-        ),
-      },
-    ];
-  }, [ageGroup, capturedPhases]);
-
-  const compositeScore = useMemo(() => {
-    const avg = phases.reduce((s, p) => s + p.score, 0) / phases.length;
-    return Math.round(avg);
-  }, [phases]);
-
-  const dynamicFeedback = useMemo(
-    () => buildDynamicFeedback(skill, phases, ageGroup),
-    [skill, phases, ageGroup]
-  );
-
-  function handleVideoFile(file: File | undefined) {
-    if (!file || !videoRef.current) return;
-    if (videoObjUrlRef.current) URL.revokeObjectURL(videoObjUrlRef.current);
-    const url = URL.createObjectURL(file);
-    videoObjUrlRef.current = url;
-
-    setIsDemoMode(false);
-    historyRef.current = [];
-    resetPhasePeaks();
-    setCapturedPhases({
-      load: { measured: 118, timeMs: 0, lockedByCoach: false },
-      drive: { measured: 148, timeMs: 0, lockedByCoach: false },
-      release: { measured: 160, timeMs: 0, lockedByCoach: false },
-      landing: { measured: 125, timeMs: 0, lockedByCoach: false },
-    });
-
-    videoRef.current.src = url;
-    videoRef.current.playbackRate = playbackSpeed;
-    videoRef.current.onloadedmetadata = () => {
-      const dur = videoRef.current?.duration || 4;
-      setScrubberMax(Number(dur.toFixed(2)));
-      setTotalTime(`${dur.toFixed(2)}s`);
     };
-    void videoRef.current.play().catch(() => {});
-    setIsPlaying(true);
+
+    if (typeof vid.requestVideoFrameCallback === "function") {
+      vid.requestVideoFrameCallback(tick);
+    } else {
+      requestAnimationFrame(tick);
+    }
+  }
+
+  function handleSagVideoUpload(file: File | undefined) {
+    if (!file || !sagVideoRef.current) return;
+    if (urlsRef.current.sag) URL.revokeObjectURL(urlsRef.current.sag);
+    const url = URL.createObjectURL(file);
+    urlsRef.current.sag = url;
+
+    resetSagittal();
+    setSagLoaded(true);
+    setIsAnalyzing(true);
     setMsg({
-      text: "ویدیو بارگذاری شد. در حین پخش، قله‌های ۴ فاز خودکار ثبت می‌شوند.",
+      text: "ویدیو بارگذاری شد؛ در حال تحلیل خودکار مراحل و زوایا...",
       type: "ok",
     });
+
+    const vid = sagVideoRef.current;
+    vid.src = url;
+    vid.playbackRate = 1;
+    void vid
+      .play()
+      .then(() => {
+        setSagPlaying(true);
+        startLoop("sag");
+      })
+      .catch(() => {
+        setSagPlaying(false);
+        setIsAnalyzing(false);
+      });
   }
 
-  async function handleSaveEvaluation(targetStatus: "draft" | "sent") {
+  function handleFrVideoUpload(file: File | undefined) {
+    if (!file || !frVideoRef.current) return;
+    if (urlsRef.current.fr) URL.revokeObjectURL(urlsRef.current.fr);
+    const url = URL.createObjectURL(file);
+    urlsRef.current.fr = url;
+
+    frDataRef.current = {
+      busy: false,
+      lastTime: -1,
+      samples: [],
+      visSum: 0,
+      visCount: 0,
+    };
+    setFrLoaded(true);
+    const vid = frVideoRef.current;
+    vid.src = url;
+    void vid
+      .play()
+      .then(() => startLoop("fr"))
+      .catch(() => {});
+  }
+
+  // آزمون سریع موتور امتیازدهی با داده مرجع (غیرواقعی)
+  function runSyntheticTest() {
+    resetSagittal();
+    sagDataRef.current.isSynthetic = true;
+    const totalFrames = 45;
+    for (let i = 0; i < totalFrames; i++) {
+      const t = i * (1 / 60);
+      const phase = i / (totalFrames - 1);
+      const knee =
+        phase < 0.35
+          ? 165 - (phase / 0.35) * 52
+          : 113 + ((phase - 0.35) / 0.65) * 58;
+      const hip = 165 - Math.sin(phase * Math.PI) * 38;
+      const elbow = 95 + phase * 76;
+      const wrist =
+        phase < 0.7 ? 52 + phase * 14 : 62 - (phase - 0.7) * 80;
+      const neck = 8 + Math.sin(phase * Math.PI) * 5;
+      const headSwayCm = 1.2 + phase * 2.6;
+      const vKnee = i > 10 && i < 20 ? 310 : 80;
+      const vHip = i > 16 && i < 25 ? 360 : 90;
+      const vElbow = i > 22 && i < 31 ? 520 : 110;
+      const vWrist = i > 29 && i < 37 ? 840 : 140;
+      const elY = phase > 0.55 ? 0.25 : 0.55;
+      sagDataRef.current.samples.push({
+        tMs: Math.round(t * 1000),
+        t,
+        knee,
+        hip,
+        elbow,
+        wrist,
+        neck,
+        headSwayCm,
+        vKnee,
+        vHip,
+        vElbow,
+        vWrist,
+        wrY: 0.2,
+        elY,
+        shY: 0.32,
+      });
+    }
+    sagDataRef.current.visSum = 0.96 * totalFrames;
+    sagDataRef.current.visCount = totalFrames;
+    sagDataRef.current.baselineKnee = 165;
+
+    const rep = computeProtocolReport();
+    if (rep) {
+      setReport(rep);
+      setActiveTab("report");
+      setMsg({
+        text: "داده آزمایشی مرجع (غیرواقعی) برای بررسی گزارش پروتکل v1.0 اجرا شد.",
+        type: "ok",
+      });
+    }
+  }
+
+  async function handleSaveToSupabase(targetStatus: "draft" | "sent") {
     if (!selectedAthleteId) {
       setMsg({ text: "لطفاً یک بازیکن انتخاب کنید.", type: "err" });
       return;
     }
+    if (!report) {
+      setMsg({
+        text: "ابتدا یک ویدیو تحلیل کنید تا گزارش ساخته شود.",
+        type: "err",
+      });
+      return;
+    }
+
     setSaving(true);
     setMsg(null);
 
-    const skillTitle = SKILL_NAMES[skill] || skill;
-    const scoreOutOf5 = Number((compositeScore / 20).toFixed(1));
-
-    // ثبت اسنپ‌شات فشرده از فریم فعلی بوم (برای نمایش در پنل والدین)
     let snapshotDataUrl: string | null = null;
     try {
-      if (overlayRef.current) {
-        snapshotDataUrl = overlayRef.current.toDataURL("image/jpeg", 0.72);
+      if (sagLoaded && sagCanvasRef.current) {
+        snapshotDataUrl = sagCanvasRef.current.toDataURL("image/jpeg", 0.72);
       }
     } catch {
       snapshotDataUrl = null;
     }
 
-    const coachReport = [
-      `امتیاز کل: ${compositeScore}/100 (${scoreOutOf5} از ۵) | اطمینان تشخیص: ${confidence}%`,
-      `رده سنی: ${ageGroup} | دست غالب: ${dominantHand === "right" ? "راست" : "چپ"} | نما: ${cameraAngle}`,
-      ...phases.map(
-        (p) =>
-          `• ${p.name}: ${p.measured}° (مرجع ${p.band} | زمان ${p.ms}ms) — ${p.status}`
+    const scoreOutOf5 = Number((report.totalScore / 20).toFixed(1));
+    const coachLines = [
+      `پروتکل استاندارد شوت v1.0 | امتیاز کل: ${report.totalScore}/100 (${scoreOutOf5} از ۵) | اطمینان: ${report.confidencePct}%`,
+      `رده: ${report.metadata.ageGroup} | قد: ${report.metadata.heightCm}cm | فاصله: ${report.metadata.distance} | خستگی: ${report.metadata.fatigue}`,
+      `پوشش: ${report.coverageLabel}`,
+      "",
+      "--- ۶ شاخص استاندارد ---",
+      ...report.metrics
+        .filter((x) => x.active)
+        .map(
+          (x) =>
+            `• ${x.label}: ${x.value} (مرجع ${x.range}) ← امتیاز ${x.score}/100`
+        ),
+      "",
+      "--- ۴ فاز حرکتی ---",
+      ...report.phases.map(
+        (p) => `• ${p.name}: ${p.durationMs}ms | ${p.key} (${p.status})`
       ),
-      `تحلیل فنی: ${dynamicFeedback.coachFeedback}`,
-      `تمرین اصلاحی: ${dynamicFeedback.drill}`,
-    ].join("\n");
+    ];
+    if (report.correctiveDrill) {
+      coachLines.push(
+        "",
+        `تمرین اصلاحی اولویت ۱: ${report.correctiveDrill.name} (${report.correctiveDrill.sets})`
+      );
+    }
 
-    const parentReport = [
-      `خلاصه ارزیابی مهارت «${skillTitle}» (امتیاز ${scoreOutOf5} از ۵):`,
-      dynamicFeedback.parentFeedback,
-      `پیام انگیزشی برای بازیکن: ${dynamicFeedback.playerFeedback}`,
-      `تمرین پیشنهادی این هفته: ${dynamicFeedback.drill}`,
-    ].join("\n");
+    const primaryIssueKey = report.priorityIssues[0]?.key;
+    const parentFriendlyTip = primaryIssueKey
+      ? CORRECTIVE_DRILLS[primaryIssueKey].parentSummary
+      : "عملکرد شوت فرزند شما در تمامی شاخص‌های رده سنی در محدوده استاندارد و ایمن قرار دارد.";
+
+    const parentLines = [
+      `گزارش ارزیابی بیومکانیک شوت (${report.metadata.distance} — رده ${report.metadata.ageGroup})`,
+      `امتیاز کل: ${scoreOutOf5} از ۵ (${report.totalScore} از ۱۰۰)`,
+      "",
+      `جمع‌بندی مربی: ${parentFriendlyTip}`,
+      report.correctiveDrill
+        ? `تمرین پیشنهادی این هفته: ${report.correctiveDrill.name} — ${report.correctiveDrill.sets}`
+        : "تداوم تمرین‌های نگهداری فرم در جلسات آکادمی.",
+    ];
 
     const { error } = await supabase.from("athlete_motion_analyses").insert({
       athlete_id: selectedAthleteId,
       coach_id: actorProfileId || null,
-      analysis_type: skill,
-      title: `ارزیابی بیومکانیک — ${skillTitle}`,
+      analysis_type: "shooting",
+      title: `آنالیز شوت v1.0 (${report.metadata.distance})`,
       snapshot_url: snapshotDataUrl,
-      metrics: {
-        age_group: ageGroup,
-        dominant_hand: dominantHand,
-        camera_angle: cameraAngle,
-        confidence_pct: confidence,
-        composite_score: compositeScore,
-        phases,
-      },
+      metrics: report as unknown as Record<string, unknown>,
       overall_score: scoreOutOf5,
-      coach_report: coachReport,
-      parent_report: parentReport,
+      coach_report: coachLines.join("\n"),
+      parent_report: parentLines.join("\n"),
       status: targetStatus,
       record_date_jalali: getTodayJalali(),
       sent_at: targetStatus === "sent" ? new Date().toISOString() : null,
     });
 
     if (error) {
-      setMsg({ text: "خطا در ذخیره ارزیابی: " + error.message, type: "err" });
+      setMsg({ text: "خطا در ذخیره گزارش: " + error.message, type: "err" });
     } else {
       setMsg({
         text:
           targetStatus === "sent"
-            ? "گزارش بیومکانیک همراه با اسنپ‌شات ذخیره و برای والدین/ورزشکار ارسال شد."
-            : "پیش‌نویس ارزیابی ذخیره شد.",
+            ? "گزارش رسمی v1.0 ذخیره و برای پنل والدین و ورزشکار ارسال شد."
+            : "پیش‌نویس گزارش ذخیره شد.",
         type: "ok",
       });
       await loadAnalyses();
@@ -1209,6 +1317,16 @@ export default function MotionAnalysisManager({
     setAnalyses((prev) => prev.filter((a) => a.id !== id));
   }
 
+  function downloadFile(name: string, content: string, mime: string) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   const athleteNameMap = useMemo(() => {
     const m = new Map<string, string>();
     for (const a of athletes) m.set(a.id, a.full_name);
@@ -1223,15 +1341,16 @@ export default function MotionAnalysisManager({
       {/* هدر */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#24344d] pb-3">
         <div className="flex items-center gap-2.5">
-          <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-[#9f1239] to-[#881337] border border-[#fbbf24]/50 flex items-center justify-center text-[#fbbf24] shrink-0">
+          <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-[#9f1239] to-[#881337] border border-[#fbbf24]/60 flex items-center justify-center text-[#fbbf24] shrink-0">
             <Activity className="h-5 w-5" />
           </div>
           <div>
             <h3 className="text-sm sm:text-base font-black text-[#fbbf24]">
-              پلتفرم آنالیز بیومکانیک و پیشرفت بازیکن
+              آنالیز بیومکانیک شوت — پروتکل استاندارد v1.0
             </h3>
             <p className="text-[11px] text-slate-300">
-              آکادمی بسکتبال کسری | MediaPipe Pose + EMA + پایش واقعی ۴ فاز
+              تحلیل خودکار ۴ فاز و ۶ شاخص وزنی با فیلم‌برداری مستقیم یا آپلود
+              ویدیو
             </p>
           </div>
         </div>
@@ -1244,15 +1363,15 @@ export default function MotionAnalysisManager({
                   ? "bg-emerald-400"
                   : mpStatus === "loading"
                   ? "bg-amber-400 animate-pulse"
-                  : "bg-orange-400"
+                  : "bg-rose-500"
               }`}
             />
-            <span className="text-slate-200">
+            <span>
               {mpStatus === "ready"
-                ? "MediaPipe Pose آماده"
+                ? "موتور Pose آماده"
                 : mpStatus === "loading"
-                ? "بارگذاری Pose..."
-                : "حالت شبیه‌ساز آفلاین"}
+                ? "در حال اتصال..."
+                : "خطای اتصال Pose"}
             </span>
           </span>
 
@@ -1265,7 +1384,7 @@ export default function MotionAnalysisManager({
                 : "bg-[#152136] text-slate-300 border border-[#24344d]"
             }`}
           >
-            ۱. آنالیز زنده
+            ۱. ضبط و تحلیل خودکار
           </button>
           <button
             type="button"
@@ -1276,7 +1395,7 @@ export default function MotionAnalysisManager({
                 : "bg-[#152136] text-slate-300 border border-[#24344d]"
             }`}
           >
-            ۲. گزارش ۳ لایه
+            ۲. گزارش رسمی v1.0 {report ? `(${report.totalScore})` : ""}
           </button>
           <button
             type="button"
@@ -1291,6 +1410,12 @@ export default function MotionAnalysisManager({
           </button>
         </div>
       </div>
+
+      {mpError && (
+        <div className="rounded-xl bg-rose-950/70 border border-rose-500/60 p-3 text-rose-200 font-bold">
+          {mpError}
+        </div>
+      )}
 
       {msg && (
         <div
@@ -1309,22 +1434,11 @@ export default function MotionAnalysisManager({
         </div>
       )}
 
-      {!isDemoMode && confidence < 65 && (
-        <div className="flex items-center gap-2 rounded-xl border border-amber-500/50 bg-amber-950/50 px-3 py-2 text-[11px] font-bold text-amber-200">
-          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
-          <span>
-            اطمینان تشخیص مفاصل پایین است ({confidence}%). برای پایایی علمی،
-            مطمئن شوید کل بدن در کادر و نور محیط کافی باشد (زاویه ۹۰ درجه
-            نیم‌رخ).
-          </span>
-        </div>
-      )}
-
       {activeTab === "analyzer" ? (
         <div className="space-y-4">
-          {/* تنظیمات */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 bg-[#152136] border border-[#24344d] rounded-2xl p-3">
-            <label className="space-y-1 block">
+          {/* متادیتای تست */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 bg-[#152136] border border-[#24344d] rounded-2xl p-3">
+            <label className="space-y-1 block col-span-2 sm:col-span-1">
               <span className="font-bold text-slate-300">بازیکن</span>
               <select
                 value={selectedAthleteId}
@@ -1340,6 +1454,19 @@ export default function MotionAnalysisManager({
             </label>
 
             <label className="space-y-1 block">
+              <span className="font-bold text-slate-300">قد (cm)</span>
+              <input
+                type="number"
+                min={110}
+                max={230}
+                value={heightCm}
+                onChange={(e) => setHeightCm(Number(e.target.value || 170))}
+                dir="ltr"
+                className="w-full bg-[#0b1120] border border-[#24344d] rounded-xl px-2.5 py-1.5 font-bold text-center"
+              />
+            </label>
+
+            <label className="space-y-1 block">
               <span className="font-bold text-slate-300">رده سنی</span>
               <select
                 value={ageGroup}
@@ -1347,23 +1474,10 @@ export default function MotionAnalysisManager({
                 className="w-full bg-[#0b1120] border border-[#24344d] rounded-xl px-2.5 py-1.5 font-bold"
               >
                 <option value="U10">U10</option>
-                <option value="U12-U14">U12-U14</option>
-                <option value="U15-U17">U15-U17</option>
-                <option value="Pro">Pro</option>
-              </select>
-            </label>
-
-            <label className="space-y-1 block">
-              <span className="font-bold text-slate-300">مهارت</span>
-              <select
-                value={skill}
-                onChange={(e) => setSkill(e.target.value)}
-                className="w-full bg-[#0b1120] border border-[#24344d] rounded-xl px-2.5 py-1.5 font-bold"
-              >
-                <option value="shooting">شوت ایستاده</option>
-                <option value="layup">لی‌آپ</option>
-                <option value="dribble">دریبل و Rip &amp; Rock</option>
-                <option value="defense">فرود و دفاع</option>
+                <option value="U12">U12</option>
+                <option value="U14">U14</option>
+                <option value="U17">U17</option>
+                <option value="PRO">PRO</option>
               </select>
             </label>
 
@@ -1382,181 +1496,166 @@ export default function MotionAnalysisManager({
             </label>
 
             <label className="space-y-1 block">
-              <span className="font-bold text-slate-300">زاویه دوربین</span>
+              <span className="font-bold text-slate-300">فاصله شوت</span>
               <select
-                value={cameraAngle}
-                onChange={(e) => setCameraAngle(e.target.value)}
+                value={distance}
+                onChange={(e) =>
+                  setDistance(e.target.value as "FT" | "2PT" | "3PT")
+                }
                 className="w-full bg-[#0b1120] border border-[#24344d] rounded-xl px-2.5 py-1.5 font-bold"
               >
-                <option value="sagittal">ساژیتال / نیم‌رخ ۹۰°</option>
-                <option value="frontal">فرانتال / روبه‌رو ۰°</option>
-                <option value="angle45">زاویه ۴۵° لی‌آپ</option>
+                <option value="FT">پرتاب آزاد (FT)</option>
+                <option value="2PT">دوامتیازی (2PT)</option>
+                <option value="3PT">سه‌امتیازی (3PT)</option>
+              </select>
+            </label>
+
+            <label className="space-y-1 block">
+              <span className="font-bold text-slate-300">خستگی</span>
+              <select
+                value={fatigue}
+                onChange={(e) =>
+                  setFatigue(e.target.value as "Fresh" | "Mid" | "Fatigued")
+                }
+                className="w-full bg-[#0b1120] border border-[#24344d] rounded-xl px-2.5 py-1.5 font-bold"
+              >
+                <option value="Fresh">تازه (Fresh)</option>
+                <option value="Mid">میانه تمرین (Mid)</option>
+                <option value="Fatigued">خسته (Fatigued)</option>
               </select>
             </label>
           </div>
 
-          {/* نوار فیلم‌برداری مستقیم، آپلود و شبیه‌ساز */}
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#152136] border border-[#24344d] rounded-2xl p-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => cameraInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#881337] hover:bg-[#9f1239] border border-[#fbbf24]/40 px-3.5 py-2 font-black text-white transition"
-              >
-                <Camera className="h-4 w-4 text-[#fbbf24]" />
-                <span>فیلم‌برداری مستقیم</span>
-              </button>
-              <input
-                ref={cameraInputRef}
-                type="file"
-                accept="video/*"
-                capture="environment"
-                onChange={(e) => handleVideoFile(e.target.files?.[0])}
-                className="hidden"
-              />
+          {/* چک‌لیست کوتاه فیلم‌برداری استاندارد */}
+          <details className="bg-[#152136] border border-[#24344d] rounded-xl px-3.5 py-2.5 text-[11px] text-slate-300">
+            <summary className="cursor-pointer font-black text-[#fbbf24]">
+              استاندارد فیلم‌برداری (SOP) برای دقت حداکثری — کلیک کنید
+            </summary>
+            <ul className="mt-2 space-y-1 list-disc list-inside">
+              <li>دوربین هم‌سطح <strong>لگن بازیکن</strong> و در فاصله <strong>۴ تا ۶ متر</strong> (تمام بدن + اوج پرش داخل کادر).</li>
+              <li><strong>نمای اصلی (ساژیتال):</strong> دقیقاً ۹۰° عمود بر سمت دست شوت.</li>
+              <li>نرخ فریم ترجیحاً <strong>60fps</strong> و نور یکنواخت.</li>
+            </ul>
+          </details>
 
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0b1120] hover:bg-slate-800 border border-[#24344d] px-3.5 py-2 font-bold transition"
-              >
-                <Upload className="h-4 w-4 text-[#fbbf24]" />
-                <span>آپلود فیلم واقعی</span>
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="video/*"
-                onChange={(e) => handleVideoFile(e.target.files?.[0])}
-                className="hidden"
-              />
-
-              <button
-                type="button"
-                onClick={() => {
-                  setIsDemoMode(true);
-                  videoRef.current?.pause();
-                  resetPhasePeaks();
-                  setScrubberMax(4);
-                  setTotalTime("4.00s");
-                  setIsPlaying(true);
-                }}
-                className="px-3 py-2 rounded-xl bg-[#0b1120] border border-[#fbbf24]/50 text-[#fbbf24] font-bold"
-              >
-                حالت شبیه‌ساز
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
-              <span className="text-slate-300">هموارسازی EMA:</span>
-              <input
-                type="range"
-                min="0.1"
-                max="1"
-                step="0.05"
-                value={emaAlpha}
-                onChange={(e) => setEmaAlpha(Number(e.target.value))}
-                className="w-20 accent-[#fbbf24]"
-              />
-              <span className="font-mono text-[#fbbf24]" dir="ltr">
-                {emaAlpha.toFixed(2)}
-              </span>
-            </div>
-          </div>
-
-          {/* نمایشگر اصلی + زوایای لحظه‌ای و نمودار کینماتیک */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-8 bg-[#152136] border border-[#24344d] rounded-2xl p-3 space-y-2.5">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-bold text-[#fbbf24]">
-                  {isDemoMode ? `فاز شبیه‌ساز: ${currentPhaseLabel}` : "پایش زنده ویدیوی واقعی"}
-                </span>
-                <span
-                  className={`font-bold ${
-                    confidence >= 65 ? "text-emerald-400" : "text-amber-400"
-                  }`}
-                  dir="ltr"
+          {/* بخش اصلی ضبط/آپلود و تحلیل خودکار (ساژیتال) */}
+          <div className="bg-[#152136] border border-[#24344d] rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => sagCameraInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#881337] hover:bg-[#9f1239] border border-[#fbbf24]/50 px-4 py-2 font-black text-white transition"
                 >
-                  Confidence: {confidence}%
-                </span>
-              </div>
-
-              <div className="relative w-full aspect-video bg-[#070b14] rounded-xl border border-[#24344d] overflow-hidden">
-                <video
-                  ref={videoRef}
+                  <Camera className="h-4 w-4 text-[#fbbf24]" />
+                  <span>فیلم‌برداری مستقیم شوت</span>
+                </button>
+                <input
+                  ref={sagCameraInputRef}
+                  type="file"
+                  accept="video/*"
+                  capture="environment"
+                  onChange={(e) => handleSagVideoUpload(e.target.files?.[0])}
                   className="hidden"
-                  playsInline
-                  muted
-                  loop
-                  crossOrigin="anonymous"
                 />
-                <canvas
-                  ref={overlayRef}
-                  width={768}
-                  height={432}
-                  className="w-full h-full block"
+
+                <button
+                  type="button"
+                  onClick={() => sagFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0b1120] hover:bg-slate-800 border border-[#24344d] px-3.5 py-2 font-bold transition"
+                >
+                  <Upload className="h-4 w-4 text-[#fbbf24]" />
+                  <span>آپلود فیلم از گالری</span>
+                </button>
+                <input
+                  ref={sagFileInputRef}
+                  type="file"
+                  accept="video/*"
+                  onChange={(e) => handleSagVideoUpload(e.target.files?.[0])}
+                  className="hidden"
                 />
+
+                <button
+                  type="button"
+                  onClick={() => setShowFrontalSlot((v) => !v)}
+                  className="px-3 py-2 rounded-xl bg-[#0b1120] border border-[#24344d] text-slate-300 hover:text-[#fbbf24] font-bold"
+                >
+                  {showFrontalSlot
+                    ? "بستن نمای روبه‌رو"
+                    : "+ افزودن نمای روبه‌رو (اختیاری)"}
+                </button>
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="font-mono text-[#fbbf24] w-11 text-center" dir="ltr">
-                  {displayTime}
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={scrubberMax}
-                  step={0.01}
-                  value={scrubberVal}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    setScrubberVal(v);
-                    if (isDemoMode) demoTimeRef.current = v;
-                    else if (videoRef.current) videoRef.current.currentTime = v;
-                  }}
-                  className="flex-1 accent-[#fbbf24]"
-                />
-                <span className="font-mono text-slate-400 w-11 text-center" dir="ltr">
-                  {totalTime}
-                </span>
+                <button
+                  type="button"
+                  onClick={runSyntheticTest}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-[#fbbf24]/30 text-[#fbbf24] text-[11px] font-bold"
+                >
+                  <FlaskConical className="h-3.5 w-3.5" />
+                  <span>تست نمونه</span>
+                </button>
+                <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-slate-300">
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span>EMA:</span>
+                  <input
+                    type="range"
+                    min="0.15"
+                    max="0.8"
+                    step="0.05"
+                    value={emaAlpha}
+                    onChange={(e) => setEmaAlpha(Number(e.target.value))}
+                    className="w-16 accent-[#fbbf24]"
+                  />
+                </div>
               </div>
+            </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
+            <div className="relative w-full aspect-video bg-[#070b14] rounded-xl border border-[#24344d] overflow-hidden">
+              <video
+                ref={sagVideoRef}
+                className="hidden"
+                playsInline
+                muted
+                crossOrigin="anonymous"
+              />
+              <canvas
+                ref={sagCanvasRef}
+                width={768}
+                height={432}
+                className="w-full h-full block"
+              />
+              {!sagLoaded && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 text-center p-4 pointer-events-none">
+                  <Camera className="h-8 w-8 text-[#fbbf24]/60 mb-2" />
+                  <span className="font-bold text-slate-200">
+                    فیلم شوت را ضبط یا آپلود کنید تا تحلیل خودکار آغاز شود
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {sagLoaded && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
-                      setIsPlaying(false);
-                      const f = 1 / 30;
-                      if (isDemoMode)
-                        demoTimeRef.current = Math.max(0, demoTimeRef.current - f);
-                      else if (videoRef.current) {
-                        videoRef.current.pause();
-                        videoRef.current.currentTime = Math.max(
-                          0,
-                          videoRef.current.currentTime - f
-                        );
-                      }
-                    }}
-                    className="px-2.5 py-1.5 rounded-xl bg-[#0b1120] border border-[#24344d] font-bold text-slate-200"
-                  >
-                    1- فریم
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = !isPlaying;
-                      setIsPlaying(next);
-                      if (!isDemoMode && videoRef.current) {
-                        if (next) void videoRef.current.play().catch(() => {});
-                        else videoRef.current.pause();
+                      const vid = sagVideoRef.current;
+                      if (!vid) return;
+                      if (vid.paused) {
+                        void vid.play().then(() => {
+                          setSagPlaying(true);
+                          startLoop("sag");
+                        });
+                      } else {
+                        vid.pause();
+                        setSagPlaying(false);
                       }
                     }}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#881337] text-[#fbbf24] font-black"
                   >
-                    {isPlaying ? (
+                    {sagPlaying ? (
                       <>
                         <Pause className="h-3.5 w-3.5" /> مکث
                       </>
@@ -1566,271 +1665,342 @@ export default function MotionAnalysisManager({
                       </>
                     )}
                   </button>
-
                   <button
                     type="button"
                     onClick={() => {
-                      setIsPlaying(false);
-                      const f = 1 / 30;
-                      if (isDemoMode)
-                        demoTimeRef.current = (demoTimeRef.current + f) % 4;
-                      else if (videoRef.current) {
-                        videoRef.current.pause();
-                        videoRef.current.currentTime = Math.min(
-                          videoRef.current.duration || 4,
-                          videoRef.current.currentTime + f
-                        );
-                      }
+                      const vid = sagVideoRef.current;
+                      if (!vid) return;
+                      resetSagittal();
+                      vid.currentTime = 0;
+                      setIsAnalyzing(true);
+                      void vid.play().then(() => {
+                        setSagPlaying(true);
+                        startLoop("sag");
+                      });
                     }}
-                    className="px-2.5 py-1.5 rounded-xl bg-[#0b1120] border border-[#24344d] font-bold text-slate-200"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0b1120] border border-[#24344d] text-slate-200 font-bold"
                   >
-                    1+ فریم
+                    <RotateCcw className="h-3.5 w-3.5" /> تحلیل مجدد
                   </button>
-
-                  {[0.1, 0.25, 0.5, 1].map((sp) => (
-                    <button
-                      key={sp}
-                      type="button"
-                      onClick={() => {
-                        setPlaybackSpeed(sp);
-                        if (!isDemoMode && videoRef.current) {
-                          videoRef.current.playbackRate = sp;
-                        }
-                      }}
-                      className={`px-2 py-1 rounded-lg font-bold ${
-                        playbackSpeed === sp
-                          ? "bg-[#fbbf24] text-[#0b1120]"
-                          : "bg-[#0b1120] text-slate-300"
-                      }`}
-                    >
-                      {sp}x
-                    </button>
-                  ))}
                 </div>
 
-                <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showGhost}
-                    onChange={(e) => setShowGhost(e.target.checked)}
-                    className="accent-[#fbbf24]"
-                  />
-                  <span>اسکلت مرجع (Ghost)</span>
-                </label>
-              </div>
-            </div>
-
-            <div className="lg:col-span-4 bg-[#152136] border border-[#24344d] rounded-2xl p-3 flex flex-col gap-3">
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { label: "زانو (Knee)", val: liveAngles.knee, color: "#10b981" },
-                  { label: "لگن (Hip)", val: liveAngles.hip, color: "#38bdf8" },
-                  { label: "آرنج (Elbow)", val: liveAngles.elbow, color: "#fbbf24" },
-                  { label: "تنه (Trunk)", val: liveAngles.trunk, color: "#f59e0b" },
-                ].map((c) => (
-                  <div
-                    key={c.label}
-                    className="bg-[#0b1120] border border-[#24344d] rounded-xl p-2.5"
-                  >
-                    <div className="text-[10px] text-slate-400">{c.label}</div>
-                    <div
-                      className="text-lg font-black mt-0.5"
-                      style={{ color: c.color }}
+                <div className="flex items-center gap-3 font-mono">
+                  <span className="text-[#fbbf24]" dir="ltr">
+                    t = {sagTime}
+                  </span>
+                  {sagConf !== null && (
+                    <span
+                      className={
+                        sagConf >= 65 ? "text-emerald-400" : "text-amber-400"
+                      }
                       dir="ltr"
                     >
-                      {c.val}°
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex-1 bg-[#0b1120] border border-[#24344d] rounded-xl p-2 flex flex-col gap-1">
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="font-bold text-slate-200">
-                    نمودار کینماتیک زنده
-                  </span>
-                  <span className="text-slate-400">زانو / لگن / آرنج</span>
+                      Confidence: {sagConf}%
+                    </span>
+                  )}
+                  {sagLowVis && (
+                    <span className="text-rose-400 font-sans font-bold">
+                      افت دید مفصل
+                    </span>
+                  )}
                 </div>
-                <canvas
-                  ref={kinRef}
-                  width={320}
-                  height={160}
-                  className="w-full h-36 block"
-                />
               </div>
-            </div>
+            )}
           </div>
 
-          {/* جدول ۴ فاز حرکتی با ردیابی خودکار + قفل فریم دستی */}
-          <div className="bg-[#152136] border border-[#24344d] rounded-2xl p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* اسلات اختیاری فرانتال */}
+          {showFrontalSlot && (
+            <div className="bg-[#152136] border border-[#24344d] rounded-2xl p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="font-black text-[#fbbf24]">
+                    نمای فرانتال (۰° روبه‌رو — اختیاری برای انحراف آرنج)
+                  </h4>
+                  <span className="text-[11px] text-slate-400">
+                    Elbow Flare: <strong className="text-white">{frFlareText}</strong>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => frFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0b1120] border border-[#24344d] px-3 py-1.5 font-bold"
+                >
+                  <Upload className="h-3.5 w-3.5 text-[#fbbf24]" /> آپلود روبه‌رو
+                </button>
+                <input
+                  ref={frFileInputRef}
+                  type="file"
+                  accept="video/*"
+                  onChange={(e) => handleFrVideoUpload(e.target.files?.[0])}
+                  className="hidden"
+                />
+              </div>
+              <div className="relative w-full aspect-video max-h-60 bg-[#070b14] rounded-xl border border-[#24344d] overflow-hidden">
+                <video
+                  ref={frVideoRef}
+                  className="hidden"
+                  playsInline
+                  muted
+                  crossOrigin="anonymous"
+                />
+                <canvas
+                  ref={frCanvasRef}
+                  width={640}
+                  height={360}
+                  className="w-full h-full block"
+                />
+                {!frLoaded && (
+                  <div className="absolute inset-0 flex items-center justify-center text-slate-500 text-[11px]">
+                    در صورت آپلود، پوشش پروتکل از ۸۵٪ به ۱۰۰٪ افزایش می‌یابد.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* کارت خلاصه فوری پس از تحلیل */}
+          {report && (
+            <div className="bg-emerald-950/35 border border-emerald-500/40 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h4 className="font-black text-[#fbbf24]">
-                  تحلیل تفکیکی ۴ فاز حرکتی (امتیاز کل: {compositeScore}/100)
-                </h4>
-                <p className="text-[10px] text-slate-400 mt-0.5">
-                  زاویه داخلی مفصل (۱۸۰° = کاملاً صاف) • ابزار غربالگری دوبعدی
-                  میدانی
-                </p>
+                <div className="font-black text-emerald-300 text-sm">
+                  {isAnalyzing
+                    ? "در حال محاسبه لحظه‌ای..."
+                    : `تحلیل خودکار آماده است — امتیاز کل: ${report.totalScore} از ۱۰۰`}
+                </div>
+                <div className="text-[11px] text-slate-300 mt-0.5">
+                  {report.coverageLabel} • اطمینان ردیابی: {report.confidencePct}%
+                </div>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    resetPhasePeaks();
-                    setCapturedPhases((prev) => ({
-                      load: { ...prev.load, lockedByCoach: false },
-                      drive: { ...prev.drive, lockedByCoach: false },
-                      release: { ...prev.release, lockedByCoach: false },
-                      landing: { ...prev.landing, lockedByCoach: false },
-                    }));
-                  }}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#0b1120] border border-[#24344d] text-slate-300 px-3 py-2 font-bold"
+                  onClick={() => setActiveTab("report")}
+                  className="px-3.5 py-2 rounded-xl bg-[#0b1120] border border-[#fbbf24]/50 text-[#fbbf24] font-black"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>پایش مجدد</span>
+                  مشاهده جزئیات گزارش
                 </button>
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={() => void handleSaveEvaluation("sent")}
+                  onClick={() => void handleSaveToSupabase("sent")}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 font-black disabled:opacity-50"
                 >
                   <Send className="h-4 w-4" />
-                  <span>ذخیره و ارسال برای والدین/ورزشکار</span>
+                  <span>ارسال فوری برای والدین و ورزشکار</span>
                 </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void handleSaveEvaluation("draft")}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0b1120] border border-[#fbbf24]/40 text-[#fbbf24] px-4 py-2 font-black disabled:opacity-50"
-                >
-                  <Save className="h-4 w-4" />
-                  <span>پیش‌نویس</span>
-                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : activeTab === "report" ? (
+        !report ? (
+          <div className="rounded-2xl bg-[#152136] border border-dashed border-[#24344d] p-8 text-center text-slate-400 font-bold">
+            هنوز ویدیویی تحلیل نشده است. در تب «۱. ضبط و تحلیل خودکار» فیلم شوت را
+            آپلود کنید یا دکمه «تست نمونه» را بزنید.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {/* سربرگ گزارش */}
+            <div className="bg-[#152136] border border-[#24344d] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-bold text-[#fbbf24]">
+                  آکادمی بسکتبال کسری | گزارش رسمی پروتکل v1.0
+                </div>
+                <h4 className="text-base font-black text-white mt-0.5">
+                  {report.metadata.playerName} ({report.metadata.ageGroup} —{" "}
+                  {report.metadata.distance})
+                </h4>
+                <div className="text-[11px] text-slate-300 mt-0.5">
+                  {report.coverageLabel}
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <div className="bg-[#0b1120] border border-[#24344d] rounded-xl px-4 py-2 text-center">
+                  <div className="text-[10px] text-slate-400">امتیاز کل</div>
+                  <div className="text-2xl font-black text-[#fbbf24]" dir="ltr">
+                    {report.totalScore}
+                  </div>
+                </div>
+                <div className="bg-[#0b1120] border border-[#24344d] rounded-xl px-3.5 py-2 text-center">
+                  <div className="text-[10px] text-slate-400">اطمینان</div>
+                  <div
+                    className="text-xl font-black text-emerald-400"
+                    dir="ltr"
+                  >
+                    {report.confidencePct}%
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-[#24344d]">
-              <table className="w-full text-right text-xs">
-                <thead className="bg-[#0b1120] text-[#fbbf24]">
-                  <tr>
-                    <th className="p-2.5">فاز حرکتی</th>
-                    <th className="p-2.5">زاویه ثبت‌شده</th>
-                    <th className="p-2.5">مرجع {ageGroup}</th>
-                    <th className="p-2.5">زمان (ms)</th>
-                    <th className="p-2.5">امتیاز</th>
-                    <th className="p-2.5">وضعیت</th>
-                    <th className="p-2.5">دقت دستی</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#1e293b]">
-                  {phases.map((p) => (
-                    <tr key={p.key}>
-                      <td className="p-2.5 font-bold">{p.name}</td>
-                      <td className="p-2.5 font-black text-[#fbbf24]" dir="ltr">
-                        {p.measured}°
-                      </td>
-                      <td className="p-2.5 text-slate-300" dir="ltr">
-                        {p.band}
-                      </td>
-                      <td className="p-2.5 font-mono text-slate-300" dir="ltr">
-                        {p.ms} ms
-                      </td>
-                      <td
-                        className="p-2.5 font-black"
-                        style={{ color: p.color }}
-                        dir="ltr"
-                      >
-                        {p.score}/100
-                      </td>
-                      <td className="p-2.5">
-                        <span
-                          className="px-2 py-0.5 rounded-full text-[10px] font-bold"
-                          style={{
-                            background: `${p.color}22`,
-                            color: p.color,
-                            border: `1px solid ${p.color}66`,
-                          }}
-                        >
-                          {p.status}
-                        </span>
-                      </td>
-                      <td className="p-2.5">
-                        <button
-                          type="button"
-                          onClick={() => lockCurrentFrameForPhase(p.key)}
-                          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold transition ${
-                            p.lockedByCoach
-                              ? "bg-emerald-900/70 text-emerald-200 border border-emerald-500/50"
-                              : "bg-[#0b1120] hover:bg-slate-800 text-slate-300 border border-[#24344d]"
-                          }`}
-                        >
-                          <Crosshair className="h-3 w-3" />
-                          <span>
-                            {p.lockedByCoach ? "قفل‌شده ✓" : "ثبت این فریم"}
-                          </span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            {/* دکمه‌های عملیات گزارش */}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSaveToSupabase("sent")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 font-black disabled:opacity-50"
+              >
+                <Send className="h-4 w-4" />
+                <span>ذخیره و ارسال برای والدین/ورزشکار</span>
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSaveToSupabase("draft")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#152136] border border-[#fbbf24]/40 text-[#fbbf24] px-3.5 py-2 font-black disabled:opacity-50"
+              >
+                <Save className="h-4 w-4" /> پیش‌نویس
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  downloadFile(
+                    `kasra_v1_${report.date}.json`,
+                    JSON.stringify(report, null, 2),
+                    "application/json"
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded-xl bg-[#152136] border border-[#24344d] px-3 py-2 font-bold"
+              >
+                <FileJson className="h-3.5 w-3.5 text-[#fbbf24]" /> JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const h =
+                    "tMs,knee,hip,elbow,wrist,neck,headSwayCm,vKnee,vElbow,vWrist\n";
+                  const rows = sagDataRef.current.samples
+                    .map(
+                      (x) =>
+                        `${x.tMs},${x.knee.toFixed(1)},${x.hip.toFixed(1)},${x.elbow.toFixed(1)},${x.wrist.toFixed(1)},${x.neck.toFixed(1)},${x.headSwayCm.toFixed(2)},${Math.round(x.vKnee)},${Math.round(x.vElbow)},${Math.round(x.vWrist)}`
+                    )
+                    .join("\n");
+                  downloadFile(
+                    `kasra_frames_${report.date}.csv`,
+                    h + rows,
+                    "text/csv;charset=utf-8;"
+                  );
+                }}
+                className="inline-flex items-center gap-1 rounded-xl bg-[#152136] border border-[#24344d] px-3 py-2 font-bold"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400" /> CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1 rounded-xl bg-[#881337] text-[#fbbf24] px-3 py-2 font-black"
+              >
+                <Printer className="h-3.5 w-3.5" /> چاپ / PDF
+              </button>
             </div>
-          </div>
-        </div>
-      ) : activeTab === "report" ? (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h4 className="text-sm font-black text-[#fbbf24]">
-                گزارش هوشمند ۳ لایه ({SKILL_NAMES[skill] || skill})
+
+            {/* جدول ۶ شاخص استاندارد */}
+            <div className="bg-[#152136] border border-[#24344d] rounded-2xl p-4 space-y-2">
+              <h4 className="font-black text-[#fbbf24]">
+                ۶ شاخص استاندارد پروتکل v1.0
               </h4>
-              <p className="text-[11px] text-slate-400">
-                تولیدشده به‌صورت پویا بر اساس ضعیف‌ترین فاز: {dynamicFeedback.weakestName}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#881337] text-[#fbbf24] px-3 py-1.5 font-black"
-            >
-              <Printer className="h-4 w-4" /> چاپ / PDF
-            </button>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="rounded-xl bg-[#152136] border border-[#881337]/70 p-4 space-y-1.5">
-              <div className="font-black text-[#fbbf24] inline-flex items-center gap-1">
-                <Sparkles className="h-3.5 w-3.5" /> ۱. تحلیل فنی مربی
+              <div className="overflow-x-auto rounded-xl border border-[#24344d]">
+                <table className="w-full text-right text-xs">
+                  <thead className="bg-[#0b1120] text-[#fbbf24]">
+                    <tr>
+                      <th className="p-2.5">شاخص</th>
+                      <th className="p-2.5">وزن</th>
+                      <th className="p-2.5">اندازه‌گیری</th>
+                      <th className="p-2.5">بازه مرجع</th>
+                      <th className="p-2.5">امتیاز</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#1e293b]">
+                    {report.metrics.map((m) => (
+                      <tr key={m.key} className={m.active ? "" : "opacity-45"}>
+                        <td className="p-2.5 font-bold">{m.label}</td>
+                        <td className="p-2.5" dir="ltr">
+                          {Math.round(m.weight * 100)}%
+                        </td>
+                        <td
+                          className="p-2.5 font-black text-[#fbbf24]"
+                          dir="ltr"
+                        >
+                          {m.value}
+                        </td>
+                        <td className="p-2.5 text-slate-300" dir="ltr">
+                          {m.range}
+                        </td>
+                        <td
+                          className="p-2.5 font-black"
+                          style={{
+                            color: !m.active
+                              ? "#94a3b8"
+                              : m.score >= 85
+                              ? "#10b981"
+                              : m.score >= 65
+                              ? "#f59e0b"
+                              : "#ef4444",
+                          }}
+                          dir="ltr"
+                        >
+                          {m.active ? `${m.score}/100` : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              <p className="text-slate-200 leading-6">
-                {dynamicFeedback.coachFeedback}
-              </p>
             </div>
-            <div className="rounded-xl bg-[#152136] border border-emerald-500/50 p-4 space-y-1.5">
-              <div className="font-black text-emerald-400">
-                ۲. پیام انگیزشی بازیکن
+
+            {/* ایرادات اولویت‌دار + تمرین اصلاحی */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="bg-[#152136] border border-[#24344d] border-r-4 border-r-rose-500 rounded-xl p-4 space-y-2">
+                <div className="font-black text-[#fbbf24] inline-flex items-center gap-1">
+                  <Sparkles className="h-3.5 w-3.5" /> ایرادات اولویت‌دار (حداکثر
+                  ۲ مورد)
+                </div>
+                {report.priorityIssues.length === 0 ? (
+                  <div className="text-emerald-400 font-bold">
+                    بدون ایراد خارج از بازه مرجع!
+                  </div>
+                ) : (
+                  report.priorityIssues.map((it, idx) => (
+                    <div
+                      key={it.key}
+                      className="rounded-lg bg-[#0b1120] p-2.5 space-y-0.5"
+                    >
+                      <div className="font-black text-white">
+                        {idx + 1}. {it.label} ({it.score}/100)
+                      </div>
+                      <div className="text-[11px] text-slate-300">
+                        اندازه‌گیری: <strong dir="ltr">{it.value}</strong> |
+                        مرجع: <strong dir="ltr">{it.range}</strong>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
-              <p className="text-slate-200 leading-6">
-                {dynamicFeedback.playerFeedback}
-              </p>
-            </div>
-            <div className="rounded-xl bg-[#152136] border border-sky-500/50 p-4 space-y-1.5">
-              <div className="font-black text-sky-400 inline-flex items-center gap-1">
-                <UserCheck className="h-3.5 w-3.5" /> ۳. گزارش شفاف والدین
+
+              <div className="bg-[#152136] border border-[#24344d] border-r-4 border-r-emerald-500 rounded-xl p-4 space-y-2">
+                <div className="font-black text-emerald-400 inline-flex items-center gap-1">
+                  <UserCheck className="h-3.5 w-3.5" /> تمرین اصلاحی هدفمند
+                </div>
+                {report.correctiveDrill ? (
+                  <div className="space-y-1 text-slate-200 leading-6">
+                    <div className="font-black text-[#fbbf24]">
+                      {report.correctiveDrill.name}
+                    </div>
+                    <div>
+                      حجم اجرا: <strong>{report.correctiveDrill.sets}</strong>
+                    </div>
+                    <div>هدف: {report.correctiveDrill.target}</div>
+                  </div>
+                ) : (
+                  <div className="text-emerald-300">
+                    تداوم تمرین‌های نگهداری فرم و شوت تحت فشار دفاعی.
+                  </div>
+                )}
               </div>
-              <p className="text-slate-200 leading-6">
-                {dynamicFeedback.parentFeedback}
-              </p>
             </div>
           </div>
-          <div className="rounded-xl bg-[#152136] border-r-4 border-[#fbbf24] p-4 space-y-1">
-            <div className="font-black text-[#fbbf24]">
-              تمرین اصلاحی پیشنهادی (Corrective Drill)
-            </div>
-            <p className="text-slate-200 leading-6">{dynamicFeedback.drill}</p>
-          </div>
-        </div>
+        )
       ) : (
         <div className="space-y-2.5 max-h-96 overflow-y-auto pl-1">
           {analyses.length === 0 ? (
