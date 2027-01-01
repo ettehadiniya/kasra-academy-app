@@ -26,8 +26,7 @@ import AthleteReportCard from "@/components/AthleteReportCard";
 import AthleteReport360 from "@/components/AthleteReport360";
 import ParentTuitionPaymentBox from "@/components/ParentTuitionPaymentBox";
 import ParentChildVisualDashboard from "@/components/ParentChildVisualDashboard";
-import UserNotificationsBox from "@/components/UserNotificationsBox";
-import PushNotificationToggle from "@/components/PushNotificationToggle";
+import HeaderNotificationCenter from "@/components/HeaderNotificationCenter";
 import UserSurveyBox from "@/components/UserSurveyBox";
 import ReferralWalletCard from "@/components/ReferralWalletCard";
 import {
@@ -170,6 +169,7 @@ export default function DashboardPage() {
   );
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [uploadingSelfAvatar, setUploadingSelfAvatar] = useState(false);
+  const [pushAlertActive, setPushAlertActive] = useState(false);
 
   const [showMotionAnalysis, setShowMotionAnalysis] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
@@ -528,14 +528,14 @@ export default function DashboardPage() {
 
   return (
     <main className="min-h-screen bg-slate-50 pb-16">
-      <section className="bg-gradient-to-l from-slate-900 via-slate-900 to-rose-950 flex flex-wrap items-center justify-between gap-3 p-5 text-white shadow-sm print:hidden">
-        <div className="flex items-center gap-3.5">
+      <section className="bg-gradient-to-l from-slate-900 via-slate-900 to-rose-950 grid grid-cols-[auto_1fr_auto] items-center gap-3 p-5 text-white shadow-sm print:hidden">
+        <div className="flex items-center gap-3.5 min-w-0">
           <UserAvatar
             name={user.full_name}
             avatarUrl={user.avatar_url}
             size="lg"
           />
-          <div>
+          <div className="min-w-0">
             <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
               {isAdmin
                 ? "پنل مدیر آکادمی"
@@ -545,15 +545,29 @@ export default function DashboardPage() {
                 ? "پنل ورزشکار"
                 : "پنل ولی / والدین"}
             </span>
-            <h1 className="mt-1 text-lg font-black">{user.full_name}</h1>
+            <h1 className="mt-1 text-lg font-black truncate">
+              {user.full_name}
+            </h1>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        {/* فضای خالی مقابل اسم پنل برای جانمایی اعلان‌ها */}
+        <div className="flex items-center justify-center px-2">
+          {!user.is_demo && !isAdmin && (
+            <HeaderNotificationCenter
+              userId={user.id}
+              role={user.role}
+              isDemo={Boolean(user.is_demo)}
+              onPushStatusChange={(needsAlert) => setPushAlertActive(needsAlert)}
+            />
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
           {!user.is_demo && (
             <label className="cursor-pointer flex items-center gap-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 px-3 py-2 text-xs font-bold text-amber-200 border border-amber-300/30 transition">
               <Camera className="h-4 w-4" />
-              <span>
+              <span className="hidden sm:inline">
                 {uploadingSelfAvatar ? "در حال آپلود..." : "تغییر عکس"}
               </span>
               <input
@@ -570,16 +584,22 @@ export default function DashboardPage() {
             className="flex items-center gap-1 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold hover:bg-white/25"
           >
             <LogOut className="h-4 w-4" />
-            خروج
+            <span className="hidden sm:inline">خروج</span>
           </button>
         </div>
       </section>
 
       <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
-        {!user.is_demo && !isAdmin && (
-          <div className="space-y-3 print:hidden">
-            <PushNotificationToggle profileId={user.id} />
-            <UserNotificationsBox userId={user.id} role={user.role} />
+        {pushAlertActive && !user.is_demo && !isAdmin && (
+          <div className="flex items-center gap-2 rounded-2xl bg-amber-50 p-3 text-xs font-black text-amber-950 border border-amber-300 print:hidden">
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-600 opacity-90" />
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-600" />
+            </span>
+            <span>
+              اعلان گوشی شما هنوز فعال نیست؛ از آیکن «اعلان‌ها» در بالای صفحه
+              نسبت به فعال‌سازی آن اقدام کنید.
+            </span>
           </div>
         )}
 
