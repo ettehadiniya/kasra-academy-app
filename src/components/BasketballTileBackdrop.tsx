@@ -16,7 +16,6 @@ export default function BasketballTileBackdrop({
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 overflow-hidden select-none"
     >
-      {/* سایه ملایم پایین کلید برای تضمین خوانایی متن */}
       <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-slate-950/60 via-slate-950/20 to-transparent" />
       <div className="absolute -bottom-12 -left-12 h-36 w-36 rounded-full bg-amber-300/10 blur-2xl" />
 
