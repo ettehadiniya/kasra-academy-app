@@ -1,8 +1,8 @@
 "use client";
 
-import MotionAngleCanvas from "@/components/MotionAngleCanvas";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import MotionAngleCanvas from "@/components/MotionAngleCanvas";
 import {
   Activity,
   SlidersHorizontal,
@@ -16,6 +16,7 @@ import {
   Sparkles,
   Loader2,
   Trash2,
+  Crosshair,
 } from "lucide-react";
 
 interface AthleteOption {
@@ -44,6 +45,7 @@ interface MotionAnalysisRow {
   analysis_type: string;
   title: string;
   video_url: string | null;
+  snapshot_url: string | null;
   metrics: Record<string, number>;
   overall_score: number | null;
   coach_report: string | null;
@@ -93,8 +95,13 @@ export default function MotionAnalysisManager({
   const [skillType, setSkillType] = useState("jump_shot");
   const [title, setTitle] = useState("ارزیابی بیومکانیک شوت");
   const [videoUrl, setVideoUrl] = useState("");
+  const [snapshotUrl, setSnapshotUrl] = useState<string | null>(null);
   const [metricValues, setMetricValues] = useState<Record<string, string>>({});
   const [extraCoachNote, setExtraCoachNote] = useState("");
+
+  // ابزار بوم Canvas
+  const [showCanvas, setShowCanvas] = useState(true);
+  const [targetMetricKey, setTargetMetricKey] = useState<string>("");
 
   // پیام وضعیت
   const [saving, setSaving] = useState(false);
@@ -135,6 +142,15 @@ export default function MotionAnalysisManager({
     () => standards.filter((s) => s.skill_type === skillType),
     [standards, skillType]
   );
+
+  useEffect(() => {
+    if (
+      activeStandards.length > 0 &&
+      !activeStandards.some((s) => s.metric_key === targetMetricKey)
+    ) {
+      setTargetMetricKey(activeStandards[0].metric_key);
+    }
+  }, [activeStandards, targetMetricKey]);
 
   // تولید خودکار تحلیل دوگانه (تخصصی مربی + ساده و انگیزشی والدین) بر اساس زوایای کالیبره‌شده
   const generatedAnalysis = useMemo(() => {
@@ -214,6 +230,7 @@ export default function MotionAnalysisManager({
       analysis_type: skillType,
       title: title.trim() || "گزارش آنالیز حرکتی",
       video_url: videoUrl.trim() || null,
+      snapshot_url: snapshotUrl || null,
       metrics: generatedAnalysis.numericMetrics,
       overall_score: generatedAnalysis.overallScore,
       coach_report: generatedAnalysis.coachReport,
@@ -235,6 +252,7 @@ export default function MotionAnalysisManager({
       });
       setMetricValues({});
       setVideoUrl("");
+      setSnapshotUrl(null);
       setExtraCoachNote("");
       await loadAll();
     }
@@ -314,8 +332,8 @@ export default function MotionAnalysisManager({
               تحلیلگر بیومکانیکی و آنالیز حرکتی آکادمی کسری
             </h3>
             <p className="text-[11px] text-slate-500">
-              سنجش زوایا بر اساس دامنه‌های مرجع قابل تنظیم توسط مربی با گزارش
-              دوگانه
+              سنجش زوایا روی فریم ویدیو/عکس بر اساس دامنه‌های مرجع قابل تنظیم
+              توسط مربی
             </p>
           </div>
         </div>
@@ -434,6 +452,65 @@ export default function MotionAnalysisManager({
             </label>
           </div>
 
+          {/* بخش بازشونده ابزار بوم رسم زاویه Canvas */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCanvas((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 px-3 py-1.5 font-black transition"
+              >
+                <Crosshair className="h-4 w-4" />
+                <span>
+                  {showCanvas
+                    ? "مخفی کردن ابزار زاویه‌سنج ویدیو/عکس"
+                    : "باز کردن ابزار زاویه‌سنج ویدیو/عکس (Canvas)"}
+                </span>
+              </button>
+
+              {showCanvas && activeStandards.length > 0 && (
+                <label className="inline-flex items-center gap-1.5 font-bold text-slate-700">
+                  <span>ثبت زاویه در:</span>
+                  <select
+                    value={targetMetricKey}
+                    onChange={(e) => setTargetMetricKey(e.target.value)}
+                    className="rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-xs font-black"
+                  >
+                    {activeStandards.map((st) => (
+                      <option key={st.metric_key} value={st.metric_key}>
+                        {st.label_fa}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+
+            {showCanvas && (
+              <MotionAngleCanvas
+                label={
+                  activeStandards.find((s) => s.metric_key === targetMetricKey)
+                    ?.label_fa || "اندازه‌گیری زاویه مفصل با ۳ نقطه"
+                }
+                onAngleCalculated={(angle, dataUrl) => {
+                  const keyToSet =
+                    targetMetricKey || activeStandards[0]?.metric_key;
+                  if (keyToSet) {
+                    setMetricValues((prev) => ({
+                      ...prev,
+                      [keyToSet]: String(angle),
+                    }));
+                    setSnapshotUrl(dataUrl);
+                    setMsg({
+                      text: `زاویه ${angle}° با موفقیت در معیار انتخاب‌شده ثبت شد.`,
+                      type: "ok",
+                    });
+                  }
+                }}
+              />
+            )}
+          </div>
+
           {/* ورودی زوایا با نمایش بازه مرجع فعلی */}
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
             <div className="font-black text-slate-800">
@@ -443,7 +520,11 @@ export default function MotionAnalysisManager({
               {activeStandards.map((st) => (
                 <label
                   key={st.id}
-                  className="rounded-xl bg-white border border-slate-200 p-2.5 space-y-1 block"
+                  className={`rounded-xl bg-white border p-2.5 space-y-1 block transition ${
+                    targetMetricKey === st.metric_key && showCanvas
+                      ? "border-amber-400 ring-1 ring-amber-200"
+                      : "border-slate-200"
+                  }`}
                 >
                   <span className="block font-bold text-slate-900">
                     {st.label_fa}
