@@ -201,6 +201,12 @@ export default function WeeklyHomeDrillsBox({
     logDate: string,
     completed: boolean
   ) {
+    // قفل سمت کلاینت: فقط تاریخ امروز به وقت تهران مجاز است
+    if (!todayInfo || logDate !== todayInfo.tehranDate) {
+      setErrorMsg("فقط تمرین امروز قابل ثبت است؛ سایر روزها قفل هستند.");
+      return;
+    }
+
     const key = `day-${drillId}-${logDate}`;
     setBusyKey(key);
     setErrorMsg(null);
@@ -335,11 +341,11 @@ export default function WeeklyHomeDrillsBox({
             </div>
             <div>
               <h3 className="text-xs sm:text-sm font-black">
-                تمرینات بدنسازی خانگی (بدون وزنه)
+                تمرینات بدنسازی خانگی (بدون وسیله)
               </h3>
               <p className="text-[11px] text-slate-300 mt-0.5">
                 {canSubmit
-                  ? "هر روز پس از انجام تمرین، تیک امروز را بزنید (روزهای آینده قفل هستند) و پس از تکمیل هفته برای مربی ارسال کنید."
+                  ? "فقط تمرین امروز قابل ثبت است؛ در صورت عدم اجرا، آن روز قفل می‌شود. پس از تکمیل هفته برای مربی ارسال کنید."
                   : "تیک روزانه تمرینات فرزندتان را ببینید و روی روزهای انجام‌شده دکمه تأیید والد را بزنید."}
               </p>
             </div>
@@ -473,7 +479,7 @@ export default function WeeklyHomeDrillsBox({
                           </p>
                         )}
 
-                        {/* نوار ۷ روزه ضدتقلب */}
+                        {/* نوار ۷ روزه — قفل سختگیرانه: فقط امروز */}
                         {weekStart && (
                           <div className="rounded-xl bg-white border border-slate-200 p-2.5 space-y-2">
                             <div className="flex items-center justify-between text-[10px] font-bold text-slate-600">
@@ -484,9 +490,9 @@ export default function WeeklyHomeDrillsBox({
                                   {targetDays.toLocaleString("fa-IR")} روز
                                 </strong>
                               </span>
-                              <span className="inline-flex items-center gap-1 text-slate-400">
+                              <span className="inline-flex items-center gap-1 text-rose-700">
                                 <Lock className="h-3 w-3" />
-                                <span>قابل تیک: امروز و دیروز</span>
+                                <span>قابل ثبت: فقط امروز</span>
                               </span>
                             </div>
 
@@ -499,12 +505,16 @@ export default function WeeklyHomeDrillsBox({
                                 const log = logByDate.get(dayDate);
                                 const isDone = Boolean(log);
                                 const isVerified = Boolean(log?.parent_verified);
-                                const isToday =
-                                  todayInfo?.tehranDate === dayDate;
-                                const isEditableDate =
-                                  dayDate === todayInfo?.tehranDate ||
-                                  dayDate === todayInfo?.yesterdayDate;
-                                const canToggle = canSubmit && isEditableDate;
+                                const tehranToday = todayInfo?.tehranDate ?? "";
+                                const isToday = tehranToday === dayDate;
+                                const isPast = Boolean(
+                                  tehranToday && dayDate < tehranToday
+                                );
+                                const isFuture = Boolean(
+                                  tehranToday && dayDate > tehranToday
+                                );
+                                const isPastMissed = isPast && !isDone;
+                                const canToggle = canSubmit && isToday;
                                 const canToggleVerify = canVerify && isDone;
                                 const isScheduledDay = scheduled.has(day.index);
                                 const isBusy =
@@ -539,7 +549,7 @@ export default function WeeklyHomeDrillsBox({
                                       }}
                                       title={
                                         canToggle
-                                          ? `${day.full} — ${
+                                          ? `${day.full} (امروز) — ${
                                               isDone
                                                 ? "برداشتن تیک"
                                                 : "ثبت انجام تمرین"
@@ -550,22 +560,28 @@ export default function WeeklyHomeDrillsBox({
                                                 ? "لغو تأیید والد"
                                                 : "تأیید انجام توسط والد"
                                             }`
+                                          : isPastMissed
+                                          ? `${day.full} — قفل‌شده (فرصت اجرا گذشته)`
+                                          : isFuture
+                                          ? `${day.full} — قفل‌شده (هنوز نرسیده)`
                                           : `${day.full} (قفل زمانی)`
                                       }
-                                      className={`relative h-9 w-full rounded-lg border text-[11px] font-black flex flex-col items-center justify-center transition ${
+                                      className={`relative h-10 w-full rounded-lg border text-[11px] font-black flex flex-col items-center justify-center transition ${
                                         isDone
                                           ? isVerified
                                             ? "bg-emerald-600 text-white border-emerald-700"
                                             : "bg-emerald-100 text-emerald-900 border-emerald-400"
                                           : isToday
                                           ? "bg-rose-50 text-rose-900 border-rose-400 ring-1 ring-rose-300"
+                                          : isPastMissed
+                                          ? "bg-slate-100 text-slate-400 border-slate-200"
                                           : isScheduledDay
-                                          ? "bg-amber-50/70 text-slate-700 border-amber-300 border-dashed"
+                                          ? "bg-amber-50/60 text-slate-500 border-amber-200 border-dashed"
                                           : "bg-slate-50 text-slate-400 border-slate-200"
                                       } ${
                                         canToggle || canToggleVerify
                                           ? "cursor-pointer hover:opacity-90"
-                                          : "opacity-80 cursor-not-allowed"
+                                          : "opacity-75 cursor-not-allowed"
                                       }`}
                                     >
                                       {isBusy ? (
@@ -573,11 +589,13 @@ export default function WeeklyHomeDrillsBox({
                                       ) : (
                                         <>
                                           <span>{day.short}</span>
-                                          {isDone && (
+                                          {isDone ? (
                                             <span className="text-[9px] leading-none">
                                               ✓
                                             </span>
-                                          )}
+                                          ) : isPastMissed || isFuture ? (
+                                            <Lock className="h-2.5 w-2.5 opacity-60 mt-0.5" />
+                                          ) : null}
                                         </>
                                       )}
                                     </button>
@@ -715,7 +733,7 @@ export default function WeeklyHomeDrillsBox({
           </div>
         )}
 
-        {/* آرشیو جمع‌شونده تمرینات تأییدشده (برای جلوگیری از شلوغی نمای اصلی) */}
+        {/* آرشیو جمع‌شونده تمرینات تأییدشده */}
         {archivedItems.length > 0 && (
           <div className="border-t border-slate-100 pt-3">
             <button
@@ -750,7 +768,8 @@ export default function WeeklyHomeDrillsBox({
                       </div>
                       {item.approved_at && (
                         <div className="text-[10px] text-slate-400">
-                          تأییدشده در {toJalaliLabel(item.approved_at.slice(0, 10))}
+                          تأییدشده در{" "}
+                          {toJalaliLabel(item.approved_at.slice(0, 10))}
                         </div>
                       )}
                     </div>
