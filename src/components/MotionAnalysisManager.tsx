@@ -88,7 +88,6 @@ export default function MotionAnalysisManager({
   const [analyses, setAnalyses] = useState<MotionAnalysisRow[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // فرم ثبت آنالیز
   const [selectedAthleteId, setSelectedAthleteId] = useState(
     athletes[0]?.id || ""
   );
@@ -99,11 +98,9 @@ export default function MotionAnalysisManager({
   const [metricValues, setMetricValues] = useState<Record<string, string>>({});
   const [extraCoachNote, setExtraCoachNote] = useState("");
 
-  // ابزار بوم Canvas
   const [showCanvas, setShowCanvas] = useState(true);
   const [targetMetricKey, setTargetMetricKey] = useState<string>("");
 
-  // پیام وضعیت
   const [saving, setSaving] = useState(false);
   const [savingStdId, setSavingStdId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ text: string; type: "ok" | "err" } | null>(
@@ -152,7 +149,6 @@ export default function MotionAnalysisManager({
     }
   }, [activeStandards, targetMetricKey]);
 
-  // تولید خودکار تحلیل دوگانه (تخصصی مربی + ساده و انگیزشی والدین) بر اساس زوایای کالیبره‌شده
   const generatedAnalysis = useMemo(() => {
     const coachLines: string[] = [];
     const parentLines: string[] = [];
@@ -321,7 +317,6 @@ export default function MotionAnalysisManager({
       dir="rtl"
       className="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm space-y-4 text-xs"
     >
-      {/* هدر */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
         <div className="flex items-center gap-2">
           <div className="h-9 w-9 rounded-xl bg-rose-950/10 text-rose-900 flex items-center justify-center shrink-0">
@@ -452,7 +447,6 @@ export default function MotionAnalysisManager({
             </label>
           </div>
 
-          {/* بخش بازشونده ابزار بوم رسم زاویه Canvas */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
@@ -511,7 +505,6 @@ export default function MotionAnalysisManager({
             )}
           </div>
 
-          {/* ورودی زوایا با نمایش بازه مرجع فعلی */}
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
             <div className="font-black text-slate-800">
               مقادیر زوایای اندازه‌گیری‌شده (درجه):
@@ -559,7 +552,6 @@ export default function MotionAnalysisManager({
             />
           </div>
 
-          {/* پیش‌نمایش زنده تحلیل دوگانه */}
           {generatedAnalysis.hasData && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="rounded-xl bg-slate-900 text-slate-100 p-3 space-y-1.5">
