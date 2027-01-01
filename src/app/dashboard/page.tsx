@@ -27,6 +27,7 @@ import AthleteReport360 from "@/components/AthleteReport360";
 import ParentTuitionPaymentBox from "@/components/ParentTuitionPaymentBox";
 import ParentChildVisualDashboard from "@/components/ParentChildVisualDashboard";
 import HeaderNotificationCenter from "@/components/HeaderNotificationCenter";
+import SupportChatWidget from "@/components/SupportChatWidget";
 import UserSurveyBox from "@/components/UserSurveyBox";
 import ReferralWalletCard from "@/components/ReferralWalletCard";
 import {
@@ -186,7 +187,7 @@ export default function DashboardPage() {
       setDarkMode(isDark);
       document.documentElement.classList.toggle("dark", isDark);
     } catch {
-      // نادیده گرفتن خطای حافظه مرورگر
+      // نادیده گرفتن خطای حافظه
     }
   }, []);
 
@@ -197,7 +198,7 @@ export default function DashboardPage() {
         localStorage.setItem(THEME_STORAGE_KEY, next ? "dark" : "light");
         document.documentElement.classList.toggle("dark", next);
       } catch {
-        // نادیده گرفتن خطای حافظه مرورگر
+        // نادیده گرفتن خطای حافظه
       }
       return next;
     });
@@ -467,10 +468,7 @@ export default function DashboardPage() {
           );
         }
       } else if (activeSession.role === "athlete") {
-        if (activeSession.panel_access_restricted) {
-          return;
-        }
-
+        if (activeSession.panel_access_restricted) return;
         const { data: enr } = await supabase
           .from("enrollments")
           .select("classes(class_code, level_id)")
@@ -692,6 +690,17 @@ export default function DashboardPage() {
                 />
               )}
             </section>
+
+            <section className="space-y-2">
+              <h2 className="text-sm font-black px-1">
+                صندوق پیام‌های آنلاین و چت‌بات
+              </h2>
+              <SupportChatWidget
+                defaultTab="live"
+                defaultChannel="admin"
+                darkMode={darkMode}
+              />
+            </section>
           </div>
         )}
 
@@ -726,6 +735,13 @@ export default function DashboardPage() {
                       actorProfileId={user.id}
                     />
                   </div>
+                ) : undefined,
+                chat: !user.is_demo ? (
+                  <SupportChatWidget
+                    defaultTab="live"
+                    defaultChannel="coach"
+                    darkMode={darkMode}
+                  />
                 ) : undefined,
                 motion_analysis: !user.is_demo ? (
                   <MotionAnalysisManager
@@ -763,13 +779,11 @@ export default function DashboardPage() {
                       بستن ✕
                     </button>
                   </div>
-
                   <AthleteAdvancedProfile
                     athleteId={selectedAthlete.id}
                     viewerRole="coach"
                     actorProfileId={user.id}
                   />
-
                   <div className="border-t border-slate-200 pt-4">
                     <AthleteReport360
                       athleteId={selectedAthlete.id}
@@ -884,6 +898,14 @@ export default function DashboardPage() {
                           }}
                         />
                       ),
+                      chat: !user.is_demo ? (
+                        <SupportChatWidget
+                          defaultTab="live"
+                          defaultChannel="coach"
+                          athleteContextId={child.athlete_id}
+                          darkMode={darkMode}
+                        />
+                      ) : undefined,
                       home_drills: !isChildRestricted ? (
                         <WeeklyHomeDrillsBox
                           athleteId={child.athlete_id}
@@ -1002,6 +1024,14 @@ export default function DashboardPage() {
                       viewerRole="athlete"
                       title="گزارش‌های آنالیز حرکتی من"
                       defaultCollapsed={false}
+                    />
+                  ) : undefined,
+                  chat: !user.is_demo ? (
+                    <SupportChatWidget
+                      defaultTab="live"
+                      defaultChannel="coach"
+                      athleteContextId={user.id}
+                      darkMode={darkMode}
                     />
                   ) : undefined,
                   engagement: !user.is_demo ? (
