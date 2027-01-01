@@ -1,14 +1,27 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
 
-html,
-body {
-  background-color: #f1f5f9;
-  color: #0f172a;
-  direction: rtl;
+@custom-variant dark (&:where(.dark, .dark *, .dark-scope, .dark-scope *));
+
+html.dark .dashboard-scope section.bg-white,
+html.dark .dashboard-scope div.bg-white {
+  background-color: #0f172a;
+  color: #f1f5f9;
+  border-color: #334155;
 }
 
-.kasra-gradient {
-  background: linear-gradient(135deg, #0a1628 0%, #152b4d 60%, #a8102b 100%);
+html.dark .dashboard-scope input,
+html.dark .dashboard-scope select,
+html.dark .dashboard-scope textarea {
+  background-color: #1e293b;
+  color: #f8fafc;
+  border-color: #475569;
+}
+
+html.dark .dashboard-scope table th {
+  background-color: #1e293b;
+  color: #e2e8f0;
+}
+
+html.dark .dashboard-scope table td {
+  border-color: #334155;
 }
