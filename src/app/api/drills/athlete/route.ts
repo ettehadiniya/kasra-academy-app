@@ -638,10 +638,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // ۱. ثبت یا برداشتن تیک روزانه (ضدتقلب: فقط امروز و دیروز به وقت تهران)
+    // ۱. ثبت یا برداشتن تیک روزانه (قفل سخت‌گیرانه: فقط امروز به وقت تهران)
     if (action === "toggle_day") {
       const todayDate = getTehranDateString();
-      const yesterdayDate = shiftDateString(todayDate, -1);
       const logDate = String(body.logDate ?? todayDate).trim();
       const completed = Boolean(body.completed);
 
@@ -652,11 +651,11 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (logDate !== todayDate && logDate !== yesterdayDate) {
+      if (logDate !== todayDate) {
         return NextResponse.json(
           {
             error:
-              "برای حفظ نظم واقعی تمرین، فقط امکان ثبت یا تغییر تیک امروز و دیروز وجود دارد.",
+              "فقط امکان ثبت یا تغییر تیک تمرین امروز (به وقت تهران) وجود دارد؛ روزهای گذشته و آینده قفل هستند.",
           },
           { status: 403 }
         );
