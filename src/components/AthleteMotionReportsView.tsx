@@ -135,7 +135,6 @@ export default function AthleteMotionReportsView({
             </div>
           ) : (
             <>
-              {/* گزارش‌های ارسال‌شده فعال */}
               {activeReports.length > 0 && (
                 <div className="space-y-3">
                   {activeReports.map((r) => (
@@ -148,7 +147,6 @@ export default function AthleteMotionReportsView({
                 </div>
               )}
 
-              {/* آرشیو جمع‌شونده */}
               {archivedReports.length > 0 && (
                 <div className="pt-2 border-t border-slate-200/80">
                   <button
@@ -244,7 +242,6 @@ function ReportCard({
         )}
       </div>
 
-      {/* تصویر فریم علامت‌گذاری‌شده (Canvas Snapshot) */}
       {report.snapshot_url && (
         <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-950">
           <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-900 text-[10px] font-bold text-amber-300">
@@ -259,7 +256,6 @@ function ReportCard({
         </div>
       )}
 
-      {/* متن گزارش ساده و انگیزشی */}
       <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 p-3 space-y-1">
         <div className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-900">
           <UserCheck className="h-3.5 w-3.5" />
@@ -274,7 +270,6 @@ function ReportCard({
         </pre>
       </div>
 
-      {/* لینک ویدیو در صورت ثبت */}
       {report.video_url && (
         <a
           href={report.video_url}
