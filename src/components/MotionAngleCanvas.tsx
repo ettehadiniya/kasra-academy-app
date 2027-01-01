@@ -54,7 +54,6 @@ export default function MotionAngleCanvas({
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
   const [angleDeg, setAngleDeg] = useState<number | null>(null);
 
-  // ابعاد منطقی بوم
   const [canvasSize, setCanvasSize] = useState({ width: 640, height: 360 });
 
   const redraw = useCallback(() => {
@@ -65,7 +64,6 @@ export default function MotionAngleCanvas({
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // رسم تصویر پس‌زمینه (عکس یا فریم فریز‌شده ویدیو)
     if (imageObj) {
       ctx.drawImage(imageObj, 0, 0, canvas.width, canvas.height);
     } else {
@@ -81,7 +79,6 @@ export default function MotionAngleCanvas({
       );
     }
 
-    // رسم خطوط بین نقاط
     if (points.length >= 2) {
       ctx.beginPath();
       ctx.moveTo(points[0].x, points[0].y);
@@ -96,7 +93,6 @@ export default function MotionAngleCanvas({
       ctx.stroke();
     }
 
-    // رسم کمان زاویه و عدد درجه
     if (points.length === 3) {
       const [a, b, c] = points;
       const deg = calculateAngleDegrees(a, b, c);
@@ -115,7 +111,6 @@ export default function MotionAngleCanvas({
       ctx.lineWidth = 3;
       ctx.stroke();
 
-      // پس‌زمینه عدد زاویه
       const badgeText = `${deg}°`;
       ctx.font = "bold 15px sans-serif";
       const textWidth = ctx.measureText(badgeText).width;
@@ -134,7 +129,6 @@ export default function MotionAngleCanvas({
       setAngleDeg(null);
     }
 
-    // رسم دایره‌های نقاط مفصلی A, B, C
     const labels = ["A", "B (مفصل)", "C"];
     points.forEach((p, idx) => {
       ctx.beginPath();
@@ -244,14 +238,12 @@ export default function MotionAngleCanvas({
     const pos = getCanvasCoords(e);
     if (!pos) return;
 
-    // بررسی کلیک روی نقطه موجود برای جابه‌جایی (Drag)
     const hitIdx = points.findIndex((p) => Math.hypot(p.x - pos.x, p.y - pos.y) <= 18);
     if (hitIdx !== -1) {
       setDraggingIdx(hitIdx);
       return;
     }
 
-    // اضافه کردن نقطه جدید (تا ۳ نقطه)
     if (points.length < 3) {
       setPoints((prev) => [...prev, pos]);
     }
@@ -332,7 +324,6 @@ export default function MotionAngleCanvas({
         </div>
       </div>
 
-      {/* پخش‌کننده ویدیو برای فریز کردن فریم دقیق */}
       {mediaType === "video" && videoUrl && (
         <div className="rounded-xl bg-slate-950 p-2.5 space-y-2 border border-slate-800">
           <video
@@ -353,7 +344,6 @@ export default function MotionAngleCanvas({
         </div>
       )}
 
-      {/* بوم اصلی رسم ۳ نقطه و محاسبه زاویه */}
       <div className="overflow-hidden rounded-xl border border-slate-700 bg-slate-950 flex justify-center">
         <canvas
           ref={canvasRef}
@@ -370,7 +360,6 @@ export default function MotionAngleCanvas({
         />
       </div>
 
-      {/* راهنمای گام‌ها و دکمه‌های خروجی */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <div className="text-[11px] text-slate-300 inline-flex items-center gap-1.5">
           <ImageIcon className="h-3.5 w-3.5 text-slate-400" />
