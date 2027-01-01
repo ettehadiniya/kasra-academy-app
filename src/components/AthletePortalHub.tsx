@@ -256,13 +256,7 @@ export default function AthletePortalHub({
 
   return (
     <div dir="rtl" className="space-y-4">
-      <div
-        className={`rounded-2xl border p-4 text-white shadow-md ${
-          darkMode
-            ? "bg-gradient-to-l from-slate-950 via-rose-950/90 to-slate-900 border-amber-400/35"
-            : "bg-gradient-to-l from-slate-950 via-rose-950 to-slate-900 border-amber-400/40"
-        }`}
-      >
+      <div className="rounded-2xl bg-gradient-to-l from-slate-950 via-rose-950 to-slate-900 border border-amber-400/40 p-4 text-white shadow-md">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-amber-300">
