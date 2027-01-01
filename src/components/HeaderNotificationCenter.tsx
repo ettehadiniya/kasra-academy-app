@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { Bell, BellRing, X } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Bell, BellRing, Volume2, VolumeX, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import PushNotificationToggle from "@/components/PushNotificationToggle";
 import UserNotificationsBox from "@/components/UserNotificationsBox";
@@ -14,6 +14,46 @@ interface HeaderNotificationCenterProps {
   onPushStatusChange?: (needsPushAlert: boolean) => void;
 }
 
+const SOUND_STORAGE_KEY = "kasra_notif_sound_enabled";
+
+function playAlertChime() {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const notes = [784, 1046.5]; // G5 -> C6 (زنگ کوتاه و واضح)
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.14 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.24);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(now + idx * 0.14);
+      osc.stop(now + idx * 0.14 + 0.26);
+    });
+
+    setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 900);
+  } catch {
+    // اگر مرورگر پخش خودکار را مسدود کرده باشد خطا ندهد
+  }
+}
+
 export default function HeaderNotificationCenter({
   userId,
   role,
@@ -24,6 +64,37 @@ export default function HeaderNotificationCenter({
   const [open, setOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [needsPushAlert, setNeedsPushAlert] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [freshPulse, setFreshPulse] = useState(false);
+
+  const prevUnreadRef = useRef<number | null>(null);
+  const soundEnabledRef = useRef(true);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(SOUND_STORAGE_KEY);
+      if (saved === "off") {
+        setSoundEnabled(false);
+        soundEnabledRef.current = false;
+      }
+    } catch {
+      // نادیده گرفتن خطای حافظه
+    }
+  }, []);
+
+  function toggleSound() {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      soundEnabledRef.current = next;
+      try {
+        localStorage.setItem(SOUND_STORAGE_KEY, next ? "on" : "off");
+      } catch {
+        // نادیده گرفتن خطای حافظه
+      }
+      if (next) playAlertChime();
+      return next;
+    });
+  }
 
   const checkPushPermission = useCallback(() => {
     if (typeof window === "undefined" || !("Notification" in window)) {
@@ -31,8 +102,7 @@ export default function HeaderNotificationCenter({
       onPushStatusChange?.(false);
       return;
     }
-    const perm = Notification.permission;
-    const shouldAlert = perm !== "granted";
+    const shouldAlert = Notification.permission !== "granted";
     setNeedsPushAlert(shouldAlert);
     onPushStatusChange?.(shouldAlert);
   }, [onPushStatusChange]);
@@ -46,29 +116,64 @@ export default function HeaderNotificationCenter({
         .eq("user_id", userId)
         .eq("is_read", false);
 
-      if (!error && typeof count === "number") {
-        setUnreadCount(count);
+      if (error || typeof count !== "number") return;
+
+      if (prevUnreadRef.current !== null && count > prevUnreadRef.current) {
+        setFreshPulse(true);
+        if (soundEnabledRef.current) {
+          playAlertChime();
+        }
+        setTimeout(() => setFreshPulse(false), 4500);
       }
+      prevUnreadRef.current = count;
+      setUnreadCount(count);
     } catch {
       // خطای شبکه باعث از کار افتادن هدر نشود
     }
   }, [userId, isDemo]);
 
   useEffect(() => {
+    if (!userId || isDemo) return;
+
     checkPushPermission();
     void loadUnreadCount();
+
+    const channel = supabase
+      .channel(`kasra-header-notif-${userId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${userId}`,
+        },
+        () => {
+          void loadUnreadCount();
+        }
+      )
+      .subscribe();
+
+    const intervalId = window.setInterval(() => {
+      void loadUnreadCount();
+    }, 20000);
 
     const onFocus = () => {
       checkPushPermission();
       void loadUnreadCount();
     };
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [checkPushPermission, loadUnreadCount]);
+
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.clearInterval(intervalId);
+      void supabase.removeChannel(channel);
+    };
+  }, [userId, isDemo, checkPushPermission, loadUnreadCount]);
 
   if (isDemo) return null;
 
-  const hasBlinkAlert = unreadCount > 0 || needsPushAlert;
+  const hasBlinkAlert = unreadCount > 0 || needsPushAlert || freshPulse;
 
   return (
     <div className="relative" dir="rtl">
@@ -81,7 +186,9 @@ export default function HeaderNotificationCenter({
         }}
         aria-label="اعلان‌ها"
         className={`relative flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black border transition ${
-          hasBlinkAlert
+          freshPulse
+            ? "bg-rose-600/30 text-amber-200 border-amber-300 ring-4 ring-amber-400/50"
+            : hasBlinkAlert
             ? "bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 border-amber-300/70 ring-2 ring-amber-400/30"
             : "bg-white/15 hover:bg-white/25 text-white border-white/15"
         }`}
@@ -120,13 +227,27 @@ export default function HeaderNotificationCenter({
               <BellRing className="h-4 w-4 text-amber-400" />
               <span>مرکز اعلان‌ها و تنظیمات گوشی</span>
             </div>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="rounded-xl bg-slate-500/15 hover:bg-slate-500/25 p-1.5 transition"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={toggleSound}
+                title={soundEnabled ? "قطع صدای اعلان" : "فعال کردن صدای اعلان"}
+                className="rounded-xl bg-slate-500/15 hover:bg-slate-500/25 p-1.5 transition"
+              >
+                {soundEnabled ? (
+                  <Volume2 className="h-4 w-4 text-emerald-500" />
+                ) : (
+                  <VolumeX className="h-4 w-4 text-slate-400" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="rounded-xl bg-slate-500/15 hover:bg-slate-500/25 p-1.5 transition"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
           {needsPushAlert && (
