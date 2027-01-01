@@ -1,6 +1,5 @@
 "use client";
 
-import WeeklyHomeDrillsBox from "@/components/WeeklyHomeDrillsBox";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -13,6 +12,7 @@ import CoachHomeDrillQuickBar from "@/components/CoachHomeDrillQuickBar";
 import TargetedDrillAssigner from "@/components/TargetedDrillAssigner";
 import CoachPayrollPanel from "@/components/CoachPayrollPanel";
 import AthleteEngagementHub from "@/components/AthleteEngagementHub";
+import WeeklyHomeDrillsBox from "@/components/WeeklyHomeDrillsBox";
 import AthleteInsuranceCard from "@/components/AthleteInsuranceCard";
 import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
 import AthleteCurriculumView from "@/components/AthleteCurriculumView";
@@ -885,10 +885,10 @@ export default function DashboardPage() {
                               </div>
                               <div className="min-w-0">
                                 <h3 className="text-sm font-extrabold text-slate-900 truncate">
-                                  تمرینات خانگی — {child.athlete_name}
+                                  تمرینات بدنسازی خانگی — {child.athlete_name}
                                 </h3>
                                 <p className="text-[11px] text-slate-500 truncate">
-                                  مشاهده تمرین‌های اختصاص‌داده‌شده توسط مربی و وضعیت تیک هفته
+                                  جدول ۷ روزه، تأیید والد و نمودار پایبندی ۴ هفته اخیر
                                 </p>
                               </div>
                             </div>
@@ -900,8 +900,12 @@ export default function DashboardPage() {
                           </button>
 
                           {homeDrillsOpen && (
-                            <div className="border-t border-slate-100 p-3 sm:p-4 bg-amber-50/30">
-                              <AthleteEngagementHub athleteId={child.athlete_id} />
+                            <div className="border-t border-slate-100 p-3 sm:p-4 bg-slate-50/50">
+                              <WeeklyHomeDrillsBox
+                                athleteId={child.athlete_id}
+                                actorProfileId={user.id}
+                                canSubmit={false}
+                              />
                             </div>
                           )}
                         </section>
@@ -1041,6 +1045,11 @@ export default function DashboardPage() {
                       {!user.is_demo && (
                         <>
                           <AthleteEngagementHub athleteId={user.id} />
+                          <WeeklyHomeDrillsBox
+                            athleteId={user.id}
+                            actorProfileId={user.id}
+                            canSubmit={true}
+                          />
                           <UserSurveyBox actorProfileId={user.id} />
                         </>
                       )}
