@@ -13,6 +13,8 @@ import TargetedDrillAssigner from "@/components/TargetedDrillAssigner";
 import CoachPayrollPanel from "@/components/CoachPayrollPanel";
 import AthleteEngagementHub from "@/components/AthleteEngagementHub";
 import WeeklyHomeDrillsBox from "@/components/WeeklyHomeDrillsBox";
+import MotionAnalysisManager from "@/components/MotionAnalysisManager";
+import AthleteMotionReportsView from "@/components/AthleteMotionReportsView";
 import AthleteInsuranceCard from "@/components/AthleteInsuranceCard";
 import AthleteAdvancedProfile from "@/components/AthleteAdvancedProfile";
 import AthleteCurriculumView from "@/components/AthleteCurriculumView";
@@ -39,6 +41,7 @@ import {
   IdCard,
   FileText,
   ShoppingBag,
+  Activity,
 } from "lucide-react";
 
 type UserSession = {
@@ -154,6 +157,9 @@ export default function DashboardPage() {
   const [user, setUser] = useState<UserSession | null>(null);
   const [briefing, setBriefing] = useState<BriefingRow[]>([]);
   const [coachClasses, setCoachClasses] = useState<CoachClassItem[]>([]);
+  const [allAthletes, setAllAthletes] = useState<
+    Array<{ id: string; full_name: string }>
+  >([]);
   const [parentChildren, setParentChildren] = useState<ParentChildRow[]>([]);
   const [selectedChildId, setSelectedChildId] = useState<string>("");
   const [parentOpenSections, setParentOpenSections] = useState<
@@ -172,6 +178,7 @@ export default function DashboardPage() {
   const [uploadingSelfAvatar, setUploadingSelfAvatar] = useState(false);
 
   const [showHomeDrills, setShowHomeDrills] = useState(false);
+  const [showMotionAnalysis, setShowMotionAnalysis] = useState(false);
   const [showPayroll, setShowPayroll] = useState(false);
   const [showCurriculum, setShowCurriculum] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
@@ -232,7 +239,17 @@ export default function DashboardPage() {
         }
       }
 
-      if (
+      if (activeSession.role === "admin" || activeSession.role === "manager") {
+        const { data: athData } = await supabase
+          .from("profiles")
+          .select("id, full_name")
+          .eq("role", "athlete")
+          .eq("is_active", true)
+          .order("full_name", { ascending: true });
+        if (athData) {
+          setAllAthletes(athData as Array<{ id: string; full_name: string }>);
+        }
+      } else if (
         activeSession.role === "coach" ||
         activeSession.role === "instructor"
       ) {
@@ -501,6 +518,15 @@ export default function DashboardPage() {
     return map;
   }, [coachClasses]);
 
+  const coachAthletes = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const b of briefing) map.set(b.athlete_id, b.full_name);
+    return Array.from(map.entries()).map(([id, full_name]) => ({
+      id,
+      full_name,
+    }));
+  }, [briefing]);
+
   const activeParentChild = useMemo(() => {
     if (parentChildren.length === 0) return null;
     return (
@@ -579,10 +605,34 @@ export default function DashboardPage() {
         )}
 
         {isAdmin && (
-          <AdminCommandCenter
-            actorProfileId={user.id}
-            actorRole={user.role as "admin" | "manager"}
-          />
+          <div className="space-y-4">
+            <AdminCommandCenter
+              actorProfileId={user.id}
+              actorRole={user.role as "admin" | "manager"}
+            />
+
+            <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                  <Activity className="h-4 w-4 text-rose-800" />
+                  <span>آنالیز حرکتی و بیومکانیک (تنظیم زوایا و ارسال گزارش)</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMotionAnalysis((prev) => !prev)}
+                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 text-xs font-bold transition"
+                >
+                  {showMotionAnalysis ? "بستن" : "باز کردن آنالیز حرکتی"}
+                </button>
+              </div>
+              {showMotionAnalysis && (
+                <MotionAnalysisManager
+                  actorProfileId={user.id}
+                  athletes={allAthletes}
+                />
+              )}
+            </section>
+          </div>
         )}
 
         {isCoach && (
@@ -603,6 +653,28 @@ export default function DashboardPage() {
                     profileId={user.id}
                   />
                 </div>
+
+                <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                      <Activity className="h-4 w-4 text-rose-800" />
+                      <span>آنالیز حرکتی و بیومکانیک (Canvas و گزارش دوگانه)</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowMotionAnalysis((prev) => !prev)}
+                      className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 text-xs font-bold transition"
+                    >
+                      {showMotionAnalysis ? "بستن" : "باز کردن آنالیز حرکتی"}
+                    </button>
+                  </div>
+                  {showMotionAnalysis && (
+                    <MotionAnalysisManager
+                      actorProfileId={user.id}
+                      athletes={coachAthletes}
+                    />
+                  )}
+                </section>
 
                 <section className="rounded-2xl bg-white p-4 shadow-sm border border-slate-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -910,6 +982,13 @@ export default function DashboardPage() {
                           )}
                         </section>
 
+                        <AthleteMotionReportsView
+                          athleteId={child.athlete_id}
+                          viewerRole="parent"
+                          title={`گزارش‌های آنالیز حرکتی — ${child.athlete_name}`}
+                          defaultCollapsed={true}
+                        />
+
                         <div className="print:hidden">
                           <AthleteInsuranceCard
                             athleteId={child.athlete_id}
@@ -1049,6 +1128,12 @@ export default function DashboardPage() {
                             athleteId={user.id}
                             actorProfileId={user.id}
                             canSubmit={true}
+                          />
+                          <AthleteMotionReportsView
+                            athleteId={user.id}
+                            viewerRole="athlete"
+                            title="گزارش‌های آنالیز حرکتی من"
+                            defaultCollapsed={true}
                           />
                           <UserSurveyBox actorProfileId={user.id} />
                         </>
