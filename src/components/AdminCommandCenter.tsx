@@ -41,6 +41,7 @@ import {
   X,
   ArrowUpLeft,
   Headphones,
+  MessageSquare,
 } from "lucide-react";
 
 type ActiveModuleKey =
@@ -68,6 +69,7 @@ interface CommandStats {
   activeTerms: number;
   activeSurveys: number;
   engagementItems: number;
+  unreadSupportMessages: number;
 }
 
 const INITIAL_STATS: CommandStats = {
@@ -82,7 +84,94 @@ const INITIAL_STATS: CommandStats = {
   activeTerms: 0,
   activeSurveys: 0,
   engagementItems: 0,
+  unreadSupportMessages: 0,
 };
+
+function AdminChatControlBox({ actorProfileId }: { actorProfileId: string }) {
+  const [botEnabled, setBotEnabled] = useState(true);
+  const [liveEnabled, setLiveEnabled] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    void (async () => {
+      const { data } = await supabase
+        .from("site_settings")
+        .select("chat_bot_enabled, live_chat_enabled")
+        .eq("id", 1)
+        .maybeSingle();
+      if (data) {
+        const row = data as {
+          chat_bot_enabled?: boolean | null;
+          live_chat_enabled?: boolean | null;
+        };
+        setBotEnabled(row.chat_bot_enabled ?? true);
+        setLiveEnabled(row.live_chat_enabled ?? true);
+      }
+    })();
+  }, []);
+
+  async function saveFlags(nextBot: boolean, nextLive: boolean) {
+    setSaving(true);
+    setMsg(null);
+    const { error } = await supabase
+      .from("site_settings")
+      .update({
+        chat_bot_enabled: nextBot,
+        live_chat_enabled: nextLive,
+        updated_by: actorProfileId,
+      })
+      .eq("id", 1);
+
+    if (error) {
+      setMsg("خطا در ذخیره تنظیمات چت (ستون‌های site_settings را بررسی کنید).");
+    } else {
+      setBotEnabled(nextBot);
+      setLiveEnabled(nextLive);
+      setMsg("تنظیمات چت‌بات و ارتباط آنلاین ذخیره شد.");
+    }
+    setSaving(false);
+  }
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3 text-xs">
+      <div className="flex items-center gap-2 font-black text-slate-900">
+        <MessageSquare className="h-4 w-4 text-rose-800" />
+        <span>کنترل فعال یا غیرفعال بودن چت‌بات و ارتباط آنلاین در پنل‌ها</span>
+      </div>
+      <p className="text-[11px] text-slate-600 leading-5">
+        تغییرات بلافاصله روی پنل ورزشکاران، والدین و مربیان اعمال می‌شود.
+      </p>
+      <div className="flex flex-wrap gap-2.5">
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void saveFlags(!botEnabled, liveEnabled)}
+          className={`rounded-xl px-4 py-2.5 font-black transition ${
+            botEnabled
+              ? "bg-emerald-700 hover:bg-emerald-800 text-white"
+              : "bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-300"
+          }`}
+        >
+          چت‌بات هوشمند: {botEnabled ? "فعال" : "غیرفعال"}
+        </button>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void saveFlags(botEnabled, !liveEnabled)}
+          className={`rounded-xl px-4 py-2.5 font-black transition ${
+            liveEnabled
+              ? "bg-emerald-700 hover:bg-emerald-800 text-white"
+              : "bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-300"
+          }`}
+        >
+          ارتباط آنلاین با مربی و مدیر: {liveEnabled ? "فعال" : "غیرفعال"}
+        </button>
+      </div>
+      {msg && <div className="font-bold text-slate-700">{msg}</div>}
+    </div>
+  );
+}
 
 export default function AdminCommandCenter({
   actorProfileId,
@@ -120,6 +209,7 @@ export default function AdminCommandCenter({
           coachRes,
           termRes,
           athListRes,
+          chatRes,
         ] = await Promise.all([
           supabase
             .from("profiles")
@@ -130,9 +220,7 @@ export default function AdminCommandCenter({
             .from("profiles")
             .select("id", { count: "exact", head: true })
             .eq("panel_access_restricted", true),
-          supabase
-            .from("classes")
-            .select("id", { count: "exact", head: true }),
+          supabase.from("classes").select("id", { count: "exact", head: true }),
           supabase
             .from("tuition_payments")
             .select("id", { count: "exact", head: true })
@@ -163,6 +251,11 @@ export default function AdminCommandCenter({
             .select("id, full_name")
             .eq("role", "athlete")
             .order("full_name", { ascending: true }),
+          supabase
+            .from("support_messages")
+            .select("id", { count: "exact", head: true })
+            .eq("recipient_role", "admin")
+            .eq("is_read", false),
         ]);
 
         if (!mounted) return;
@@ -179,6 +272,7 @@ export default function AdminCommandCenter({
           activeTerms: termRes.count ?? 0,
           activeSurveys: 0,
           engagementItems: 0,
+          unreadSupportMessages: chatRes.count ?? 0,
         });
 
         if (!athListRes.error && athListRes.data) {
@@ -216,7 +310,7 @@ export default function AdminCommandCenter({
   const fmt = (n: number) => (loadingStats ? "..." : n.toLocaleString("fa-IR"));
 
   function openHub(key: ActiveModuleKey, defaultSubTab: string) {
-    if (activeModule === key) {
+    if (activeModule === key && subTab === defaultSubTab) {
       setActiveModule(null);
       return;
     }
@@ -355,14 +449,15 @@ export default function AdminCommandCenter({
     },
     {
       id: "system_hub",
-      title: "تنظیمات، ترم‌ها و اعلان گوشی",
-      subtitle: "ترم‌ها، نوتیفیکیشن وب، لوگو و ماژول‌ها",
-      kpiLabel: "ترم فعال",
-      kpiValue: fmt(stats.activeTerms),
+      title: "تنظیمات، ترم‌ها و چت‌باکس‌ها",
+      subtitle: "ترم‌ها، نوتیفیکیشن، کنترل چت و ماژول‌ها",
+      kpiLabel: "پیام جدید",
+      kpiValue: fmt(stats.unreadSupportMessages),
+      badgeAlert: stats.unreadSupportMessages > 0,
       icon: <Sliders className="h-5 w-5" />,
       accent: "from-slate-900 to-indigo-950 text-white",
       moduleKey: "system_hub",
-      defaultSubTab: "terms",
+      defaultSubTab: "chat_control",
     },
   ];
 
@@ -377,18 +472,34 @@ export default function AdminCommandCenter({
             تمام ابزارهای مدیریتی در ۱۲ کاشی یکپارچه سازماندهی شده‌اند
           </p>
         </div>
-        {stats.pendingReceipts > 0 && (
-          <button
-            type="button"
-            onClick={() => openHub("finance_hub", "receipts")}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-300 px-3 py-1.5 text-xs font-black transition"
-          >
-            <Receipt className="h-3.5 w-3.5" />
-            <span>
-              {stats.pendingReceipts.toLocaleString("fa-IR")} رسید در انتظار بررسی
-            </span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {stats.unreadSupportMessages > 0 && (
+            <button
+              type="button"
+              onClick={() => openHub("system_hub", "chat_control")}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 px-3 py-1.5 text-xs font-black transition"
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              <span>
+                {stats.unreadSupportMessages.toLocaleString("fa-IR")} پیام
+                پشتیبانی جدید
+              </span>
+            </button>
+          )}
+          {stats.pendingReceipts > 0 && (
+            <button
+              type="button"
+              onClick={() => openHub("finance_hub", "receipts")}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-300 px-3 py-1.5 text-xs font-black transition"
+            >
+              <Receipt className="h-3.5 w-3.5" />
+              <span>
+                {stats.pendingReceipts.toLocaleString("fa-IR")} رسید در انتظار
+                بررسی
+              </span>
+            </button>
+          )}
+        </div>
       </div>
 
       <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
@@ -719,6 +830,7 @@ export default function AdminCommandCenter({
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
                 {[
+                  { id: "chat_control", label: "کنترل چت‌باکس‌ها" },
                   { id: "terms", label: "مدیریت ترم‌ها" },
                   { id: "push", label: "نوتیفیکیشن گوشی" },
                   { id: "assets", label: "تصاویر و تنظیمات سایت" },
@@ -738,6 +850,9 @@ export default function AdminCommandCenter({
                   </button>
                 ))}
               </div>
+              {subTab === "chat_control" && (
+                <AdminChatControlBox actorProfileId={actorProfileId} />
+              )}
               {subTab === "terms" && <AdminTermsManager />}
               {subTab === "push" && (
                 <div className="space-y-4">
