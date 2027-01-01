@@ -122,9 +122,18 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="fa" dir="rtl">
+    <html lang="fa" dir="rtl" suppressHydrationWarning>
       <head>
-        <link rel="preconnect" href="https://cdn.jsdelivr.net" crossOrigin="anonymous" />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{if(localStorage.getItem("kasra_dashboard_theme")==="dark"){document.documentElement.classList.add("dark");}}catch(e){}`,
+          }}
+        />
+        <link
+          rel="preconnect"
+          href="https://cdn.jsdelivr.net"
+          crossOrigin="anonymous"
+        />
         <link
           rel="stylesheet"
           href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css"
@@ -140,7 +149,7 @@ export default function RootLayout({
         style={{
           fontFamily: "'Vazirmatn', system-ui, -apple-system, sans-serif",
         }}
-        className="antialiased bg-slate-50 text-slate-900"
+        className="antialiased bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors"
       >
         <PwaRegister />
         {children}
