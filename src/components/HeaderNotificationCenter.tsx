@@ -14,6 +14,17 @@ interface HeaderNotificationCenterProps {
   onPushStatusChange?: (needsPushAlert: boolean) => void;
 }
 
+type NotificationRow = {
+  id: string;
+  target_type: string | null;
+  target_scope: string | null;
+  target_role: string | null;
+  target_class_id: string | null;
+  target_user_id: string | null;
+  is_active: boolean | null;
+  created_at: string | null;
+};
+
 const SOUND_STORAGE_KEY = "kasra_notif_sound_enabled";
 
 function playAlertChime() {
@@ -28,7 +39,7 @@ function playAlertChime() {
     const ctx = new AudioCtx();
     const now = ctx.currentTime;
 
-    const notes = [784, 1046.5]; // G5 -> C6 (زنگ کوتاه و واضح)
+    const notes = [784, 1046.5];
     notes.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -54,6 +65,32 @@ function playAlertChime() {
   }
 }
 
+function isNotificationForUser(
+  row: NotificationRow,
+  userId: string,
+  role: string,
+  classIds: Set<string>
+): boolean {
+  if (row.is_active === false) return false;
+
+  const mode = (row.target_user_id ? "user" : row.target_type || row.target_scope || "all").toLowerCase();
+
+  if (row.target_user_id) {
+    return row.target_user_id === userId;
+  }
+  if (mode === "all") return true;
+  if (mode === "role") {
+    return !row.target_role || row.target_role === role;
+  }
+  if (mode === "class") {
+    return Boolean(row.target_class_id && classIds.has(row.target_class_id));
+  }
+  if (row.target_role) {
+    return row.target_role === role;
+  }
+  return true;
+}
+
 export default function HeaderNotificationCenter({
   userId,
   role,
@@ -69,6 +106,7 @@ export default function HeaderNotificationCenter({
 
   const prevUnreadRef = useRef<number | null>(null);
   const soundEnabledRef = useRef(true);
+  const seenStorageKey = `kasra_notif_seen_at_${userId}`;
 
   useEffect(() => {
     try {
@@ -96,6 +134,17 @@ export default function HeaderNotificationCenter({
     });
   }
 
+  function markAllSeenNow() {
+    try {
+      localStorage.setItem(seenStorageKey, new Date().toISOString());
+    } catch {
+      // نادیده گرفتن خطای حافظه
+    }
+    setUnreadCount(0);
+    setFreshPulse(false);
+    prevUnreadRef.current = 0;
+  }
+
   const checkPushPermission = useCallback(() => {
     if (typeof window === "undefined" || !("Notification" in window)) {
       setNeedsPushAlert(false);
@@ -109,28 +158,91 @@ export default function HeaderNotificationCenter({
 
   const loadUnreadCount = useCallback(async () => {
     if (!userId || isDemo) return;
+
     try {
-      const { count, error } = await supabase
+      const classIds = new Set<string>();
+
+      if (role === "coach" || role === "instructor") {
+        const { data: cls } = await supabase
+          .from("classes")
+          .select("id")
+          .or(`coach_id.eq.${userId},assistant_coach_id.eq.${userId}`);
+        for (const c of (cls ?? []) as Array<{ id: string | null }>) {
+          if (c.id) classIds.add(c.id);
+        }
+      } else if (role === "athlete") {
+        const { data: enr } = await supabase
+          .from("enrollments")
+          .select("class_id")
+          .eq("athlete_id", userId)
+          .eq("enrollment_status", "active");
+        for (const e of (enr ?? []) as Array<{ class_id: string | null }>) {
+          if (e.class_id) classIds.add(e.class_id);
+        }
+      } else if (role === "parent") {
+        const { data: kids } = await supabase
+          .from("profiles")
+          .select("id")
+          .eq("parent_id", userId);
+        const kidIds = ((kids ?? []) as Array<{ id: string }>).map((k) => k.id);
+        if (kidIds.length > 0) {
+          const { data: enr } = await supabase
+            .from("enrollments")
+            .select("class_id")
+            .in("athlete_id", kidIds)
+            .eq("enrollment_status", "active");
+          for (const e of (enr ?? []) as Array<{ class_id: string | null }>) {
+            if (e.class_id) classIds.add(e.class_id);
+          }
+        }
+      }
+
+      const { data, error } = await supabase
         .from("notifications")
-        .select("id", { count: "exact", head: true })
-        .eq("user_id", userId)
-        .eq("is_read", false);
+        .select(
+          "id, target_type, target_scope, target_role, target_class_id, target_user_id, is_active, created_at"
+        )
+        .eq("is_active", true)
+        .order("created_at", { ascending: false })
+        .limit(50);
 
-      if (error || typeof count !== "number") return;
+      if (error || !Array.isArray(data)) return;
 
-      if (prevUnreadRef.current !== null && count > prevUnreadRef.current) {
+      let lastSeenMs = 0;
+      try {
+        const raw = localStorage.getItem(seenStorageKey);
+        if (raw) lastSeenMs = Date.parse(raw) || 0;
+      } catch {
+        lastSeenMs = 0;
+      }
+
+      const matching = (data as NotificationRow[]).filter((row) =>
+        isNotificationForUser(row, userId, role, classIds)
+      );
+
+      const unread =
+        lastSeenMs > 0
+          ? matching.filter((row) => {
+              if (!row.created_at) return false;
+              const t = Date.parse(row.created_at);
+              return !Number.isNaN(t) && t > lastSeenMs;
+            }).length
+          : matching.length;
+
+      if (prevUnreadRef.current !== null && unread > prevUnreadRef.current) {
         setFreshPulse(true);
         if (soundEnabledRef.current) {
           playAlertChime();
         }
-        setTimeout(() => setFreshPulse(false), 4500);
+        window.setTimeout(() => setFreshPulse(false), 5000);
       }
-      prevUnreadRef.current = count;
-      setUnreadCount(count);
+
+      prevUnreadRef.current = unread;
+      setUnreadCount(unread);
     } catch {
       // خطای شبکه باعث از کار افتادن هدر نشود
     }
-  }, [userId, isDemo]);
+  }, [userId, role, isDemo, seenStorageKey]);
 
   useEffect(() => {
     if (!userId || isDemo) return;
@@ -146,7 +258,6 @@ export default function HeaderNotificationCenter({
           event: "*",
           schema: "public",
           table: "notifications",
-          filter: `user_id=eq.${userId}`,
         },
         () => {
           void loadUnreadCount();
@@ -156,7 +267,7 @@ export default function HeaderNotificationCenter({
 
     const intervalId = window.setInterval(() => {
       void loadUnreadCount();
-    }, 20000);
+    }, 15000);
 
     const onFocus = () => {
       checkPushPermission();
@@ -180,14 +291,19 @@ export default function HeaderNotificationCenter({
       <button
         type="button"
         onClick={() => {
-          setOpen((prev) => !prev);
+          const nextOpen = !open;
+          setOpen(nextOpen);
           checkPushPermission();
-          void loadUnreadCount();
+          if (nextOpen) {
+            markAllSeenNow();
+          } else {
+            void loadUnreadCount();
+          }
         }}
         aria-label="اعلان‌ها"
         className={`relative flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black border transition ${
           freshPulse
-            ? "bg-rose-600/30 text-amber-200 border-amber-300 ring-4 ring-amber-400/50"
+            ? "bg-rose-600/35 text-amber-200 border-amber-300 ring-4 ring-amber-400/50"
             : hasBlinkAlert
             ? "bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 border-amber-300/70 ring-2 ring-amber-400/30"
             : "bg-white/15 hover:bg-white/25 text-white border-white/15"
