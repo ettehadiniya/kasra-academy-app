@@ -561,7 +561,7 @@ export default function DashboardPage() {
 
   return (
     <main
-      className={`min-h-screen pb-16 transition-colors ${
+      className={`dashboard-scope min-h-screen pb-16 transition-colors ${
         darkMode ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900"
       }`}
     >
